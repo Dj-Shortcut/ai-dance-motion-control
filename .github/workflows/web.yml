@@ -19,7 +19,8 @@ jobs:
   web:
     name: Web ${{ matrix.suite }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.suite == 'media' && 35 || 15 }}
+    # Allow dependency setup plus the serial Worker integration suite to finish.
+    timeout-minutes: ${{ matrix.suite == 'media' && 35 || matrix.suite == 'workerd' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
