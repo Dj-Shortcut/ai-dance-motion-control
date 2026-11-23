@@ -1,4 +1,5 @@
 import {createBrowserAuth} from '../../browser-auth.mjs';
+import {protectPrivateHistory} from './history-privacy.mjs';
 import {prepareGuardedBinding} from './guarded-binding.mjs';
 import {enableVideoIfAvailable} from './video-capability.mjs';
 import {captureSponsorInvitation,mountSponsorInvitation} from './invitation.mjs';
@@ -6,6 +7,8 @@ import {captureSponsorInvitation,mountSponsorInvitation} from './invitation.mjs'
 const invitation=captureSponsorInvitation({browser:window});
 
 const status=document.getElementById('authStatus'),login=document.getElementById('authLogin'),logout=document.getElementById('authLogout'),inlineStatus=document.getElementById('authInlineStatus'),gate=document.getElementById('authGate'),studio=document.getElementById('rigStudio');
+let historyBinding=null;
+protectPrivateHistory(window,()=>historyBinding?.dispose());
 async function main(){
  try{
   // Public configuration contains only the Supabase URL and publishable key.
@@ -22,7 +25,7 @@ async function main(){
   if(!await auth.currentSession()){login.hidden=false;status.textContent='Meld je aan om verder te gaan.';}
   else{
    const guarded=await prepareGuardedBinding({auth,browser:window,onChanged:endSession});
-   binding=guarded.binding;unsubscribe=guarded.stop;if(ended){binding.dispose();return;}
+   binding=guarded.binding;historyBinding=binding;unsubscribe=guarded.stop;if(ended){binding.dispose();return;}
    window.rigScopedStorage=binding.scopedStorage;window.rigDraftStorage=binding.draftStorage;window.rigRequest=binding.request;window.rigOpenVideo=binding.openVideo;window.rigSessionActive=binding.isActive;
    window.rigCheckout=url=>{if(!binding.isActive())throw Error('Je aanmelding is beëindigd.');location.assign(url);};
    logout.hidden=false;gate.hidden=true;studio.hidden=false;

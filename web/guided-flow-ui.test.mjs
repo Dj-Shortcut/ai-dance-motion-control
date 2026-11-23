@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {createHash,webcrypto} from 'node:crypto';
 import {enableVideoIfAvailable} from './frontend/multiuser/video-capability.mjs';
+import {prepareBoundUi} from './frontend/multiuser/ui-auth.mjs';
 import {installCustomerVerificationStub} from './customer-security-ui-test-helper.mjs';
 
 const source=name=>readFileSync(new URL(`./frontend/multiuser/${name}`,import.meta.url),'utf8');
@@ -66,6 +67,26 @@ async function finishTrial(f){
 async function confirmFullVideo(f){
  f.el('prepare').click();await settle(()=>f.el('briefDialog').open);f.el('confirmBrief').click();await settle(()=>f.el('uploadDialog').open);f.el('confirmUpload').click();await quoteReady(f);assert.equal(f.calls.filter(([path])=>path==='/api/generations').length,1,'the second price does not itself start another generation');f.el('confirmGeneration').click();
 }
+
+test('after a quota-failed metadata write, a fresh binding restores the saved full trial review without another generation',async()=>{
+ const server=privateDraftStore(),first=fixture({withGeneration:true,persistDrafts:true,serverStore:server});let raw;
+ try{await finishTrial(first);raw=first.storage.get('rig-trial-continuation:v1');}finally{first.close();}
+ const userId='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',trialKey='rig-trial-continuation:v1',session=new Map();
+ const browser={sessionStorage:{getItem:key=>session.get(key)??null,setItem:(key,value)=>session.set(key,value),removeItem:key=>session.delete(key)},
+  localStorage:{getItem:()=>null,setItem(){throw new DOMException('Quota exceeded','QuotaExceededError');},removeItem(){}}
+ };
+ const bind=()=>prepareBoundUi({browser,auth:{api:async()=>Response.json({userId})}}),old=await bind();
+ assert.equal(old.draftStorage.setItem(trialKey,raw),true);old.dispose();
+ const fresh=await bind();let f;
+ try{
+  assert.equal(fresh.draftStorage.getItem(trialKey),raw,'the new binding directly exposes the bounded session fallback');
+  const draftStorage={get:key=>fresh.draftStorage.getItem(key),set:(key,value)=>fresh.draftStorage.setItem(key,value),delete:key=>fresh.draftStorage.removeItem(key)};
+  f=fixture({withGeneration:true,persistDrafts:true,serverStore:server,draftStorage,recentJob:{id:'job-1',state:'completed'}});
+  await settle(()=>!f.el('recentVideo').hidden);f.el('recentVideo').click();await settle(()=>f.showing('result')&&!f.w.rigGenerationBusy());
+  assert.equal(f.el('prepare').textContent,'Volledige versie maken');f.el('prepare').click();await settle(()=>f.el('briefDialog').open);
+  assert.equal(f.el('duration').value,'18');assert.equal(f.prepared.length,0);assert.deepEqual(writePaths(f),[]);
+ }finally{f?.close();fresh.dispose();}
+});
 
 const boundedInvitation={version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts:2,referenceImages:1,orientation:'image'};
 const enableInvitation=f=>enableVideoIfAvailable({binding:{isActive:()=>f.w.rigSessionActive(),request:f.w.rigRequest},window:f.w,document:f.d,loadScript:async()=>{}});
