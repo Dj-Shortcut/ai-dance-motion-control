@@ -1,6 +1,7 @@
 const MAX_INPUT = 3 * 1024 * 1024;
 export const START_PHOTO_BODY_MAX = MAX_INPUT + 8192;
 const MAX_OUTPUT = 4 * 1024 * 1024;
+const USER_MAX_ATTEMPTS = 3;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const USER = /^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const MODEL = 'gpt-image-2.6-sunburst';
@@ -11,10 +12,13 @@ const json = (value,status=200) => Response.json(value,{status,headers});
 
 function campaign(env,userId,now) {
  const expires = Date.parse(env.RIG_START_PHOTO_EXPIRES_AT);
+ const configuredMax=env.RIG_START_PHOTO_MAX_ATTEMPTS;
+ const maxAttempts=typeof configuredMax==='string'&&/^[1-9][0-9]*$/.test(configuredMax)?Number(configuredMax):NaN;
  if (!/^sk-[A-Za-z0-9_-]+$/.test(env.RIG_OPENAI_IMAGES_KEY ?? '') ||
      !Number.isFinite(expires) || expires <= now ||
+     !Number.isSafeInteger(maxAttempts) ||
      !(env.RIG_START_PHOTO_TESTERS ?? '').split(',').map(id=>id.trim()).some(id=>USER.test(id) && id===userId)) return null;
- return expires;
+ return {expiresAt:expires,maxAttempts};
 }
 
 async function bounded(body,limit,signal) {
@@ -73,10 +77,24 @@ async function readPhotoRequest(req) {
  } catch {return null;}
 }
 
-async function reserve(db,userId,requestId,now) {
- const claim=await db.prepare('INSERT OR IGNORE INTO rig_start_photo_attempts(request_id,user_id,created_at) VALUES (?,?,?)')
-  .bind(requestId,userId,now).run();
- return claim.meta?.changes===1;
+async function remaining(db,userId,maxAttempts) {
+ const row=await db.prepare(`SELECT COUNT(*) AS total,
+  COALESCE(SUM(CASE WHEN user_id=? THEN 1 ELSE 0 END),0) AS user_total
+  FROM rig_start_photo_attempts`).bind(userId).first();
+ if (!Number.isSafeInteger(row?.total) || row.total<0 ||
+     !Number.isSafeInteger(row?.user_total) || row.user_total<0) throw Error('attempt state');
+ return Math.max(0,Math.min(USER_MAX_ATTEMPTS-row.user_total,maxAttempts-row.total));
+}
+
+async function reserve(db,userId,requestId,now,maxAttempts) {
+ const claim=await db.prepare(`INSERT OR IGNORE INTO rig_start_photo_attempts(request_id,user_id,created_at)
+  SELECT ?,?,? WHERE
+   (SELECT COUNT(*) FROM rig_start_photo_attempts WHERE user_id=?)<? AND
+   (SELECT COUNT(*) FROM rig_start_photo_attempts)<?`)
+  .bind(requestId,userId,now,userId,USER_MAX_ATTEMPTS,maxAttempts).run();
+ if (claim.meta?.changes===1) return 'reserved';
+ const duplicate=await db.prepare('SELECT 1 AS found FROM rig_start_photo_attempts WHERE request_id=?').bind(requestId).first();
+ return duplicate?.found===1?'duplicate':'exhausted';
 }
 
 async function generate(input,env,session,network) {
@@ -114,19 +132,23 @@ async function generate(input,env,session,network) {
 
 export async function handleNativeStartPhoto(req,env,{db,session,network,now=Date.now()}) {
  const {userId}=session;
- const expiresAt=campaign(env,userId,now);
+ const activeCampaign=campaign(env,userId,now);
  if (req.method==='GET') {
-  const available=Boolean(expiresAt);
+  const attempts=activeCampaign?await remaining(db,userId,activeCampaign.maxAttempts):0;
+  const available=attempts>0;
   // Android 0.2.6 needs a value in [0,3] to show the photo controls.
-  return json({enabled:available,available,remaining:available?3:0});
+  return json({enabled:available,available,remaining:attempts});
  }
- if (!expiresAt) return json({error:'De gesponsorde startfoto’s zijn niet beschikbaar.'},403);
+ if (!activeCampaign) return json({error:'De gesponsorde startfoto’s zijn niet beschikbaar.'},403);
  const input=await readPhotoRequest(req);
  if (!input) return json({error:'Controleer je beschrijving en foto. Kies een foto van maximaal 3 MB.'},400);
  const claimTime=Date.now();
- if (claimTime>=expiresAt) return json({error:'De gesponsorde periode is afgelopen.'},403);
- if (!await reserve(db,userId,input.requestId,claimTime))
+ if (claimTime>=activeCampaign.expiresAt) return json({error:'De gesponsorde periode is afgelopen.'},403);
+ const reservation=await reserve(db,userId,input.requestId,claimTime,activeCampaign.maxAttempts);
+ if (reservation==='duplicate')
   return json({error:'Deze aanvraag is al ingediend.'},409);
+ if (reservation==='exhausted')
+  return json({error:'Er zijn geen gesponsorde startfoto’s meer beschikbaar.'},409);
  try {
   const jpeg=await generate(input,env,session,network);
   return new Response(jpeg,{headers:{...headers,'content-type':'image/jpeg','content-length':String(jpeg.length)}});

@@ -43,7 +43,7 @@ async function fixture(bindings={}){
 }
 
 test('Sites and Android share photo eligibility and cannot both spend the same request',async()=>{
- const f=await fixture({RIG_OPENAI_IMAGES_KEY:['sk','fixture'].join('-'),RIG_START_PHOTO_EXPIRES_AT:'2099-01-01T00:00:00Z',RIG_START_PHOTO_TESTERS:OWNER});
+ const f=await fixture({RIG_OPENAI_IMAGES_KEY:['sk','fixture'].join('-'),RIG_START_PHOTO_EXPIRES_AT:'2099-01-01T00:00:00Z',RIG_START_PHOTO_TESTERS:OWNER,RIG_START_PHOTO_MAX_ATTEMPTS:'3'});
  try{
   const hash=await sitesDigest(new TextEncoder().encode(PROJECT+'\0alice'));
   await f.db.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES(?,?,?,?)').bind(PROJECT,hash,OWNER,Date.now()).run();
