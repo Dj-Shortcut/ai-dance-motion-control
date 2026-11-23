@@ -25,11 +25,26 @@ Android packages must be signed. For a new Play app, use an AAB and Play App Sig
 - [ ] If the publisher uses a personal account created after 13 November 2023, complete a closed test with at least **12 testers continuously opted in for 14 days**, then apply for production access. The minimum elapsed period is not a guaranteed launch date; Google also reviews the testing information. [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465).
 - [ ] Complete the actual store listing, content rating, target audience, privacy policy, app access and Data safety declarations from implemented behavior. Record Console outcomes and any remaining review tasks.
 
+## Native implementation (20 November 2026)
+
+Version 0.2.0 replaces the browser wrapper with Kotlin/Jetpack Compose screens.
+Only external sign-in uses Custom Tabs, with a single-use PKCE code returned to
+the certificate-verified HTTPS `/native/callback` App Link on the fixed RIG Sites
+host. The native API reuses the existing private RIG price, funding, passkey and
+generation gates; credentials never reach a WebView. The active build no longer
+contains browser payment services. The exact native signing certificate must be
+associated using `delegate_permission/common.handle_all_urls` and
+`delegate_permission/common.get_login_creds`; web passkey origins remain separate.
+The prior TWA evidence and browser/Digital Goods checks below describe the old
+wrapper, not proof that the new native workflow has been accepted on a phone.
+Google Console, actual purchase tests and the remaining store requirements
+still apply. See [the native client contract](../android/README.md).
+
 ## Website association and login
 
 Prefer browser-backed authentication over collecting ChatGPT credentials in an app-owned form. Custom Tabs share the selected browser's cookie state; a Trusted Web Activity (TWA) is browser-rendered and additionally verifies common ownership of the app and website. The Android host does not gain access to browser cookies. This architecture does **not** establish that RIG's real login/return flow has been tested. [Custom Tabs](https://developer.chrome.com/docs/android/custom-tabs), [TWA overview](https://developer.chrome.com/docs/android/trusted-web-activity).
 
-If using TWA/App Links:
+For the native callback App Link (and any TWA use):
 
 - [ ] Freeze the final package ID and identify each intended distribution certificate.
 - [ ] Publish the exact package ID and **Play app signing certificate** fingerprint at `https://<RIG-host>/.well-known/assetlinks.json`. A local upload-key fingerprint alone is insufficient for Play installs. Keep debug associations out of the production association unless explicitly needed and reviewed.
@@ -89,6 +104,7 @@ proof of an actual purchase or a published store app. Activation still requires:
 - [ ] Provide a discoverable **RIG account deletion request** inside the app and a public web resource linked in Play's Data safety form. SSO account creation is within scope. Delete the RIG account/data, not the person's ChatGPT account. Explain any necessary security or legally retained financial records and handle downstream provider data appropriately. A fully automatic deletion is not required to initiate a request, but a working request path and fulfillment process are required. Existing implementation/fulfillment has not been verified here. [Account deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en).
 - [ ] Add a functional offensive-content report/flag action for AI results **without leaving the app**. Verify receipt and owner follow-up; a button, local toast or external `mailto:` alone does not establish this. Prevent prohibited generations and use reports to improve filtering. Existing payment-support forms do not automatically satisfy AI-content reporting. [AI-generated content policy](https://support.google.com/googleplay/android-developer/answer/13985936?hl=en).
 - [ ] Check disclosures and Data safety against real name/email collection, media uploads, Fal processing, result retention and temporary media links. Do not describe media as private to RIG if a confirmed processing mode uses temporary bearer links.
+- [ ] Include the Android photo check in the Play Data safety declaration. The bundled ML Kit pose detector processes the selected image or video frame, body landmarks and assessment on the device. Google documents collection of app and device information, per-installation identifiers, image format and dimensions, timing and error codes for diagnostics and usage analytics. Pose detection also uses Firebase Remote Config and Firebase Installations for configuration diagnostics. The app links to the RIG privacy page for this disclosure. [ML Kit privacy](https://developers.google.com/ml-kit/terms), [ML Kit Android data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
 
 ## Evidence to attach to a release candidate
 
@@ -99,3 +115,31 @@ proof of an actual purchase or a published store app. Activation still requires:
 - Account-deletion request, in-app AI report receipt and reviewer-access results; current Console declarations, test-track status and remaining blockers.
 
 Do not mark a gate complete without its observable evidence. Building locally, deploying the website, uploading to Play, passing review and publicly releasing are separate outcomes.
+
+## Gesponsorde startfoto’s en lokaal bijsnijden
+
+Op scherm 1 kan een aangemelde, actieve klant een eigen foto kiezen. Bijsnijden gebeurt op het toestel. Bij een bevestigde AI-bewerking gaat de gekozen, verkleinde foto naar de OpenAI Images API. De klant ziet het resultaat voordat die het als startfoto gebruikt. Het fotobudget staat los van de prijs en de bevestiging voor een video.
+
+Het campagnebudget is €167. Zodra €150 is geboekt, stopt RIG met het aannemen van nieuwe bewerkingen. Van alle klanten op Android en de website samen kan maar één bewerking tegelijk bij OpenAI lopen. Terwijl de prijs daarvan onbekend is, wacht de volgende klant. De €17 marge vangt het verschil op als de laatste toegelaten aanvraag de stopgrens passeert. OpenAI geeft voor die aanvraag geen gegarandeerde maximumprijs.
+
+Voer in volgorde migraties `0021_start_photos.sql`, `0022_start_photo_budget.sql` en `0023_serialized_photo_edits.sql` uit. De laatste migratie houdt geboekte bedragen bij de overgang in het budget, sluit de oude schrijfroutes en verleent de ene beschikbare plek in dezelfde databasebewerking als de controle op de stopgrens. Twee persoonlijke tests van vóór de campagne staan al voor nul in het campagneboek. Dubbele aanvraag-ID’s mogen geen tweede oproep veroorzaken.
+
+Voor activering gebruikt de privéworker `RIG_OPENAI_IMAGES_KEY`, `RIG_START_PHOTO_EXPIRES_AT` en `RIG_START_PHOTO_SPEND_POLICY=serialized-150-v1`. De campagne biedt uitsluitend het bewerken van een gekozen foto. Het vaste model is GPT-Image-2.6 Sunburst. De server vraagt één JPEG van 1024 × 1536 bij gemiddelde kwaliteit. De OpenAI-standaardtarieven zijn US$5 per miljoen tekstinvoertokens, US$8 per miljoen beeldinvoertokens en US$30 per miljoen uitvoertokens. De campagne telt US$1 als €1, gebruikt het volle invoertarief en rondt per foto naar boven af op een eurocent. `cost_usd_micros` geeft het tariefbedrag vóór die afronding. Vergelijk dit bij controle met de werkelijke afrekening en controleer de tarieven en rekenkoers vóór verlenging. [OpenAI-beeldtarief](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst)
+
+`rig_start_photo_budget` toont het geboekte bedrag, openstaande aanvragen en of een nieuwe aanvraag mag starten. Als OpenAI geen bruikbare verbruiksgegevens teruggeeft of de verbinding uitvalt, blijft de plek bezet. Controleer dan zowel het interne aanvraag-ID (ook als `X-Client-Request-Id` verzonden) als het eventuele `provider_request_id` in `rig_start_photo_edits`. Boek uitsluitend de aantoonbare kosten van die specifieke aanvraag. Een time-out of een leeg log is onvoldoende om de plek vrij te geven. De registratie bevat geen foto’s of beschrijvingen.
+
+## Cutover to verified Android sign-in
+
+Treat the Sites deployment and Android update as one release. Publish the
+certificate association first, then verify the new signed build in a test rollout.
+Make the update available to all installed testers through their existing
+distribution channel before switching the production sign-in endpoint. Record
+the installed version and a successful sign-in on the new build before widening
+the rollout.
+
+The new app sends the `app-link-v1` flow marker. Once Sites switches, older builds
+and previously opened consent forms without that marker receive update instructions
+before Sites issues a code. Existing app sessions do not use the callback until
+the user needs to sign in again. If Android opens the HTTPS callback in the
+browser, the page explains how to enable supported links and restart sign-in
+from RIG. The old custom scheme is retired at cutover.

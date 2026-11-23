@@ -26,7 +26,7 @@ const posts=f=>f.calls.filter(([,init])=>init.method==='POST');
 
 test('mount is closed and makes no requests; owner data loads only when the corresponding disclosure opens',async()=>{
  const f=fixture();try{
-  await new Promise(r=>setTimeout(r,10));assert.equal(f.calls.length,0);assert.equal(f.verifications.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,3);assert.equal([...f.root.children].every(node=>node.open===false),true);
+  await new Promise(r=>setTimeout(r,10));assert.equal(f.calls.length,0);assert.equal(f.verifications.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,4);assert.equal([...f.root.children].every(node=>node.open===false),true);
   await accounting(f);assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/accounting']);assert.match(f.root.textContent,/niet automatisch verbonden/);assert.match(f.root.textContent,/handmatig door jou geregistreerd/);assert.match(f.root.textContent,/Volledig werkelijk resultaat: nog onbekend/);assert.equal(f.root.querySelectorAll('[data-export-kind]').length,5);assert.equal(f.verifications.length,0);
   await recovery(f);assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/accounting','/api/owner/recovery','/api/owner/support']);assert.equal(posts(f).length,0);
  }finally{f.close();}
@@ -141,10 +141,12 @@ test('paid purchases needing invoice review remain visible even when there is no
  }finally{f.close();}
 });
 
-test('cached page hide clears manual administration and unsaved owner input',async()=>{
+test('cached page transitions preserve manual administration without new mutations and actual unload clears it',async()=>{
  const f=fixture();try{
-  await accounting(f);f.d.getElementById('ownerAccountingReference').value='ACC-mijn-bewaarde-keuze';const before=f.calls.length;
-  f.win.dispatchEvent(new f.win.PageTransitionEvent('pagehide',{persisted:true}));
-  assert.equal(f.root.children.length,0);assert.equal(f.d.getElementById('ownerAccountingDocumentForm'),null);assert.equal(f.calls.length,before);assert.equal(posts(f).length,0);
+  await accounting(f);const form=f.d.getElementById('ownerAccountingDocumentForm');f.d.getElementById('ownerAccountingReference').value='ACC-mijn-bewaarde-keuze';const before=f.calls.length;
+  f.win.dispatchEvent(new f.win.PageTransitionEvent('pagehide',{persisted:true}));f.win.dispatchEvent(new f.win.PageTransitionEvent('pageshow',{persisted:true}));
+  assert.equal(f.d.getElementById('ownerAccountingDocumentForm'),form);assert.equal(f.d.getElementById('ownerAccountingReference').value,'ACC-mijn-bewaarde-keuze');assert.equal(f.calls.length,before);assert.equal(posts(f).length,0);
+  await recovery(f);assert.ok(f.calls.some(([path])=>path==='/api/owner/recovery'));assert.equal(posts(f).length,0);
+  f.win.dispatchEvent(new f.win.PageTransitionEvent('pagehide',{persisted:false}));assert.equal(f.root.children.length,0);
  }finally{f.close();}
 });

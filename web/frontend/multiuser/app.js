@@ -6,6 +6,18 @@ let personFile = null;
 let motionFile = null, motionLoadingFile = null;
 let busy = false;
 let prepared = null;
+const hasStartPhotoSource=()=>Boolean(personFile?.type.startsWith('image/')&&imageSource);
+window.rigStartPhotoSelection={
+ canEdit:hasStartPhotoSource,
+ async prepare(){
+  if(!hasStartPhotoSource())throw Error('Kies eerst een foto om te bewerken.');
+  return (await window.rigMedia.prepareImage(imageSource,crops.person)).blob;
+ },
+ use(file){
+  putInputFile('personInput',file);
+  usePersonFile(file,window.rigSessionActive);
+ },
+};
 let savedPreparedSource=null,savedVideoSource=null;
 let cropTarget = null;
 let cleanupReview=null,cleanupEpoch=0,cleanupWork=false,returnBriefFromCrop=false;
@@ -202,7 +214,7 @@ $('previewPrepared').addEventListener('click',()=>{if(!prepared||!urls.prepared)
 $('preparedDialog').addEventListener('close',()=>$('preparedVideo').pause());
 $('settingsToggle').addEventListener('click',()=>{$('settings').showModal();$('settingsToggle').setAttribute('aria-expanded','true')});
 $('settings').addEventListener('close',()=>$('settingsToggle').setAttribute('aria-expanded','false'));
-function drawImage(source){const c=$('personFrame'); const w=source.videoWidth||source.naturalWidth; const h=source.videoHeight||source.naturalHeight;if(!w||!h)return;imageSource=source;window.rigMedia.paint(c,source,crops.person,1280,1280);c.hidden=false;$('personChoose').hidden=true;$('personCropButton').hidden=false;refreshButton();renderReferences()}
+function drawImage(source){const c=$('personFrame'); const w=source.videoWidth||source.naturalWidth; const h=source.videoHeight||source.naturalHeight;if(!w||!h)return;imageSource=source;window.rigMedia.paint(c,source,crops.person,1280,1280);c.hidden=false;$('personChoose').hidden=true;$('personCropButton').hidden=false;refreshButton();renderReferences();document.dispatchEvent(new Event('rig-photo-selection'))}
 function usePersonFile(file,isCurrent=()=>true){savedPreparedSource=null;personFile=file;imageSource=null;crops.person=fullCrop();clearReferences();invalidate({reselecting:true});$('referencePanel').hidden=false;$('referenceCapture').hidden=!file.type.startsWith('video/');const url=setURL('person',file);$('personName').textContent=file.name;$('personName').title=file.name;$('frameControl').hidden=true;$('personFrame').hidden=true;$('personCropButton').hidden=true;if(file.type.startsWith('video/')){const video=$('personVideo');video.src=url;video.onloadedmetadata=()=>{if(personFile!==file||!isCurrent())return;if(!Number.isFinite(video.duration)||video.duration<=0){showError('Deze video kon niet worden gelezen.');return}$('frameTime').max=Math.max(0,video.duration-0.01);$('frameTime').value=0;$('frameOutput').textContent='0.0 s';$('frameControl').hidden=false;video.currentTime=Math.min(0.01,video.duration)};video.onseeked=()=>{if(personFile===file&&isCurrent())drawImage(video)};video.onloadeddata=()=>{if(personFile===file&&isCurrent())drawImage(video)};video.onerror=()=>{if(personFile===file&&isCurrent())showError('Deze video kan niet worden geopend in je browser.')}}else{let image=new Image();image.onload=()=>{if(personFile===file&&isCurrent())drawImage(image)};image.onerror=()=>{if(personFile===file&&isCurrent())showError('Deze afbeelding kan niet worden geopend.')};image.src=url}if(needsRecastFrame()){$('moreOptions').open=true;showError(recastFrameHint);}else showError(motionFile?'Klaar om verder te gaan.':'Kies nu een video.')}
 $('personInput').addEventListener('change',event=>{const file=event.target.files[0];if(file&&!rejectMedia(event.target,file,'media'))usePersonFile(file);});
 $('frameTime').addEventListener('input',event=>{const time=Number(event.target.value);$('frameOutput').textContent=`${time.toFixed(1)} s`;imageSource=null;invalidate();$('personVideo').currentTime=time;if(!$('personVideo').seeking)drawImage($('personVideo'))});
@@ -379,7 +391,7 @@ $('briefDialog').addEventListener('cancel',event=>{if(busy&&!cleanupReview)event
 $('cleanupEnabled').addEventListener('change',()=>{if(busy||cleanupWork)return;invalidate();clearBriefFeedback();});
 $('briefCrop').addEventListener('click',()=>{if(busy||cleanupWork||!motionFile)return;returnBriefFromCrop=true;$('briefDialog').close();$('motionCropButton').click();});
 $('cropDialog').addEventListener('close',()=>{if(returnBriefFromCrop){returnBriefFromCrop=false;if(window.rigSessionActive?.()===true){$('briefDialog').showModal();refreshButton();}}});
-window.addEventListener('pagehide',disposeCleanup);
+window.addEventListener('pagehide',event=>{if(!event.persisted)disposeCleanup();});
 
 // Trial continuation metadata is account-scoped and bounded. Source files,
 // image bytes and private URLs stay in memory and are never persisted here.
@@ -548,25 +560,7 @@ window.rigPreparedMedia = () => prepared;
 window.rigResumeFullDraft = () => continueFullVideo();
 window.rigPrepareChoice = trial => prepareWithPrompt({trial:trial===true});
 window.rigNewDraft = () => {if(continuationBlocked())return false;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;persistTrialContinuation();invalidate();renderContinuation();return true;};
-function disposeCachedPage(){
- // A BFCache snapshot can outlive the server session. Invalidate the local
- // binding before any later pagehide/pageshow listener can render cached data.
- try{window.rigSessionDispose?.()}catch{}window.rigSessionDispose=undefined;window.rigSessionActive=()=>false;window.rigRequest=undefined;window.rigScopedStorage=undefined;window.rigDraftStorage=undefined;window.rigOpenVideo=undefined;
- $('rigStudio').hidden=true;$('authGate').hidden=false;
- for(const dispose of [()=>window.rigGenerationDispose?.(),()=>window.rigFlowDispose?.(),()=>window.rigOwnerVerification?.dispose?.(),()=>window.rigCustomerVerification?.dispose?.(),()=>window.rigFinanceDispose?.(),()=>window.rigOwnerAdministration?.dispose?.(),()=>window.rigPaymentsDispose?.()])try{dispose()}catch{}
- cancelAutoCrop();disposeCleanup();if(restoreOperation)restoreOperation.canceled=true;draftRevision++;
- imageSource=null;personFile=null;motionFile=null;motionLoadingFile=null;prepared=null;savedPreparedSource=null;savedVideoSource=null;mainReferenceSelection=null;mainReferenceBlob=null;faceReferenceBlob=null;angleReferenceBlobs=[];
- for(const key of Object.keys(referenceWork))referenceWork[key]=null;for(const key of Object.keys(thumbBlobs))delete thumbBlobs[key];
- for(const input of document.querySelectorAll('input[type="file"]'))try{input.value=''}catch{}
- for(const media of document.querySelectorAll('video,audio')){try{media.pause()}catch{}media.removeAttribute('src');try{media.load()}catch{}}
- for(const image of document.querySelectorAll('img'))image.removeAttribute('src');
- for(const link of document.querySelectorAll('a[href^="blob:"]'))link.removeAttribute('href');
- for(const canvas of document.querySelectorAll('canvas'))canvas.width=canvas.height=1;
- for(const key of Object.keys(urls)){try{URL.revokeObjectURL(urls[key])}catch{}delete urls[key];}
- for(const dialog of document.querySelectorAll('dialog[open]'))try{dialog.close()}catch{}
-}
-window.addEventListener('pagehide',disposeCachedPage);
-window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+window.addEventListener('pagehide',event=>{if(!event.persisted)Object.values(urls).forEach(URL.revokeObjectURL);});
 
 $('editPrompt').value=modePrompts[modeKey()];$('duration').max=String(durationLimit());if(editing())$('duration').value='5';
 updateCapabilities();
