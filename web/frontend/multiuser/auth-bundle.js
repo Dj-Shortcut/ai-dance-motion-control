@@ -21156,6 +21156,14 @@ ${suffix}`;
             return null;
           }
         }
+        if (value === null && target === draftLocal) {
+          target = storage;
+          try {
+            value = target.getItem(draftKey);
+          } catch {
+            return null;
+          }
+        }
         if (value === null) return null;
         if (!validTrialDraft(value)) {
           try {
