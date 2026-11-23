@@ -33,6 +33,7 @@ export async function prepareBoundUi({auth,browser}) {
     getItem(key){
       draftAllowed(key);let value,target=draftLocal??storage;
       try{value=target.getItem(draftKey);}catch{draftLocal=null;target=storage;try{value=target.getItem(draftKey);}catch{return null;}}
+      if(value===null&&target===draftLocal){target=storage;try{value=target.getItem(draftKey);}catch{return null;}}
       if(value===null)return null;
       if(!validTrialDraft(value)){try{target.removeItem(draftKey);}catch{}return null;}
       return value;

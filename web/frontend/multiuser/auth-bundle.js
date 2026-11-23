@@ -1,11 +1,11 @@
 (() => {
-  // ../rig-local-video-worker-test/node_modules/@supabase/supabase-js/dist/tracingRegistry.mjs
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/supabase-js/dist/tracingRegistry.mjs
   var EXTRACTOR_KEY = /* @__PURE__ */ Symbol.for("@supabase/supabase-js.traceContextExtractor");
   function getTraceContextExtractor() {
     return globalThis[EXTRACTOR_KEY];
   }
 
-  // ../rig-local-video-worker-test/node_modules/tslib/tslib.es6.mjs
+  // ../../rig-native-android-20261120/web/node_modules/tslib/tslib.es6.mjs
   function __rest(s, e) {
     var t = {};
     for (var p in s) if (Object.prototype.hasOwnProperty.call(s, p) && e.indexOf(p) < 0)
@@ -45,7 +45,7 @@
     });
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/functions-js/dist/module/helper.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/functions-js/dist/module/helper.js
   var resolveFetch = (customFetch) => {
     if (customFetch) {
       return (...args) => customFetch(...args);
@@ -53,7 +53,7 @@
     return (...args) => fetch(...args);
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/functions-js/dist/module/types.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/functions-js/dist/module/types.js
   var FunctionsError = class extends Error {
     constructor(message, name = "FunctionsError", context) {
       super(message);
@@ -102,7 +102,7 @@
     FunctionRegion2["UsWest2"] = "us-west-2";
   })(FunctionRegion || (FunctionRegion = {}));
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/functions-js/dist/module/FunctionsClient.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/functions-js/dist/module/FunctionsClient.js
   var FunctionsClient = class {
     /**
      * Creates a new Functions client bound to an Edge Functions URL.
@@ -377,7 +377,7 @@
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/postgrest-js/dist/index.mjs
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/postgrest-js/dist/index.mjs
   var PostgrestError = class extends Error {
     /**
     * @example
@@ -4297,7 +4297,7 @@ ${cause.stack}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/lib/websocket-factory.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/lib/websocket-factory.js
   var WebSocketFactory = class {
     /**
      * Static-only utility – prevent instantiation.
@@ -4400,10 +4400,10 @@ Suggested solution: ${env.workaround}`;
   };
   var websocket_factory_default = WebSocketFactory;
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/lib/version.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/lib/version.js
   var version = "2.119.0";
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/lib/constants.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/lib/constants.js
   var DEFAULT_VERSION = `realtime-js/${version}`;
   var VSN_1_0_0 = "1.0.0";
   var VSN_2_0_0 = "2.0.0";
@@ -4434,7 +4434,7 @@ Suggested solution: ${env.workaround}`;
     closed: "closed"
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/lib/serializer.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/lib/serializer.js
   var Serializer = class _Serializer {
     constructor(allowedMetadataKeys) {
       this.HEADER_LENGTH = 1;
@@ -4583,7 +4583,7 @@ Suggested solution: ${env.workaround}`;
   Serializer.DEFAULT_METADATA_KEYS = ["persist"];
   var serializer_default = Serializer;
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/lib/transformers.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/lib/transformers.js
   var PostgresTypes;
   (function(PostgresTypes2) {
     PostgresTypes2["abstime"] = "abstime";
@@ -4746,7 +4746,7 @@ Suggested solution: ${env.workaround}`;
     return wsUrl.href;
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/phoenix/priv/static/phoenix.mjs
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/phoenix/priv/static/phoenix.mjs
   var closure = (value) => {
     if (typeof value === "function") {
       return (
@@ -6565,7 +6565,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/phoenix/presenceAdapter.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/phoenix/presenceAdapter.js
   var PresenceAdapter = class _PresenceAdapter {
     constructor(channel, opts) {
       const phoenixOptions = phoenixPresenceOptions(opts);
@@ -6657,7 +6657,7 @@ Suggested solution: ${env.workaround}`;
     return (currentPresences === null || currentPresences === void 0 ? void 0 : currentPresences.metas) ? transformState(currentPresences) : [];
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/RealtimePresence.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/RealtimePresence.js
   var REALTIME_PRESENCE_LISTEN_EVENTS;
   (function(REALTIME_PRESENCE_LISTEN_EVENTS2) {
     REALTIME_PRESENCE_LISTEN_EVENTS2["SYNC"] = "sync";
@@ -6691,7 +6691,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/lib/normalizeChannelError.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/lib/normalizeChannelError.js
   function normalizeChannelError(reason) {
     if (reason instanceof Error) {
       return reason;
@@ -6710,7 +6710,7 @@ Suggested solution: ${env.workaround}`;
     return new Error("channel error: connection lost");
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/phoenix/channelAdapter.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/phoenix/channelAdapter.js
   var ChannelAdapter = class {
     constructor(socket, topic, params) {
       const phoenixParams = phoenixChannelParams(params);
@@ -6809,7 +6809,7 @@ Suggested solution: ${env.workaround}`;
     };
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/RealtimePostgresFilterBuilder.js
   var PostgrestReservedCharsRegexp2 = /[,()"\\]/;
   var needsQuoting = (value) => PostgrestReservedCharsRegexp2.test(value) || value !== value.trim();
   var quote = (value) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -6923,7 +6923,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/RealtimeChannel.js
   var REALTIME_POSTGRES_CHANGES_LISTEN_EVENT;
   (function(REALTIME_POSTGRES_CHANGES_LISTEN_EVENT2) {
     REALTIME_POSTGRES_CHANGES_LISTEN_EVENT2["ALL"] = "*";
@@ -7684,7 +7684,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/phoenix/socketAdapter.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/phoenix/socketAdapter.js
   var SocketAdapter = class {
     constructor(endPoint, options) {
       this.socket = new Socket(endPoint, options);
@@ -7796,7 +7796,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/realtime-js/dist/module/RealtimeClient.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/realtime-js/dist/module/RealtimeClient.js
   var CONNECTION_TIMEOUTS = {
     HEARTBEAT_INTERVAL: 25e3,
     RECONNECT_DELAY: 10,
@@ -8462,7 +8462,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/iceberg-js/dist/index.mjs
+  // ../../rig-native-android-20261120/web/node_modules/iceberg-js/dist/index.mjs
   var IcebergError = class extends Error {
     constructor(message, opts) {
       super(message);
@@ -8995,7 +8995,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/storage-js/dist/index.mjs
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/storage-js/dist/index.mjs
   function _typeof2(o) {
     "@babel/helpers - typeof";
     return _typeof2 = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o$1) {
@@ -11985,10 +11985,10 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/version.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/version.js
   var version3 = "2.119.0";
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/constants.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/constants.js
   var AUTO_REFRESH_TICK_DURATION_MS = 30 * 1e3;
   var AUTO_REFRESH_TICK_THRESHOLD = 3;
   var EXPIRY_MARGIN_MS = AUTO_REFRESH_TICK_THRESHOLD * AUTO_REFRESH_TICK_DURATION_MS;
@@ -12008,7 +12008,7 @@ Suggested solution: ${env.workaround}`;
   var PKCE_MAX_CONCURRENT_FLOWS = 5;
   var JWKS_TTL = 10 * 60 * 1e3;
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/errors.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/errors.js
   var AuthError = class extends Error {
     constructor(message, status2, code) {
       super(message);
@@ -12131,7 +12131,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/base64url.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/base64url.js
   var TO_BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".split("");
   var IGNORE_BASE64URL = " 	\n\r=".split("");
   var FROM_BASE64URL = (() => {
@@ -12293,7 +12293,7 @@ Suggested solution: ${env.workaround}`;
     return result.join("");
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/helpers.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/helpers.js
   function expiresAt(expiresIn) {
     const timeNow = Math.round(Date.now() / 1e3);
     return timeNow + expiresIn;
@@ -12666,7 +12666,7 @@ Suggested solution: ${env.workaround}`;
     return JSON.parse(JSON.stringify(obj));
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/fetch.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/fetch.js
   var _getErrorMessage2 = (err) => {
     if (typeof err === "object" && err !== null) {
       const e = err;
@@ -12835,10 +12835,10 @@ Suggested solution: ${env.workaround}`;
     return !!data.access_token && !!data.refresh_token && !!data.expires_in;
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/types.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/types.js
   var SIGN_OUT_SCOPES = ["global", "local", "others"];
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/GoTrueAdminApi.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/GoTrueAdminApi.js
   var GoTrueAdminApi = class {
     /**
      * Creates an admin API client that can be used to manage users and OAuth clients.
@@ -13920,7 +13920,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/local-storage.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/local-storage.js
   function memoryLocalStorageAdapter(store = {}) {
     return {
       getItem: (key) => {
@@ -13935,7 +13935,7 @@ Suggested solution: ${env.workaround}`;
     };
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/locks.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/locks.js
   var internals = {
     /**
      * @experimental
@@ -13949,7 +13949,7 @@ Suggested solution: ${env.workaround}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/polyfills.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/polyfills.js
   function polyfillGlobalThis() {
     if (typeof globalThis === "object")
       return;
@@ -13969,7 +13969,7 @@ Suggested solution: ${env.workaround}`;
     }
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/web3/ethereum.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/web3/ethereum.js
   function getAddress(address) {
     if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
       throw new Error(`@supabase/auth-js: Address "${address}" is invalid.`);
@@ -14037,7 +14037,7 @@ Request ID: ${requestId}`;
 ${suffix}`;
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/webauthn.errors.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/webauthn.errors.js
   var WebAuthnError = class extends Error {
     constructor({ message, code, cause, name }) {
       var _a;
@@ -14212,7 +14212,7 @@ ${suffix}`;
     });
   }
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/lib/webauthn.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/lib/webauthn.js
   var WebAuthnAbortService = class {
     /**
      * Create an abort signal for a new WebAuthn operation.
@@ -14735,7 +14735,7 @@ ${suffix}`;
     }
   };
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/GoTrueClient.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/GoTrueClient.js
   polyfillGlobalThis();
   var DEFAULT_OPTIONS = {
     url: GOTRUE_URL,
@@ -20152,11 +20152,11 @@ ${suffix}`;
   GoTrueClient.nextInstanceID = {};
   var GoTrueClient_default = GoTrueClient;
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/auth-js/dist/module/AuthClient.js
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/auth-js/dist/module/AuthClient.js
   var AuthClient = GoTrueClient_default;
   var AuthClient_default = AuthClient;
 
-  // ../rig-local-video-worker-test/node_modules/@supabase/supabase-js/dist/index.mjs
+  // ../../rig-native-android-20261120/web/node_modules/@supabase/supabase-js/dist/index.mjs
   var version4 = "2.119.0";
   var JS_ENV = "";
   var JS_RUNTIME_VERSION;
@@ -21025,6 +21025,22 @@ ${suffix}`;
     return Object.freeze({ beginGoogleSignIn, finishRedirect, currentSession, sessionSubject, watchSession, api, signOut });
   }
 
+  // frontend/multiuser/history-privacy.mjs
+  function protectPrivateHistory(browser, disposeBinding) {
+    const root = browser.document.documentElement;
+    const conceal = () => root.style.setProperty("display", "none", "important");
+    browser.addEventListener?.("pagehide", (event) => {
+      if (event.persisted !== true) return;
+      conceal();
+      disposeBinding();
+    }, true);
+    browser.addEventListener?.("pageshow", (event) => {
+      if (event.persisted !== true) return;
+      conceal();
+      browser.location.reload();
+    }, true);
+  }
+
   // frontend/multiuser/session-guard.mjs
   async function bindSessionGuard({ auth, binding, onChanged }) {
     const subject = await auth.sessionSubject();
@@ -21059,6 +21075,25 @@ ${suffix}`;
   }
 
   // frontend/multiuser/ui-auth.mjs
+  var USER = /^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  var TRIAL_KEY = "rig-trial-continuation:v1";
+  var TRIAL_TTL = 864e5;
+  var exact = (value, keys) => value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+  var finite = (value) => Number.isFinite(value) && value >= 0 && value <= 604800;
+  var safeText = (value) => typeof value === "string" && !/(?:https?:\/\/|blob:|data:|file:\/\/|\bBearer\s)/i.test(value);
+  function validTrialDraft(raw) {
+    if (typeof raw !== "string" || raw.length > 8192 || new TextEncoder().encode(raw).byteLength > 16384) return false;
+    try {
+      const value = JSON.parse(raw), d = value?.draft, now = Date.now(), id = (x) => typeof x === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(x);
+      const crop = (c) => exact(c, ["x", "y", "w", "h"]) && Object.values(c).every(Number.isFinite) && c.x >= 0 && c.y >= 0 && c.w > 0 && c.h > 0 && c.x + c.w <= 100 && c.y + c.h <= 100;
+      const file = (f) => exact(f, ["name", "type", "size", "lastModified"]) && safeText(f.name) && f.name.length <= 256 && safeText(f.type) && f.type.length <= 100 && Number.isSafeInteger(f.size) && f.size > 0 && Number.isFinite(f.lastModified) && f.lastModified >= 0;
+      if (!exact(value, ["version", "token", "createdAt", "state", "quoteId", "jobId", "draft"]) || value.version !== 1 || !id(value.token) || !id(value.quoteId) || value.jobId !== null && !id(value.jobId) || !["pending", "accepted", "completed"].includes(value.state) || !Number.isFinite(value.createdAt) || value.createdAt > now + 6e4 || now - value.createdAt >= TRIAL_TTL) return false;
+      if (!exact(d, ["person", "motion", "mode", "editQuality", "quality", "start", "seconds", "prompt", "sound", "steady", "cleanup", "frameTime", "crops", "mainSelection", "faceRequired", "angleCount"]) || !file(d.person) || !file(d.motion) || !["motion", "edit"].includes(d.mode) || !["standard", "pro", "edit-standard", "human-recast"].includes(d.quality) || d.editQuality !== null && !["edit-standard", "human-recast"].includes(d.editQuality) || d.mode === "motion" && !["standard", "pro"].includes(d.quality) || d.mode === "edit" && !["edit-standard", "human-recast"].includes(d.quality) || !finite(d.start) || !Number.isInteger(d.seconds) || d.seconds < 1 || d.seconds > 604800 || typeof d.prompt !== "string" || d.prompt.length > 1900 || !["sound", "steady", "cleanup", "faceRequired"].every((key) => typeof d[key] === "boolean") || !finite(d.frameTime) || !Number.isInteger(d.angleCount) || d.angleCount < 0 || d.angleCount > 3 || !exact(d.crops, ["person", "motion"]) || !crop(d.crops.person) || !crop(d.crops.motion)) return false;
+      return d.mainSelection === null || exact(d.mainSelection, ["time", "crop"]) && (d.mainSelection.time === null || finite(d.mainSelection.time)) && crop(d.mainSelection.crop);
+    } catch {
+      return false;
+    }
+  }
   async function prepareBoundUi({ auth, browser }) {
     const response = await auth.api("/api/session");
     let body;
@@ -21068,7 +21103,7 @@ ${suffix}`;
       throw Error("Aanmelding kon niet worden gecontroleerd.");
     }
     const userId = body?.userId;
-    if (!response.ok || !/^u-[0-9a-f-]{36}$/.test(userId || "")) throw Error("Aanmelding kon niet worden gecontroleerd.");
+    if (!response.ok || !USER.test(userId || "")) throw Error("Aanmelding kon niet worden gecontroleerd.");
     const prefix = `rig-user:${userId}:`, storage = browser.sessionStorage;
     let epoch = 0, disposed = false;
     const pending = /* @__PURE__ */ new Set();
@@ -21085,6 +21120,91 @@ ${suffix}`;
       check(epoch);
       return storage.removeItem(prefix + k);
     } };
+    let draftLocal = null;
+    try {
+      const candidate = browser.localStorage;
+      if (["getItem", "setItem", "removeItem"].every((key) => typeof candidate?.[key] === "function")) draftLocal = candidate;
+    } catch {
+    }
+    const draftKey = prefix + TRIAL_KEY;
+    const draftAllowed = (key) => {
+      check(epoch);
+      if (key !== TRIAL_KEY) throw Error("Alleen proefvervolgmetadata kan hier bewaard worden.");
+    };
+    const removeDraft = () => {
+      try {
+        browser.localStorage?.removeItem(draftKey);
+      } catch {
+      }
+      try {
+        storage.removeItem(draftKey);
+      } catch {
+      }
+    };
+    const draftStorage = {
+      getItem(key) {
+        draftAllowed(key);
+        let value, target = draftLocal ?? storage;
+        try {
+          value = target.getItem(draftKey);
+        } catch {
+          draftLocal = null;
+          target = storage;
+          try {
+            value = target.getItem(draftKey);
+          } catch {
+            return null;
+          }
+        }
+        if (value === null && target === draftLocal) {
+          target = storage;
+          try {
+            value = target.getItem(draftKey);
+          } catch {
+            return null;
+          }
+        }
+        if (value === null) return null;
+        if (!validTrialDraft(value)) {
+          try {
+            target.removeItem(draftKey);
+          } catch {
+          }
+          return null;
+        }
+        return value;
+      },
+      setItem(key, value) {
+        draftAllowed(key);
+        if (!validTrialDraft(value)) return false;
+        if (draftLocal) {
+          try {
+            draftLocal.setItem(draftKey, value);
+            try {
+              storage.removeItem(draftKey);
+            } catch {
+            }
+            return true;
+          } catch {
+            try {
+              draftLocal.removeItem(draftKey);
+            } catch {
+            }
+            draftLocal = null;
+          }
+        }
+        try {
+          storage.setItem(draftKey, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      removeItem(key) {
+        draftAllowed(key);
+        removeDraft();
+      }
+    };
     async function request(path, options = {}) {
       const start = epoch;
       check(start);
@@ -21163,8 +21283,9 @@ ${suffix}`;
         controller.signal.removeEventListener("abort", cancel);
       }
     }
-    function dispose() {
+    function dispose({ logout: logout2 = false } = {}) {
       if (disposed) return;
+      if (logout2 === true) removeDraft();
       disposed = true;
       epoch++;
       for (const controller of pending) controller.abort();
@@ -21191,7 +21312,7 @@ ${suffix}`;
         }
       }
     }
-    return { userId, scopedStorage, request, openVideo, dispose, isActive: () => !disposed };
+    return { userId, scopedStorage, draftStorage, request, openVideo, dispose, isActive: () => !disposed };
   }
 
   // frontend/multiuser/guarded-binding.mjs
@@ -21218,22 +21339,76 @@ ${suffix}`;
   }
 
   // frontend/multiuser/video-capability.mjs
+  var refreshes = /* @__PURE__ */ new WeakMap();
   async function enableVideoIfAvailable({ binding, window: window2, document: document2, loadScript }) {
-    try {
-      if (!binding.isActive()) return false;
-      const response = await binding.request("/api/video-config", { cache: "no-store" });
-      if (!binding.isActive() || !response.ok) return false;
-      const config = await response.json();
-      if (!binding.isActive() || config?.enabled !== true) return false;
-      window2.rigVideoFunding = config.funding === "sponsored" ? "sponsored" : "owner";
-      if (window2.rigVideoEnabled !== true) await loadScript("generation-ui.js");
-      if (!binding.isActive()) return false;
-      window2.rigVideoEnabled = true;
-      document2.getElementById("videoAvailabilityNote").textContent = window2.rigVideoFunding === "sponsored" ? "Je testvideo\u2019s worden betaald uit je gratis testtegoed." : "Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.";
-      document2.dispatchEvent(new window2.Event("rig-video-availability"));
-      return true;
-    } catch {
+    const unavailable = () => {
+      const changed = window2.rigVideoInvitationLimits != null || window2.rigVideoCleanup != null || window2.rigVideoEnabled === true || Array.isArray(window2.rigVideoQualities) && window2.rigVideoQualities.some((q) => q === "edit-standard" || q === "human-recast");
+      window2.rigVideoEnabled = false;
+      window2.rigVideoQualities = [];
+      window2.rigVideoCleanup = null;
+      window2.rigVideoInvitationLimits = null;
+      window2.rigVideoAvailabilityMessage = null;
+      if (changed && binding.isActive()) document2.dispatchEvent(new window2.Event("rig-video-availability"));
       return false;
+    };
+    const loadGenerationUi = async () => {
+      if (window2.rigGenerationUiLoaded === true || window2.rigVideoEnabled === true) {
+        window2.rigGenerationUiLoaded = true;
+        return;
+      }
+      if (!window2.rigGenerationUiLoading) window2.rigGenerationUiLoading = Promise.resolve().then(() => loadScript("generation-ui.js"));
+      const pending = window2.rigGenerationUiLoading;
+      try {
+        await pending;
+        if (binding.isActive()) window2.rigGenerationUiLoaded = true;
+      } finally {
+        if (window2.rigGenerationUiLoading === pending) window2.rigGenerationUiLoading = null;
+      }
+    };
+    try {
+      if (!binding.isActive()) return unavailable();
+      const response = await binding.request("/api/video-config", { cache: "no-store" });
+      if (!binding.isActive() || !response.ok) return unavailable();
+      const config = await response.json();
+      if (binding.isActive() && config?.enabled === false && config.unavailableReason === "owner_test_limit") {
+        window2.rigVideoUnavailableReason = "owner_test_limit";
+        await loadGenerationUi();
+        if (binding.isActive()) document2.getElementById("videoAvailabilityNote").textContent = "Je eenmalige eigenaarstest is gebruikt. Je bestaande video-opdracht blijft bereikbaar.";
+        return unavailable();
+      }
+      if (!binding.isActive() || config?.enabled !== true) return unavailable();
+      const qualities = config.qualities === void 0 ? ["standard", "pro"] : config.qualities;
+      if (!Array.isArray(qualities) || !qualities.length || qualities.some((value) => !["standard", "pro", "edit-standard", "human-recast"].includes(value)) || new Set(qualities).size !== qualities.length) return unavailable();
+      if (qualities.includes("human-recast") && config.funding !== "owner-provider") return unavailable();
+      if (config.funding === "credits" && (config.mode !== "live" || config.currency !== "EUR")) return unavailable();
+      if (config.funding === "owner-provider" && (config.mode !== "live" || config.providerCurrency !== "USD")) return unavailable();
+      const invitation2 = config.invitationLimits;
+      if (invitation2 !== void 0 && (config.funding !== "credits" || invitation2?.version !== "first-tester-bounded-v1" || invitation2.maxDurationSeconds !== 10 || !Number.isInteger(invitation2.remainingAttempts) || invitation2.remainingAttempts < 0 || invitation2.remainingAttempts > 2 || invitation2.referenceImages !== 1 || invitation2.orientation !== "image" || qualities.some((q) => !["standard", "pro"].includes(q)))) return unavailable();
+      window2.rigVideoInvitationLimits = invitation2 === void 0 ? null : Object.freeze({ version: invitation2.version, maxDurationSeconds: 10, remainingAttempts: invitation2.remainingAttempts, referenceImages: 1, orientation: "image" });
+      window2.rigVideoFunding = ["credits", "sponsored", "owner-provider"].includes(config.funding) ? config.funding : "owner";
+      window2.rigVideoMode = ["credits", "owner-provider"].includes(config.funding) ? "live" : "test";
+      window2.rigVideoQualities = [...qualities];
+      const cleanup = config.cleanup;
+      window2.rigVideoCleanup = config.funding === "owner-provider" && qualities.includes("human-recast") && cleanup?.enabled === true && cleanup.version === "owner-cleanup-v1" && cleanup.quality === "human-recast" && cleanup.maxDurationSeconds === 15 ? Object.freeze({ enabled: true, version: "owner-cleanup-v1", quality: "human-recast", maxDurationSeconds: 15 }) : null;
+      window2.rigVideoUnavailableReason = invitation2?.remainingAttempts === 0 ? "invitation_limit" : null;
+      await loadGenerationUi();
+      if (!binding.isActive()) return unavailable();
+      window2.rigVideoEnabled = invitation2?.remainingAttempts !== 0;
+      window2.rigVideoAvailabilityMessage = invitation2 ? invitation2.remainingAttempts === 0 ? "Je 2 videopogingen zijn gebruikt. Je bestaande video\u2019s blijven beschikbaar." : `\u20AC5 RIG-tegoed \xB7 nog ${invitation2.remainingAttempts} ${invitation2.remainingAttempts === 1 ? "videopoging" : "videopogingen"} van maximaal 10 seconden. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.` : null;
+      document2.getElementById("videoAvailabilityNote").textContent = window2.rigVideoAvailabilityMessage ?? (window2.rigVideoFunding === "owner-provider" ? "Je gebruikt je eigen fal-account. Je ziet de Fal-raming v\xF3\xF3r je bevestigt." : window2.rigVideoFunding === "credits" ? "Je ziet de prijs v\xF3\xF3r je bevestigt. Je betaalt met je RIG-tegoed." : window2.rigVideoFunding === "sponsored" ? "Je testvideo\u2019s worden betaald uit je gratis testtegoed." : "Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.");
+      window2.rigRefreshVideoCapabilities = () => {
+        if (!binding.isActive()) return Promise.resolve(false);
+        if (refreshes.has(binding)) return refreshes.get(binding);
+        const pending = enableVideoIfAvailable({ binding, window: window2, document: document2, loadScript });
+        refreshes.set(binding, pending);
+        return pending.finally(() => {
+          if (refreshes.get(binding) === pending) refreshes.delete(binding);
+        });
+      };
+      document2.dispatchEvent(new window2.Event("rig-video-availability"));
+      return window2.rigVideoEnabled;
+    } catch {
+      return unavailable();
     }
   }
 
@@ -21326,7 +21501,7 @@ ${suffix}`;
     element.style.cssText = "margin-top:18px;padding:14px 16px;border:1px solid #40685a;border-radius:10px;background:#192a23";
     message.setAttribute("role", "status");
     message.style.cssText = "margin:0 0 10px;line-height:1.5";
-    message.textContent = "Je bent uitgenodigd om RIG te proberen. Je krijgt gratis \u20AC5 testtegoed om je video te maken.";
+    message.textContent = "Je krijgt \u20AC5 RIG-tegoed voor maximaal 2 videopogingen van 3 tot 10 seconden, met \xE9\xE9n foto. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.";
     button.type = "button";
     button.className = "primary";
     button.textContent = "Activeer gratis \u20AC5 testtegoed";
@@ -21376,7 +21551,7 @@ ${suffix}`;
           finished = true;
           button.hidden = true;
           if (disposed || !active()) return;
-          message.textContent = "Je gratis \u20AC5 testtegoed is actief. Je kunt nu je video maken.";
+          message.textContent = "Je \u20AC5 RIG-tegoed is actief: maximaal 2 videopogingen van 3 tot 10 seconden, met \xE9\xE9n foto. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.";
           document2.dispatchEvent(new document2.defaultView.Event("rig-balance-changed"));
           if (typeof onRedeemed === "function") {
             try {
@@ -21423,6 +21598,8 @@ ${suffix}`;
   var inlineStatus = document.getElementById("authInlineStatus");
   var gate = document.getElementById("authGate");
   var studio = document.getElementById("rigStudio");
+  var historyBinding = null;
+  protectPrivateHistory(window, () => historyBinding?.dispose());
   async function main() {
     try {
       const response = await fetch("/api/auth-config", { credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" });
@@ -21450,7 +21627,7 @@ ${suffix}`;
         }
       });
       logout.addEventListener("click", async () => {
-        binding?.dispose();
+        binding?.dispose({ logout: true });
         try {
           await auth.signOut();
           endSession();
@@ -21465,12 +21642,14 @@ ${suffix}`;
       } else {
         const guarded = await prepareGuardedBinding({ auth, browser: window, onChanged: endSession });
         binding = guarded.binding;
+        historyBinding = binding;
         unsubscribe = guarded.stop;
         if (ended) {
           binding.dispose();
           return;
         }
         window.rigScopedStorage = binding.scopedStorage;
+        window.rigDraftStorage = binding.draftStorage;
         window.rigRequest = binding.request;
         window.rigOpenVideo = binding.openVideo;
         window.rigSessionActive = binding.isActive;
@@ -21489,7 +21668,7 @@ ${suffix}`;
           script.onerror = reject;
           document.body.appendChild(script);
         });
-        for (const name of ["media.js", "app.js", "payments.js"]) await loadScript(name);
+        for (const name of ["media.js", "app.js", "flow.js", "payments.js"]) await loadScript(name);
         invitationUi = mountSponsorInvitation({ invitation, binding, document, onRedeemed: () => enableVideoIfAvailable({ binding, window, document, loadScript }) });
         await enableVideoIfAvailable({ binding, window, document, loadScript });
       }

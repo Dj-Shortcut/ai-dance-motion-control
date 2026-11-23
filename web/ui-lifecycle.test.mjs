@@ -68,8 +68,32 @@ test('localStorage denial or quota uses session fallback, while successful migra
  }
  const b=browser();b.localStorage=memoryStorage();const binding=await bind(b),raw=JSON.stringify(trialRecord());
  binding.scopedStorage.setItem(trialKey,raw);binding.scopedStorage.setItem('rig-generation-pending','keep-pending');
- assert.equal(binding.draftStorage.getItem(trialKey),null,'the application deliberately migrates an existing session draft');
+ assert.equal(binding.draftStorage.getItem(trialKey),raw,'a missing local draft recovers the validated session fallback');
  assert.equal(binding.draftStorage.setItem(trialKey,binding.scopedStorage.getItem(trialKey)),true);assert.equal(binding.scopedStorage.getItem(trialKey),null);assert.equal(binding.scopedStorage.getItem('rig-generation-pending'),'keep-pending');binding.dispose();
+});
+test('a fresh binding recovers a quota-failed trial write without crossing accounts or replacing a newer local draft',async()=>{
+ const b=browser(),local=memoryStorage();b.localStorage=local;
+ local.setItem=()=>{throw new DOMException('Quota exceeded','QuotaExceededError');};
+ const first=await bind(b),raw=JSON.stringify(trialRecord());
+ assert.equal(first.draftStorage.setItem(trialKey,raw),true);first.scopedStorage.setItem('rig-generation-pending','keep-pending');first.dispose();
+ const fresh=await bind(b),other=await bind(b,otherUser);
+ assert.equal(fresh.draftStorage.getItem(trialKey),raw);assert.equal(other.draftStorage.getItem(trialKey),null);
+ assert.equal(fresh.scopedStorage.getItem('rig-generation-pending'),'keep-pending');
+ const newer=JSON.stringify(trialRecord({token:'newer-local-trial'}));local.map.set(`rig-user:${user}:${trialKey}`,newer);
+ assert.equal(fresh.draftStorage.getItem(trialKey),newer,'a valid local draft always takes precedence over an older session fallback');
+ assert.equal(fresh.scopedStorage.getItem(trialKey),raw,'reading a newer local draft does not rewrite the old session slot');
+ fresh.dispose();other.dispose();
+});
+test('session-only trial fallback still rejects expired, corrupt and media-bearing records within its own account',async()=>{
+ const b=browser(),local=memoryStorage();b.localStorage=local;
+ const binding=await bind(b),ownKey=`rig-user:${user}:${trialKey}`,otherKey=`rig-user:${otherUser}:${trialKey}`,otherRaw=JSON.stringify(trialRecord({token:'other-trial'}));
+ b.sessionStorage.setItem(otherKey,otherRaw);
+ for(const raw of ['not-json',JSON.stringify(trialRecord({createdAt:Date.now()-86400000})),JSON.stringify({...trialRecord(),mediaUrl:'blob:private'})]){
+  b.sessionStorage.setItem(ownKey,raw);
+  assert.equal(binding.draftStorage.getItem(trialKey),null);assert.equal(b.sessionStorage.getItem(ownKey),null);
+  assert.equal(b.sessionStorage.getItem(otherKey),otherRaw);
+ }
+ binding.dispose();
 });
 test('an expired local draft cannot erase a still-valid legacy session draft before migration',async()=>{
  const b=browser();b.localStorage=memoryStorage();const binding=await bind(b),valid=JSON.stringify(trialRecord()),key=`rig-user:${user}:${trialKey}`;
