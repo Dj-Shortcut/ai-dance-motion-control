@@ -117,6 +117,63 @@ test('native fetch sends one authenticated edit and never follows an upstream re
  } finally {await f.dispose();}
 });
 
+test('an in-flight owner edit holds the shared D1 slot for customers on both transports',async()=>{
+ let enter,finish;
+ const entered=new Promise(resolve=>{enter=resolve;}),release=new Promise(resolve=>{finish=resolve;});
+ const f=await fixture({RIG_OPENAI_IMAGES_KEY:['sk','fixture'].join('-'),RIG_START_PHOTO_EXPIRES_AT:'2099-01-01T00:00:00Z',
+  RIG_START_PHOTO_SPEND_POLICY:'serialized-150-v1'},async()=>{
+   enter();await release;
+   return OutboundResponse.json({usage:{input_tokens:110,input_tokens_details:{text_tokens:100,image_tokens:10},output_tokens:999,total_tokens:1109},
+    data:[{b64_json:btoa(String.fromCharCode(255,216,255,24,255,217))}]});
+  });
+ let pending;
+ try {
+  const hash=await sitesDigest(new TextEncoder().encode(PROJECT+'\0alice'));
+  await f.db.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES(?,?,?,?)').bind(PROJECT,hash,OWNER,Date.now()).run();
+  const owner=await f.login(),customer=await f.login('bob');
+  assert.equal(owner.userId,OWNER);assert.notEqual(customer.userId,OWNER);
+  const requestId=crypto.randomUUID();
+  pending=f.sendPhoto('native',requestId,'alice','edit',owner.accessToken);
+  await entered;
+  const blocked=await Promise.all([
+   f.sendPhoto('site',crypto.randomUUID(),'bob'),
+   f.sendPhoto('native',crypto.randomUUID(),'bob','edit',customer.accessToken),
+   f.sendPhoto('site',requestId,'alice')
+  ]);
+  assert.deepEqual(blocked.map(response=>response.status),[429,429,409]);
+  assert.equal(f.outgoing.length,1);
+  assert.deepEqual(await f.db.prepare('SELECT accounted_eur_cents,unpriced_count,may_start FROM rig_start_photo_budget').first(),
+   {accounted_eur_cents:14998,unpriced_count:1,may_start:0});
+  finish();assert.equal((await pending).status,200);pending=null;
+  assert.deepEqual(await f.db.prepare('SELECT accounted_eur_cents,unpriced_count,may_start FROM rig_start_photo_budget').first(),
+   {accounted_eur_cents:15002,unpriced_count:0,may_start:0});
+  assert.equal((await f.sendPhoto('site',crypto.randomUUID(),'bob')).status,429);
+  assert.equal((await f.sendPhoto('native',crypto.randomUUID(),'alice','edit',owner.accessToken)).status,429);
+  assert.equal(f.outgoing.length,1);
+ } finally {finish();await pending?.catch(()=>{});await f.dispose();}
+});
+
+test('unknown legacy charges pause both transports and an old Worker cannot reserve a free edit',async()=>{
+ const f=await fixture({RIG_OPENAI_IMAGES_KEY:['sk','fixture'].join('-'),RIG_START_PHOTO_EXPIRES_AT:'2099-01-01T00:00:00Z',
+  RIG_START_PHOTO_SPEND_POLICY:'serialized-150-v1'});
+ try {
+  const customer=await f.login('bob');
+  await f.db.prepare("UPDATE rig_start_photo_attempts SET reserved_eur_cents=NULL WHERE request_id='prior-charge'").run();
+  const legacy=await f.db.prepare('INSERT OR IGNORE INTO rig_start_photo_attempts(request_id,user_id,created_at) VALUES(?,?,?)')
+   .bind(crypto.randomUUID(),customer.userId,Date.now()).run();
+  assert.equal(legacy.meta.changes,0);
+  const responses=await Promise.all([
+   f.sendPhoto('site',crypto.randomUUID(),'bob'),
+   f.sendPhoto('native',crypto.randomUUID(),'bob','edit',customer.accessToken)
+  ]);
+  assert.deepEqual(responses.map(response=>response.status),[429,429]);
+  assert.equal(f.outgoing.length,0);
+  assert.deepEqual(await f.db.prepare('SELECT unpriced_count,available_eur_cents,may_start FROM rig_start_photo_budget').first(),
+   {unpriced_count:1,available_eur_cents:0,may_start:0});
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_start_photo_edits').first()).n,0);
+ } finally {await f.dispose();}
+});
+
 test('native authorization is signed-only, PKCE-bound, single-use and stores no raw credentials',async()=>{
  const f=await fixture();try{
   assert.equal((await f.call('/api/internal/native-auth/authorize',{challenge:'x'.repeat(43)},{headers:{'oai-authenticated-user-id':'victim'}})).status,401);
