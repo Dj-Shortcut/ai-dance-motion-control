@@ -2,7 +2,7 @@
 
 Requirements checked against the official sources linked below on **19 November 2026**. Recheck them before submission: Play requirements and billing programs can change. This document records release gates, not proof that they have passed. Google decides whether to approve an app.
 
-The user chose to prepare for Google Play now and to use **Google Play purchases in Android**. The ordinary website keeps **Mollie**. The Android entry must not fall back to Mollie. Existing RIG credit remains usable while Google purchases are unavailable. Alternative-billing enrollment and prices have not been changed.
+The user chose to prepare for Google Play now and to use **Google Play purchases in Android**. The ordinary website keeps **Mollie**. The Android entry must not fall back to Mollie. Existing RIG credit remains usable while Google purchases are unavailable. The approved BE/NL checkout prices are recorded in the [Google Play price policy](google-play-billing-foundation.md#customer-flow-and-price-policy).
 
 ## Build output is not a store release
 
@@ -79,13 +79,15 @@ evidence is distinct from Mollie invoices and from actual bank settlement. The
 the exact routes, defaults, credentials and private license-test harness.
 
 **Customer purchases remain off by default.** Fixture/native/D1 tests are not
-proof of an actual purchase or a published store app. Activation still requires:
+proof of an actual purchase or a published store app. Track approval and activation below.
 
 - [ ] Console registration/approval and the exact `dev.andyarijs.rig` package,
-  consumable catalog and approved countries. Initial planning is BE/NL, EUR.
-- [ ] Owner-approved actual Google prices for the three wallet values (€5/€10/€25).
-  Synthetic 899/1799/4499-cent fixture prices are not recommendations. Actual
-  after-tax/fee Google revenue must cover wallet face value before credit.
+  consumable catalog and availability limited to Belgium and the Netherlands.
+- [x] On 24 November 2026 the owner approved BE/NL EUR checkout prices for all
+  three consumables. See the [price policy](google-play-billing-foundation.md#customer-flow-and-price-policy).
+- [ ] Verify both the Play catalog and the private worker’s `RIG_GOOGLE_PLAY_PRICES`
+  match that policy. Actual after-tax/fee Google revenue must cover wallet face
+  value before credit.
 - [ ] Scoped Publisher credentials, token keyring/HMAC, authenticated Pub/Sub and
   production schema/bindings. Enable processing separately from new sales;
   stopping sales must keep recovery running.

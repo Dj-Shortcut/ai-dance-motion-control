@@ -14,17 +14,21 @@ verified Play Billing service. The ordinary website keeps Mollie. Android never
 falls back to Mollie when Play is unavailable. Existing RIG credit remains usable
 through the normal price-confirmed video flow.
 
-Consumables `rig_credit_5`, `rig_credit_10`, `rig_credit_25` grant 500, 1000 and
-2500 **EUR wallet cents**. Wallet value is separate from Google checkout price
-and bank payout. The owner has **not approved real Google catalog prices yet**.
-Values 899/1799/4499 in tests are synthetic fixtures, not recommended prices.
+On 24 November 2026 the owner approved these Google Play checkout prices for
+Belgium and the Netherlands. Each purchase grants the specified RIG wallet value.
+
+| Consumable product ID | Google checkout price | RIG wallet credit |
+| --- | ---: | ---: |
+| `rig_credit_5` | €7.49 | €5.00 |
+| `rig_credit_10` | €14.49 | €10.00 |
+| `rig_credit_25` | €35.99 | €25.00 |
 
 The server requires an approved EUR price policy. Before Google's purchase sheet,
 the browser checks Google's actual currency and exact price and creates an owned,
 funded intent. After payment, actual Google developer revenue after taxes and
 fees must cover the entire wallet value. This preserves RIG's separate per-video
 margin policy. Missing financial evidence causes review/retry, never an assumed
-fee rate. First release planning is BE/NL and EUR; configure countries in Console.
+fee rate. Configure the BE/NL country restriction in Play Console.
 A runtime EUR check alone does not enforce a buyer's country.
 
 ## Contracts
@@ -99,7 +103,7 @@ Pausing new sales must leave processing/recovery enabled.
 | --- | --- |
 | `RIG_GOOGLE_PLAY_PROCESSING_ENABLED=yes` | Configured processing/recovery. Keep enabled when pausing new sales. Missing/default is off. |
 | `RIG_GOOGLE_PLAY_SALES_ENABLED=yes` | New intents. Missing/default is off. |
-| `RIG_GOOGLE_PLAY_PRICES` | JSON `{version:"rig-play-prices-v1",currency:"EUR",products:[{productId,creditsCents,priceCents},...]}` with exactly the three approved products. |
+| `RIG_GOOGLE_PLAY_PRICES` | JSON string containing the approved BE/NL price policy shown below. |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (Secret) | Narrowly authorized Publisher service account and private key, JSON. |
 | `RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY` (Secret) | Account binding for new intents. |
 | `RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON` (Secret) | JSON keyring `{keyId:base64url_32_byte_key}`. Retain required old keys. |
@@ -107,6 +111,21 @@ Pausing new sales must leave processing/recovery enabled.
 | `RIG_GOOGLE_PLAY_PUBSUB_EMAIL` | Exact push-auth service-account email. |
 | `RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE` | Verified bridge origin plus `/api/payments/google-play/rtdn`. |
 | `RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION` | Exact `projects/.../subscriptions/...`. |
+
+Set `RIG_GOOGLE_PLAY_PRICES` to this text value on the private production worker
+when configuring billing. Both monetary fields use EUR cents.
+
+```json
+{
+  "version": "rig-play-prices-v1",
+  "currency": "EUR",
+  "products": [
+    {"productId": "rig_credit_5", "creditsCents": 500, "priceCents": 749},
+    {"productId": "rig_credit_10", "creditsCents": 1000, "priceCents": 1449},
+    {"productId": "rig_credit_25", "creditsCents": 2500, "priceCents": 3599}
+  ]
+}
+```
 
 Apply reviewed migration `0018_google_play_fulfillment.sql` only to the intended
 DB after preceding migrations. Keep the verified production site/bridge/tenant
@@ -145,10 +164,11 @@ a second cash sale. This is source evidence for Accountable, not a complete tax
 journal. No Mollie invoice, automatic Accountable import or Peppol delivery is
 fabricated for a Google order.
 
-Before activation: approve actual prices/net coverage; finish Console package,
-catalog and BE/NL settings; configure scoped Publisher and authenticated Pub/Sub;
-verify distribution certificate/domain/login; run isolated real license tests;
-review migration/deployment evidence; reconcile the first real sale and settlement
+Before activation, verify that the catalog and private worker match the approved
+prices. Confirm net coverage, complete the BE/NL Console setup and configure
+scoped Publisher access and authenticated Pub/Sub. Verify the distribution
+certificate, domain and login, run isolated real license tests and review the
+migration and deployment evidence. Reconcile the first real sale and settlement
 separately. Account deletion, AI reporting and reviewer access remain store gates.
 
 ## Primary sources checked
