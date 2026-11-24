@@ -168,8 +168,11 @@ reported mode `test`, schema `rig-google-play-v1`, a disabled test policy
 and zero wallet events or credit claims. The RIG-scoped Publisher service
 account had Play Console access. These checks establish preparation only.
 
-1. Use one regular RIG customer account on the phone. Android 0.2.9 hides
-   purchases for RIG's owner-provider account. The Google account that installed
+1. Use the selected RIG account on the phone. For RIG's owner-provider
+   account, install the internal owner-test build (0.2.10 or later). The
+   owner's single €5 test package is available only with a server-confirmed
+   test configuration. Android 0.2.9 requires a regular RIG customer account.
+   The Google account that installed
    the app must also be a Play license tester. Check the Google account and the
    test payment method on Google's sheet before confirming.
 2. Deploy the private worker with no routes, `workers_dev=false` and
