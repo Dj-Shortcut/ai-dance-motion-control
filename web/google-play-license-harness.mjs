@@ -1,6 +1,6 @@
 // Private operator API, deliberately NOT a fetch handler or production route.
 // It never provides video, media, Fal or Mollie operations.
-import {createGooglePlayCommerce,GOOGLE_PLAY_RTND_PATH} from './google-play-commerce.mjs';
+import {createGooglePlayCommerce} from './google-play-commerce.mjs';
 import {prepareGooglePlayLicenseTestFunding} from './google-play-license-test-funding.mjs';
 import {googlePlayFinancialDecision} from './google-play-financial.mjs';
 import {orderForGooglePlayProof} from './google-play-publisher.mjs';
@@ -34,8 +34,8 @@ export function createGooglePlayLicenseTestHarness({testDB,testDatabaseId,produc
  // The .invalid origin is an internal Request namespace; no DNS lookup or
  // public website is created. Credentials are consulted only after isolation.
  let env;
- function environment(){return env??={...providerEnv,RIG_PRODUCTION_BRIDGE_ORIGIN:ORIGIN,RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE:ORIGIN+GOOGLE_PLAY_RTND_PATH};}
- const commerce=createGooglePlayCommerce({mode:'test',network,clock,adapters,...(limiter?{limiter}:{}),financialDecision:googlePlayLicenseFinancialDecision,
+ function environment(){return env??={...providerEnv,RIG_PRODUCTION_BRIDGE_ORIGIN:ORIGIN};}
+ const commerce=createGooglePlayCommerce({mode:'test',receiveNotifications:false,network,clock,adapters,...(limiter?{limiter}:{}),financialDecision:googlePlayLicenseFinancialDecision,
   tenant:async()=>{await guard();return {DB:testDB,RIG_PUBLIC_ORIGIN:ORIGIN};},
   funding:async()=>{await guard();return prepareGooglePlayLicenseTestFunding({DB:testDB,now:clock()});}});
  async function request({userId,path,method='GET',body}={}){

@@ -93,13 +93,13 @@ class RigViewModel internal constructor(
     app: Application, val repository: RigRepository, assessPhoto: AssessDancePhoto? = null,
 ) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, RigRepository(app))
-    val billing = RigPlayBilling(app, repository, viewModelScope)
     private val media = RigMediaPreparer(app)
     private val checkDancePhoto = assessPhoto ?: DancePhotoChecker(media)::check
     private val checkedPhoto = MutableStateFlow<DancePhotoCheckResult?>(null)
     internal val dancePhotoCheck = checkedPhoto.asStateFlow()
     private val security = RigDeviceSecurity(repository)
     private val mutable = MutableStateFlow(RigScreenState())
+    val billing = RigPlayBilling(app, repository, viewModelScope) { user -> mutable.value.session?.takeIf { it.userId == user }?.funding }
     val state = mutable.asStateFlow()
     private var running: Job? = null
     private var poll: Job? = null
@@ -417,7 +417,7 @@ class RigViewModel internal constructor(
                 }
                 refreshAccount()
                 recoverSubmission()
-                if (mutable.value.showCredits) billing.refresh()
+                if (mutable.value.showCredits || mutable.value.session?.funding == "owner-provider") billing.refresh()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) }
         }
     }
@@ -429,9 +429,12 @@ class RigViewModel internal constructor(
             fullPrepared = null; restoredFullRequest = null; draftRestored = false
             mutable.update { RigScreenState(busy = it.busy, stage = it.stage, progress = it.progress) }
         }
+        val discoverOwnerTest = config.funding == "owner-provider" &&
+            (activeUser != session.userId || mutable.value.session?.funding != config.funding)
         activeUser = session.userId
         mutable.update { it.copy(session = session.copy(funding = config.funding), config = config,
             providerBalance = it.providerBalance?.takeIf { config.funding == "owner-provider" && it.isFresh() }) }
+        if (discoverOwnerTest) viewModelScope.launch { billing.refresh() }
         restartBalancePolling()
         repository.store.session()?.takeIf { it.userId == session.userId }?.let { credential ->
             viewModelScope.launch { refreshStartPhotoAvailability(credential) }
