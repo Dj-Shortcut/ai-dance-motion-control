@@ -48,4 +48,38 @@ class PlayConfigurationTest {
         val value = config().apply { getJSONArray("products").put(JSONObject(getJSONArray("products").getJSONObject(0).toString())) }
         assertThrows(Exception::class.java) { PlayConfiguration.parse(value) }
     }
+
+    @Test fun ownerTestCheckoutRequiresTheDisplayedUserRealmFaceValueAndCurrentPrice() {
+        val offer = RigCreditPackage("rig_credit_5", 500, 749, "€ 7,49")
+        val shown = RigBillingState(userId = "owner", licenseTest = true, available = true, packages = listOf(offer))
+        val catalog = config().put("mode", "test").apply {
+            getJSONArray("products").getJSONObject(0).put("priceCents", 749)
+            getJSONArray("products").put(JSONObject().put("productId", "rig_credit_10").put("creditsCents", 1000).put("priceCents", 1449))
+        }
+        val test = PlayConfiguration.parse(catalog)
+        val owner = test.forFunding("owner-provider")
+        assertEquals(listOf("rig_credit_5"), owner.products.map { it.productId })
+        assertTrue(owner.matchesCheckout("owner", offer.productId, shown))
+        assertFalse(owner.matchesCheckout("other", offer.productId, shown))
+        assertFalse(owner.matchesCheckout("owner", "rig_credit_10", shown.copy(packages = listOf(RigCreditPackage("rig_credit_10", 1000, 1449, "€ 14,49")))))
+        assertFalse(owner.matchesCheckout("owner", offer.productId, shown.copy(packages = listOf(offer.copy(priceCents = 799)))))
+        assertFalse(owner.copy(enabled = false).matchesCheckout("owner", offer.productId, shown))
+        val live = PlayConfiguration.parse(catalog.put("mode", "live"))
+        assertFalse(live.forFunding("owner-provider").recoveryReady)
+        assertFalse(live.forFunding("owner-provider").matchesCheckout("owner", offer.productId, shown))
+        assertFalse(live.forFunding("credits").matchesCheckout("owner", offer.productId, shown))
+        assertTrue(live.forFunding("credits").matchesCheckout("owner", offer.productId, shown.copy(licenseTest = false)))
+        assertFalse(test.forFunding(null).recoveryReady)
+    }
+
+    @Test fun pausedOwnerTestCanRecoverOnlyItsOwnVerifiedFiveEuroTestCredit() {
+        val paused = PlayConfiguration.parse(config().put("mode", "test").put("enabled", false)).forFunding("owner-provider")
+        val intent = JSONObject().put("accountId", paused.accountId).put("productId", "rig_credit_5").put("creditsCents", 500).put("state", "credited")
+        assertTrue(paused.recoveryReady)
+        assertFalse(paused.enabled)
+        assertTrue(paused.creditedOwnerTest("owner-provider", intent))
+        assertFalse(paused.creditedOwnerTest("credits", intent))
+        assertFalse(paused.creditedOwnerTest("owner-provider", JSONObject(intent.toString()).put("state", "pending")))
+        assertFalse(paused.creditedOwnerTest("owner-provider", JSONObject(intent.toString()).put("accountId", "b".repeat(64))))
+    }
 }

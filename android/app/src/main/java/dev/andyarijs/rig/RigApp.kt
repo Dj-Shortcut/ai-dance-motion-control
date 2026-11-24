@@ -71,7 +71,8 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
     val s = model.state.collectAsStateWithLifecycle().value
     val checkedPhoto by model.dancePhotoCheck.collectAsStateWithLifecycle()
     val dancePhotoCheck = checkedPhoto?.takeIf { it.selection == s.dancePhotoSelection() }
-    val billing by model.billing.state.collectAsStateWithLifecycle()
+    val billingState by model.billing.state.collectAsStateWithLifecycle()
+    val billing = billingState.takeIf { it.userId == s.session?.userId } ?: dev.andyarijs.rig.billing.RigBillingState()
     val context = LocalContext.current
     var options by remember { mutableStateOf(false) }
     var crop by remember(s.session?.userId, s.step) { mutableStateOf<String?>(null) }
@@ -166,10 +167,16 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                     if (s.history.isEmpty() && !s.busy) Text("Je hebt nog geen video om te bekijken.", color = Muted)
                     s.history.forEach { job -> ChoiceCard("Video · ${jobLabel(job)}", job.raw.optString("createdAt").takeIf { it.isNotBlank() } ?: "Open je opdracht", null, { model.open(job) }) }
                 } else if (s.showCredits) {
-                    PageTitle("RIG-tegoed", if (s.session?.funding == "owner-provider") "Je video’s gebruiken je eigen Fal-account. Je hoeft geen RIG-tegoed te kopen." else "Je ziet de prijs vóór je een video bevestigt.", { model.credits(false) })
-                    if (s.session?.funding != "owner-provider") {
+                    PageTitle(if (billing.licenseTest) "Google Play-betaaltest" else "RIG-tegoed", when {
+                        billing.licenseTest -> "Deze aankoop zet testtegoed op je testaccount. Je Fal-saldo en je gewone RIG-tegoed blijven apart."
+                        s.session?.funding == "owner-provider" -> "Je video’s gebruiken je eigen Fal-account."
+                        else -> "Je ziet de prijs vóór je een video bevestigt."
+                    }, { model.credits(false) })
+                    if (s.session?.funding != "owner-provider" || billing.licenseTest) {
                         Text(billing.message, color = Muted, modifier = Modifier.padding(bottom = 16.dp))
-                        billing.packages.forEach { pack -> ChoiceCard("${euro(pack.creditsCents)} RIG-tegoed", pack.formattedPrice + " via Google Play", false, { onPurchase(pack.productId) }, enabled = billing.available && !billing.loading) }
+                        billing.packages.forEach { pack -> ChoiceCard(
+                            euro(pack.creditsCents) + if (billing.licenseTest) " testtegoed" else " RIG-tegoed",
+                            pack.formattedPrice + " via Google Play", false, { onPurchase(pack.productId) }, enabled = billing.available && !billing.loading) }
                         TextButton(onClick = { model.credits(true) }, enabled = !billing.loading) { Text("Aankoopstatus controleren") }
                         if (billing.loading) CircularProgressIndicator(Modifier.size(24.dp))
                     }
@@ -306,7 +313,7 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
         val session = s.session
         if (account == AccountPage.OVERVIEW && session != null) AccountOverviewDialog(
             session.balanceCents.takeUnless { session.funding == "owner-provider" },
-            s.providerBalance, s.providerBalanceLoading, s.busy,
+            s.providerBalance, s.providerBalanceLoading, s.busy, billing.licenseTest,
             close = { account = null },
             openCredits = { account = null; model.credits(true) },
             openPrivacySettings = { account = AccountPage.PRIVACY },
@@ -373,6 +380,7 @@ private fun AccountOverviewDialog(
     providerBalance: dev.andyarijs.rig.data.RigProviderBalance?,
     loading: Boolean,
     busy: Boolean,
+    licenseTest: Boolean,
     close: () -> Unit,
     openCredits: () -> Unit,
     openPrivacySettings: () -> Unit,
@@ -394,6 +402,9 @@ private fun AccountOverviewDialog(
                     Text(if (creditsCents == null) "Fal-saldo" else "RIG-tegoed", color = Muted)
                     if (creditsCents == null) {
                         RigOwnerBalance(providerBalance, loading, modifier = Modifier.testTag("rig-account-fal-balance"))
+                        if (licenseTest) TextButton(onClick = openCredits, modifier = Modifier.testTag("rig-account-play-test")) {
+                            Text("Google Play-betaaltest")
+                        }
                     } else {
                         TextButton(onClick = openCredits, contentPadding = PaddingValues(horizontal = 0.dp)) {
                             Text(euro(creditsCents), fontSize = 20.sp)

@@ -34,6 +34,7 @@ internal class NativeViewModelFixture(
     private val assessPhoto: AssessDancePhoto? = null,
     startPhoto: ByteArray? = null,
     startPhotoOffer: JSONObject? = null,
+    playConfig: JSONObject = JSONObject().put("enabled", false),
     respond: (Request) -> Pair<Int, JSONObject>,
 ) : Closeable {
     val user = "u-12345678-1234-4123-8123-123456789abc"
@@ -64,6 +65,7 @@ internal class NativeViewModelFixture(
                 .put("currency", "EUR").put("mode", "live").put("funding", funding)
             "/api/native/video-config" -> 200 to JSONObject().put("enabled", true).put("funding", funding)
                 .put("qualities", JSONArray(qualities))
+            "/api/native/payments/google-play/config" -> 200 to playConfig
             "/api/native/start-photo" -> if (request.method == "GET" && store.session() != null) {
                 200 to (startPhotoOffer ?: JSONObject().put("enabled", startPhoto != null).put("available", startPhoto != null))
             } else respond(request)
