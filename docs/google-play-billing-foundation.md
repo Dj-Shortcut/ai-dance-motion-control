@@ -112,8 +112,13 @@ Pausing new sales must leave processing/recovery enabled.
 | `RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE` | Verified bridge origin plus `/api/payments/google-play/rtdn`. |
 | `RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION` | Exact `projects/.../subscriptions/...`. |
 
-Set `RIG_GOOGLE_PLAY_PRICES` to this text value on the private production worker
-when configuring billing. Both monetary fields use EUR cents.
+On 24 November 2026, Play Console showed the three approved prices in both
+Belgium and the Netherlands after reload, with zero active purchase options.
+Cloudflare deployed `rig-closed-test-video-private-v1` from `1e34d32c` to
+`b1507486` (Ready, 100% traffic). The only change was adding the text binding
+`RIG_GOOGLE_PLAY_PRICES`. Its value matched the JSON below on readback. There
+were no other `RIG_GOOGLE_PLAY_*` bindings, so processing and sales remained
+off. Both monetary fields use EUR cents.
 
 ```json
 {
@@ -164,9 +169,8 @@ a second cash sale. This is source evidence for Accountable, not a complete tax
 journal. No Mollie invoice, automatic Accountable import or Peppol delivery is
 fabricated for a Google order.
 
-Before activation, verify that the catalog and private worker match the approved
-prices. Confirm net coverage, complete the BE/NL Console setup and configure
-scoped Publisher access and authenticated Pub/Sub. Verify the distribution
+Before activation, confirm net coverage, complete the BE/NL Console setup and
+configure scoped Publisher access and authenticated Pub/Sub. Verify the distribution
 certificate, domain and login, run isolated real license tests and review the
 migration and deployment evidence. Reconcile the first real sale and settlement
 separately. Account deletion, AI reporting and reviewer access remain store gates.

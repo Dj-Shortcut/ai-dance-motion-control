@@ -85,9 +85,11 @@ proof of an actual purchase or a published store app. Track approval and activat
   consumable catalog and availability limited to Belgium and the Netherlands.
 - [x] On 24 November 2026 the owner approved BE/NL EUR checkout prices for all
   three consumables. See the [price policy](google-play-billing-foundation.md#customer-flow-and-price-policy).
-- [ ] Verify both the Play catalog and the private worker’s `RIG_GOOGLE_PLAY_PRICES`
-  match that policy. Actual after-tax/fee Google revenue must cover wallet face
-  value before credit.
+- [x] On 24 November 2026 all three saved prices were verified in both countries
+  and on the private worker. Play Console showed zero active purchase options.
+  [Deployment details](google-play-billing-foundation.md#configuration-default-off).
+- [ ] Confirm actual Google revenue after tax and fees covers wallet face value
+  before granting credit.
 - [ ] Scoped Publisher credentials, token keyring/HMAC, authenticated Pub/Sub and
   production schema/bindings. Enable processing separately from new sales;
   stopping sales must keep recovery running.
