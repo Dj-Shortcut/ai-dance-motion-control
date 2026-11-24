@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGooglePlayLicenseTestHarness,googlePlayLicenseFinancialDecision} from './google-play-license-harness.mjs';
+import {createGooglePlayCommerce,GOOGLE_PLAY_RTND_PATH} from './google-play-commerce.mjs';
 import {createGooglePlayPublisherClient} from './google-play-publisher.mjs';
 import {googlePlaySalePolicy} from './google-play-financial.mjs';
 import {playSha256} from './google-play-provider-common.mjs';
 import {USER,OTHER,now} from './google-play-test-fixture.mjs';
 const testDatabaseId='11111111-1111-4111-8111-111111111111',productionDatabaseId='22222222-2222-4222-8222-222222222222';
+test('only an isolated test controller can omit push auth, and it cannot receive notifications', async () => {
+ assert.throws(() => createGooglePlayCommerce({receiveNotifications:false}));
+ const isolated = createGooglePlayCommerce({mode:'test',receiveNotifications:false});
+ const response = await isolated.handleNotification(new Request('https://fixture.invalid' + GOOGLE_PLAY_RTND_PATH, {method:'POST'}), {});
+ assert.equal(response.status, 404);
+});
 // Synthetic prices exercise the contract; they are not an approved store catalog.
 const prices={version:'rig-play-prices-v1',currency:'EUR',products:[{productId:'rig_credit_5',creditsCents:500,priceCents:899},{productId:'rig_credit_10',creditsCents:1000,priceCents:1799},{productId:'rig_credit_25',creditsCents:2500,priceCents:4499}]};
 function fixture({mode='test',enabled=1}={}){

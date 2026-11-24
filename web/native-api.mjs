@@ -37,7 +37,29 @@ async function bytes(req,max){
  try{for(;;){const r=await Promise.race([reader.read(),deadline]);if(r.done)break;size+=r.value.length;if(size>max)throw Error('size');parts.push(r.value);}if(length!==null&&size!==Number(length))throw Error('size');const out=new Uint8Array(size);let at=0;for(const part of parts){out.set(part,at);at+=part.length;}return out;}
  finally{clearTimeout(timer);void reader.cancel().catch(()=>{});}
 }
-async function data(req){if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return null;try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(req,1024)));}catch{return null;}}
+async function data(req,max=1024){if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return null;try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(req,max)));}catch{return null;}}
+
+// Only a server-selected, authenticated native identity can reach the private
+// license wallet. Once selected, failed test requests never reach live commerce.
+const TEST_USER = new RegExp('^u-' + UUID + '$');
+async function nativePlayLicenseRequest(req, env, userId, path) {
+ const selected = env.RIG_PLAY_TEST_USER_ID;
+ if (selected === undefined || !sitesGooglePlayPath(path, req.method)) return null;
+ const unavailable = () => json({error:'De Google Play-testomgeving is tijdelijk niet beschikbaar.'}, 503);
+ if (typeof selected !== 'string' || !TEST_USER.test(selected)) return unavailable();
+ if (userId !== selected) return null;
+ let body;
+ if (req.method === 'POST') {
+  body = await data(req, sitesRequestBodyLimit(path, req.method));
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json({error:'Controleer je aankoopaanvraag.'}, 400);
+ }
+ try {
+  const result = await env.RIG_PLAY_LICENSE_TEST.requestPurchase({userId,path,method:req.method,...(body ? {body} : {})});
+  return result instanceof Response ? result : unavailable();
+ } catch {
+  return unavailable();
+ }
+}
 async function signedRequest(req,env,session,path){
  const headers=new Headers();for(const name of SIGNED_CONTENT_HEADERS){const value=req.headers.get(name);if(value!==null){if(value.length>256)throw Error('header');headers.set(name,value);}}
  let body,digest;
@@ -70,7 +92,10 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
   const value=await data(req);if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length)return json({error:'Controleer je aanvraag.'},400);
   await revokeNativeSession(db,session);return json({signedOut:true});
  }
- const target=nativeApiPath(path,req.method),nativeEnv=nativeTransportEnvironment(env);
+ const target=nativeApiPath(path,req.method);
+ const licenseResponse=await nativePlayLicenseRequest(req,env,session.userId,target);
+ if(licenseResponse)return licenseResponse;
+ const nativeEnv=nativeTransportEnvironment(env);
  let signed;try{signed=await signedRequest(req,env,session,target);}catch{return json({error:'Controleer het bestand of je aanvraag.'},400);}
  if(target==='/api/generation-quotes'){
   let value;try{value=await signed.clone().json();}catch{return json({error:'Controleer je aanvraag.'},400);}

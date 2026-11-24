@@ -29,8 +29,8 @@ const keys=(o,expected)=>Object.keys(o).sort().join(',')===expected.slice().sort
 
 // Separate processing/sales switches: disabling new sales never disables
 // recovery, consumption, refunds or chargeback reconciliation of old purchases.
-export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=validateProductionTenant,funding=preparePurchaseFundingSnapshot,limiter=d1Limit,adapters,mode='live',financialDecision=googlePlayFinancialDecision}={}){
- if(!['test','live'].includes(mode))throw Error('Invalid Google payment realm');
+export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=validateProductionTenant,funding=preparePurchaseFundingSnapshot,limiter=d1Limit,adapters,mode='live',receiveNotifications=true,financialDecision=googlePlayFinancialDecision}={}){
+ if(!['test','live'].includes(mode)||(!receiveNotifications&&mode!=='test'))throw Error('Invalid Google payment realm');
  const cache=new WeakMap();
  async function context(env){
   if(env?.RIG_GOOGLE_PLAY_PROCESSING_ENABLED!=='yes')return null;
@@ -45,9 +45,12 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
    const verifier=adapters?.verifier??createGooglePlayPurchaseVerifier({enabled:true,mode,accountKey:env.RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY,siteId:env.RIG_PRODUCTION_SITE_ID,catalog,network,getAccessToken:oauth.getAccessToken,now:clock});
    const vault=adapters?.vault??createGooglePlayTokenVault({enabled:true,currentKeyId:env.RIG_GOOGLE_PLAY_TOKEN_KEY_ID,keys:env.RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON});
    const publisher=adapters?.publisher??createGooglePlayPublisherClient({enabled:true,mode,network,getAccessToken:oauth.getAccessToken,now:clock});
-   const audience=env.RIG_PRODUCTION_BRIDGE_ORIGIN+GOOGLE_PLAY_RTND_PATH;
-   if(env.RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE!==audience||!/^projects\/[A-Za-z0-9._:-]+\/subscriptions\/[A-Za-z0-9._~-]+$/.test(env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION||''))throw Error('setup');
-   const push=adapters?.push??createGooglePlayPushAuthenticator({enabled:true,audience,email:env.RIG_GOOGLE_PLAY_PUBSUB_EMAIL,network,now:clock});
+   let push;
+   if(receiveNotifications){
+    const audience=env.RIG_PRODUCTION_BRIDGE_ORIGIN+GOOGLE_PLAY_RTND_PATH;
+    if(env.RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE!==audience||!/^projects\/[A-Za-z0-9._:-]+\/subscriptions\/[A-Za-z0-9._~-]+$/.test(env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION||''))throw Error('setup');
+    push=adapters?.push??createGooglePlayPushAuthenticator({enabled:true,audience,email:env.RIG_GOOGLE_PLAY_PUBSUB_EMAIL,network,now:clock});
+   }
    const store=adapters?.store??createGooglePlayFulfillmentStore(mapped.DB,{mode,clock});
    saved={signature,db:mapped.DB,verifier,vault,publisher,push,store};cache.set(env,saved);
   }
@@ -185,7 +188,7 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   }finally{await c.store.releaseLease({workId,leaseToken});}
  }
  async function handleNotification(req,env){
-  if(req.method!=='POST'||new URL(req.url).pathname+new URL(req.url).search!==GOOGLE_PLAY_RTND_PATH)return json({error:'Niet gevonden.'},404);
+  if(!receiveNotifications||req.method!=='POST'||new URL(req.url).pathname+new URL(req.url).search!==GOOGLE_PLAY_RTND_PATH)return json({error:'Niet gevonden.'},404);
   let c;try{c=await context(env)}catch{}if(!c)return unavailable();
   try{await c.push.verifyAuthorization(req.headers.get('authorization'))}catch{return json({error:'Aanvraag geweigerd.'},401)}
   let descriptor;try{descriptor=await decodeGooglePlayRtdn(await readJSON(req,49152),{subscription:env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,now:clock})}catch{return json({error:'Ongeldige betaalmelding.'},400)}
@@ -208,8 +211,11 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   // reversal in the page was committed, retaining recovery across restarts.
   const workId='voided',leaseToken=await c.store.acquireLease({workId,now:clock()});
   if(leaseToken){try{
-   const at=clock(),cursor=await c.store.getVoidedCursor(),end=cursor?.pageToken?cursor.windowEndMs:at,start=cursor?.pageToken?cursor.windowStartMs:Math.max(at-30*86400000,(cursor?.completedUntilMs??at-30*86400000)-300000);
-   const page=await c.publisher.listVoided({startTime:start,endTime:end,pageToken:cursor?.pageToken??null});
+   const cursor=await c.store.getVoidedCursor(),at=clock(),oldest=Math.max(0,at-30*86400000);
+   const end=cursor?.pageToken?cursor.windowEndMs:at,start=cursor?.pageToken?cursor.windowStartMs:Math.max(oldest,(cursor?.completedUntilMs??oldest)-300000);
+   // Google defaults to its own 30-day boundary. An explicit client timestamp
+   // at that boundary is already too old when the first page reaches Google.
+   const page=await c.publisher.listVoided({startTime:!cursor?.pageToken&&start===oldest?null:start,endTime:end,pageToken:cursor?.pageToken??null});
    for(const proof of page.proofs){await c.store.applyVerifiedReversal({proof,now:clock()});stats.voids++;}
    await c.store.saveVoidedCursor({completedUntilMs:page.nextPageToken?cursor?.completedUntilMs??null:end,windowStartMs:start,windowEndMs:end,pageToken:page.nextPageToken,now:clock()});
   }catch{stats.unavailable++;}finally{await c.store.releaseLease({workId,leaseToken});}}

@@ -76,8 +76,12 @@ export function createGooglePlayPublisherClient(options={}){
  }
  async function listVoided({startTime,endTime,pageToken=null}={}){
   const at=now();
-  if(!Number.isSafeInteger(at)||at<0||!Number.isSafeInteger(startTime)||!Number.isSafeInteger(endTime)||startTime<0||pageToken===null&&startTime<Math.max(0,at-30*86400000)||endTime>at||endTime<startTime||pageToken!==null&&!tokenValid(pageToken))throw fail('play_voided_input');
-  const query=new URLSearchParams({type:'0',includeQuantityBasedPartialRefund:'true','pageSelection.maxResults':'100',startTime:String(startTime),endTime:String(endTime)});if(pageToken!==null)query.set('pageSelection.token',pageToken);
+  const oldest=Math.max(0,at-30*86400000);
+  const start=startTime===null?oldest:startTime;
+  if(!Number.isSafeInteger(at)||at<0||!Number.isSafeInteger(start)||!Number.isSafeInteger(endTime)||start<0||pageToken===null&&start<oldest||endTime>at||endTime<start||pageToken!==null&&!tokenValid(pageToken))throw fail('play_voided_input');
+  const query=new URLSearchParams({type:'0',includeQuantityBasedPartialRefund:'true','pageSelection.maxResults':'100',endTime:String(endTime)});
+  if(startTime!==null)query.set('startTime',String(startTime));
+  if(pageToken!==null)query.set('pageSelection.token',pageToken);
   const body=await playReadJson(await request('/purchases/voidedpurchases?'+query.toString()),{max:524288});
   const entries=body.voidedPurchases??[];if(!Array.isArray(entries)||entries.length>100)throw fail('play_voided_response');
   const nextPageToken=body.tokenPagination?.nextPageToken??null;if(nextPageToken!==null&&!tokenValid(nextPageToken))throw fail('play_voided_response');

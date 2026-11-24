@@ -9,10 +9,11 @@ See [the Android release gates](android-release.md).
 
 ## Customer flow and price policy
 
-Android uses `/android/`, Digital Goods and Payment Request through the browser's
-verified Play Billing service. The ordinary website keeps Mollie. Android never
-falls back to Mollie when Play is unavailable. Existing RIG credit remains usable
-through the normal price-confirmed video flow.
+The native Android client uses BillingClient and authenticated
+`/api/native/payments/google-play/` requests. The older browser wrapper used
+Digital Goods and Payment Request. The ordinary website keeps Mollie. Android
+never falls back to Mollie when Play is unavailable. Existing RIG credit
+remains usable through the normal price-confirmed video flow.
 
 On 24 November 2026 the owner approved these Google Play checkout prices for
 Belgium and the Netherlands. Each purchase grants the specified RIG wallet value.
@@ -139,7 +140,8 @@ and its live DB separate from test. Never put credentials into Git/chat/artifact
 ## Private license-test harness
 
 `createGooglePlayLicenseTestHarness` in `web/google-play-license-harness.mjs` is a
-private operator library, **not a deployed service or public HTTP handler**. It
+private operator library. The optional `web/google-play-license-worker.mjs`
+exposes it to the native backend through a named Workers RPC service binding. It
 reuses the same controller with static test mode. It requires distinct physical
 test/production DB UUIDs and a small operator allowlist. Every action checks the
 test DB mode and expiring default-off `rig_google_play_test_policy` before reading
@@ -158,6 +160,43 @@ Real acceptance needs Console approval, signed test-track build, verified domain
 test products, allowlisted policy/operator and scoped runtime credentials. Run
 purchase/pending/cancellation/recovery/refund cases there before customer sales.
 An offline fixture is not a real Google acceptance run.
+
+### Running the native license test
+
+On 24 November 2026 the separate D1 database `rig-google-play-license-test`
+reported mode `test`, schema `rig-google-play-v1`, a disabled test policy
+and zero wallet events or credit claims. The RIG-scoped Publisher service
+account had Play Console access. These checks establish preparation only.
+
+1. Use one regular RIG customer account on the phone. Android 0.2.9 hides
+   purchases for RIG's owner-provider account. The Google account that installed
+   the app must also be a Play license tester. Check the Google account and the
+   test payment method on Google's sheet before confirming.
+2. Deploy the private worker with no routes, `workers_dev=false` and
+   `preview_urls=false`. Bind only the dedicated test D1 as `RIG_PLAY_TEST_DB`.
+   Pin its actual UUID as `RIG_PLAY_TEST_DB_ID` and the distinct live D1 UUID
+   as `RIG_PLAY_PRODUCTION_DB_ID`. Initialize the empty test database with
+   `production-schema.sql`, `0015_funding_coverage.sql` and
+   `0018_google_play_fulfillment.sql`, and insert its environment row with
+   mode `test`. Configure the same single RIG user ID in `RIG_PLAY_TEST_USER_ID`
+   on the private test worker and the native commerce worker.
+3. On the private test worker set the approved prices, site ID, dedicated
+   account HMAC and token encryption keyring, and scoped Publisher credentials
+   listed above. Enable processing there. Set the expiring D1 test policy for
+   just that RIG user, with 500 cents for one €5 test grant. Enable sales on the
+   test worker only. Its optional scheduled handler retries through the existing
+   collector during the test window, including after the phone goes offline.
+   It accepts no HTTP push notifications.
+4. Bind `RIG_PLAY_LICENSE_TEST` on the worker that runs `handleNativeApi`
+   to the test worker's named entrypoint `PlayLicenseTest`. An authenticated
+   tester's config should return `mode:"test"`, a bound account ID and the
+   approved price. All other RIG accounts keep their existing billing route.
+   Activate the €5 purchase option in Play Console when ready for the test.
+5. Complete a Google test purchase, restart the app and check the owned
+   `/status` and the test ledger for a single 500-cent grant and consumption.
+   The normal account balance still comes from the live wallet. Pause test
+   sales first, finish outstanding recovery, then disable the policy and the
+   scheduled trigger. Keep the tester's routing pin until recovery is complete.
 
 ## Finance evidence and remaining gates
 
