@@ -10,6 +10,7 @@ export const TESTER_CREDIT_MAX_RECIPIENTS=12;
 const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fields=['idempotencyKey','userId','amountCents','campaign'];
+const triggerNames=['rig_tester_credit_grant_guard','rig_tester_credit_grant_ledger','rig_tester_credit_grant_immutable_update','rig_tester_credit_grant_immutable_delete','rig_tester_credit_ledger_guard','rig_tester_credit_ledger_immutable_update','rig_tester_credit_ledger_immutable_delete'];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 const fail=(error,status=400)=>reply({error},status);
 async function readBody(req){
@@ -62,5 +63,7 @@ export async function handleOwnerTesterCredits(req,env,{userId,now,clock=Date.no
  const url=new URL(req.url);
  if(url.origin!==mapped.RIG_PUBLIC_ORIGIN||url.username||url.password||url.search||url.hash||req.method==='POST'&&req.headers.get('origin')!==mapped.RIG_PUBLIC_ORIGIN)return fail('Aanvraag geweigerd.',403);
  if(url.pathname!=='/api/owner/tester-credits'||!['GET','POST'].includes(req.method))return fail('Niet gevonden.',404);
- try{const at=now??clock();if(!Number.isSafeInteger(at)||at<0)throw Error('Invalid time');if(await d1Limit({env:mapped,category:'finance',userId,method:req.method})!==true)return fail('Te veel aanvragen. Probeer later opnieuw.',429);return req.method==='GET'?await status(mapped.DB,userId):await grant(req,env,mapped,userId,at)}catch{return fail('Testtegoedbeheer is tijdelijk niet beschikbaar. Controleer het overzicht voordat je opnieuw probeert.',503)}
+ try{const at=now??clock();if(!Number.isSafeInteger(at)||at<0)throw Error('Invalid time');if(await d1Limit({env:mapped,category:'finance',userId,method:req.method})!==true)return fail('Te veel aanvragen. Probeer later opnieuw.',429);
+  const schema=await mapped.DB.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN (${triggerNames.map(()=>'?').join(',')})`).bind(...triggerNames).first();if(schema?.n!==triggerNames.length)throw Error('Tester credit guards missing');
+  return req.method==='GET'?await status(mapped.DB,userId):await grant(req,env,mapped,userId,at)}catch{return fail('Testtegoedbeheer is tijdelijk niet beschikbaar. Controleer het overzicht voordat je opnieuw probeert.',503)}
 }

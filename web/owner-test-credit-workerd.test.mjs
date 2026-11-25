@@ -68,8 +68,19 @@ test('same request is idempotent while a different key cannot reload a tester wa
 test('frozen and changed recipients cannot receive a grant from a prior proof',async()=>{
  const f=await fixture();try{
   const p=f.payload(),verification=await f.proof(p);
+  const other='u-42345678-1234-4123-8123-123456789abc';await f.identity(other);
+  assert.equal((await f.call({...p,userId:other,verification})).status,428);assert.equal(await f.balance(other),0);assert.equal(await f.balance(USER),0);
   await f.db.prepare("INSERT INTO rig_frozen_accounts(user_id,reason,created_at) VALUES(?,'fixture',CURRENT_TIMESTAMP)").bind(USER).run();
   assert.equal((await f.call({...p,verification})).status,409);assert.equal(await f.balance(USER),0);
+ }finally{await f.mf.dispose()}
+});
+
+test('incomplete grant migration refuses issuance before consuming verification or reserving a permanent campaign slot',async()=>{
+ const f=await fixture();try{
+  const p=f.payload(),verification=await f.proof(p);await f.db.prepare('DROP TRIGGER rig_tester_credit_grant_ledger').run();
+  assert.equal((await f.call()).status,503);assert.equal((await f.call({...p,verification})).status,503);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_tester_credit_grants').first()).n,0);assert.equal(await f.balance(USER),0);
+  assert.equal((await f.db.prepare('SELECT used_at FROM rig_owner_security_challenges_v2 WHERE id=?').bind(verification.challengeId).first()).used_at,null);
  }finally{await f.mf.dispose()}
 });
 
