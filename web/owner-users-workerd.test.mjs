@@ -151,6 +151,8 @@ test('owner users shares the bounded finance read allowance and cannot change pr
 
 test('tester-credit uses signed owner transport and refuses forged owner claims or unconfirmed credit',async()=>{
  const f=await fixture();try{
+  let sql=(await readFile(new URL('./production-migrations/0025_tester_credit_grants.sql',import.meta.url),'utf8')).replace(/^\s*--.*$/gm,'').trim();
+  while(sql){const end=sql.startsWith('CREATE TRIGGER')?sql.indexOf('END;')+3:sql.indexOf(';');assert.ok(end>=0);await f.db.prepare(sql.slice(0,end)).run();sql=sql.slice(end+1).trim();}
   const path='/api/owner/tester-credits';
   const response=await f.worker.fetch(await f.signed(path),f.env);assert.equal(response.status,200,await response.clone().text());
   const campaign=await response.json();assert.equal(campaign.amountCents,500);assert.equal(campaign.budgetCents,6000);assert.equal(campaign.recipientCount,0);
