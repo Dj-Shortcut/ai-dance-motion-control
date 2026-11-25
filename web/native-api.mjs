@@ -1,7 +1,8 @@
 // A deliberately small native transport for the existing private handlers.
 // Authentication and server-side re-signing never expose the Sites bridge key.
 import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesHmac,sitesDigest,sitesRequestBodyLimit,sitesPreparationWrite,sitesGooglePlayPath,sitesCustomerSecurityPath,sitesVideoDraftPath,sitesAccountServicePath} from './sites-bridge-protocol.mjs';
-import {authenticateNativeSession,exchangeNativeAuthorization,revokeNativeSession} from './native-auth.mjs';
+import {authenticateNativeSession,exchangeNativeAuthorization,revokeNativeSession,issueNativeAuthorization} from './native-auth.mjs';
+import {authenticatePlayReviewer,enabledPlayReviewer} from './native-play-review.mjs';
 import {nativeTransportEnvironment,configuredAndroidOrigin} from './native-passkey.mjs';
 import {handleNativeStartPhoto} from './native-start-photo.mjs';
 import {handleNativeProviderBalance} from './native-provider-balance.mjs';
@@ -27,7 +28,7 @@ export function nativeApiPath(path,method){
  if(method==='POST'&&(['/api/assets','/api/generation-quotes','/api/generations'].includes(mapped)||/^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(mapped)))return mapped;
  return null;
 }
-export function nativePath(path,method){return nativeApiPath(path,method)!==null||method==='POST'&&['/api/native/auth/exchange','/api/native/auth/logout'].includes(path);}
+export function nativePath(path,method){return path==='/api/native/auth/play-review'&&method==='GET'||nativeApiPath(path,method)!==null||method==='POST'&&['/api/native/auth/exchange','/api/native/auth/logout','/api/native/auth/play-review'].includes(path);}
 
 async function bytes(req,max){
  const length=req.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))throw Error('size');
@@ -82,10 +83,17 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
  const url=new URL(req.url),path=url.pathname+url.search;
  if(url.origin!==env.RIG_PRODUCTION_BRIDGE_ORIGIN||url.hash||url.username||url.password||!nativePath(path,req.method))return json({error:'Niet gevonden.'},404);
  if(req.headers.has('origin'))return json({error:'Gebruik de RIG-app voor deze aanvraag.'},403);
- if(path==='/api/native/auth/exchange'){
-  const result=await exchangeNativeAuthorization(db,await data(req));return result?json(result):denied();
+ if(path==='/api/native/auth/play-review'){
+  if(req.headers.has('authorization'))return denied();
+  if(req.method==='GET')return json({enabled:Boolean(await enabledPlayReviewer(db,env))});
+  const value=await data(req),reviewer=await authenticatePlayReviewer(db,env,value);if(!reviewer)return denied();
+  const result=await issueNativeAuthorization(db,{siteId:env.RIG_PRODUCTION_SITE_ID,subjectHash:reviewer.subjectHash,userId:reviewer.userId,challenge:value.challenge,reviewer});
+  return result?json(result,201):denied();
  }
- const session=await authenticateNativeSession(db,req.headers.get('authorization'));if(!session)return denied();
+ if(path==='/api/native/auth/exchange'){
+  const result=await exchangeNativeAuthorization(db,await data(req),{env});return result?json(result):denied();
+ }
+ const session=await authenticateNativeSession(db,req.headers.get('authorization'),{env});if(!session)return denied();
  if(path==='/api/native/start-photo')return handleNativeStartPhoto(req,env,{db,session,network});
  if(path==='/api/native/provider-balance')return handleNativeProviderBalance(req,env,{userId:session.userId,network});
  if(path==='/api/native/auth/logout'){
@@ -95,7 +103,7 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
  const target=nativeApiPath(path,req.method);
  const licenseResponse=await nativePlayLicenseRequest(req,env,session.userId,target);
  if(licenseResponse)return licenseResponse;
- const nativeEnv=nativeTransportEnvironment(env);
+ const nativeEnv=nativeTransportEnvironment(env,session);
  let signed;try{signed=await signedRequest(req,env,session,target);}catch{return json({error:'Controleer het bestand of je aanvraag.'},400);}
  if(target==='/api/generation-quotes'){
   let value;try{value=await signed.clone().json();}catch{return json({error:'Controleer je aanvraag.'},400);}
