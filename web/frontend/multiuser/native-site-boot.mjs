@@ -6,17 +6,22 @@ import {captureSponsorInvitation,mountSponsorInvitation} from './invitation.mjs'
 import {isMollieCheckoutURL} from '../../mollie-checkout-url.mjs';
 import {mountStartPhoto} from './start-photo.mjs';
 
-function mountAccountDialog({browser,el,logout}) {
+function mountAccountDialog({browser,el,logout,binding}) {
  const trigger=el('accountButton'),dialog=el('accountDialog');
  if(!trigger||typeof dialog?.showModal!=='function')return ()=>{};
  const overview=el('accountOverview'),privacy=el('accountPrivacyPage'),privacyButton=el('accountPrivacy');
  const close=el('accountClose'),back=el('accountBack'),credits=el('accountCredits'),headerCredits=el('creditsButton');
+ const referenceRow=el('accountReferenceRow'),reference=el('accountReference');
+ const accountReference=/^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(binding?.userId||'')?'RIG-'+binding.userId.slice(2).toUpperCase():null;
+ function clearReference(){if(reference)reference.textContent='';if(referenceRow)referenceRow.hidden=true;}
  function showPrivacy(open){
   overview.hidden=open;privacy.hidden=!open;
   dialog.setAttribute('aria-labelledby',open?'accountPrivacyTitle':'accountTitle');
   (open?back:privacyButton).focus();
  }
  function open(){
+  if(!binding?.isActive()){clearReference();return;}
+  if(reference&&referenceRow){reference.textContent=accountReference||'';referenceRow.hidden=!accountReference;}
   credits.textContent=browser.rigVideoFunding==='owner-provider'?'Eigen Fal-account':headerCredits.textContent;
   dialog.showModal();
   close.focus();
@@ -36,7 +41,7 @@ function mountAccountDialog({browser,el,logout}) {
  return ()=>{
   for(const [target,type,listener]of listeners)target.removeEventListener(type,listener);
   if(dialog.open)closeDialog();
-  trigger.hidden=true;
+  trigger.hidden=true;clearReference();
   logoutLocation.append(logout);
  };
 }
@@ -88,7 +93,7 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
   await loadScript('customer-security.js');if(!binding.isActive())throw Error('Aanmelding gewijzigd.');
   await enable();if(!binding.isActive())throw Error('Aanmelding gewijzigd.');
   await loadScript(googlePlay?'google-play-payments.js':'payments.js');if(!binding.isActive())throw Error('Aanmelding gewijzigd.');
-  disposeAccount=mountAccountDialog({browser,el,logout});
+  disposeAccount=mountAccountDialog({browser,el,logout,binding});
   // Finance is an optional owner view. Its availability never blocks the studio.
   try{await loadScript('owner-administration.js');await loadScript('finance.js');}catch{}
   if(!binding.isActive())throw Error('Aanmelding gewijzigd.');

@@ -6,11 +6,13 @@ import {d1Limit} from './router.mjs';
 
 export const TESTER_CREDIT_CAMPAIGN='play-closed-20261125';
 export const TESTER_CREDIT_AMOUNT_CENTS=500;
-export const TESTER_CREDIT_MAX_RECIPIENTS=12;
+export const TESTER_CREDIT_MAX_RECIPIENTS=13;
 const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fields=['idempotencyKey','userId','amountCents','campaign'];
-const triggerNames=['rig_tester_credit_grant_guard','rig_tester_credit_grant_ledger','rig_tester_credit_grant_immutable_update','rig_tester_credit_grant_immutable_delete','rig_tester_credit_ledger_guard','rig_tester_credit_ledger_immutable_update','rig_tester_credit_ledger_immutable_delete'];
+const triggerNames=['rig_tester_credit_grant_guard','rig_tester_credit_grant_ledger','rig_tester_credit_grant_immutable_update','rig_tester_credit_grant_immutable_delete','rig_tester_credit_ledger_guard','rig_tester_credit_ledger_immutable_update','rig_tester_credit_ledger_immutable_delete','rig_tester_credit_extra_grant_guard','rig_tester_credit_extra_grant_ledger','rig_tester_credit_extra_grant_immutable_update','rig_tester_credit_extra_grant_immutable_delete','rig_tester_credit_extra_ledger_guard','rig_tester_credit_extra_ledger_immutable_update','rig_tester_credit_extra_ledger_immutable_delete'];
+const grantColumns='id,idempotency_key,campaign,slot,site_id,owner_id,user_id,amount_cents,request_hash,security_challenge_id,payload_hash,created_at';
+const grantsSQL=`SELECT ${grantColumns},'promo:tester-credit:' AS event_prefix FROM rig_tester_credit_grants UNION ALL SELECT ${grantColumns},'promo:tester-credit-extra:' AS event_prefix FROM rig_tester_credit_extra_grants`;
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 const fail=(error,status=400)=>reply({error},status);
 async function readBody(req){
@@ -22,13 +24,14 @@ async function readBody(req){
 }
 const grantFields=row=>({id:row.id,userId:row.user_id,amountCents:row.amount_cents,createdAt:row.created_at});
 const receipt=(row,replayed)=>reply({...grantFields(row),campaign:TESTER_CREDIT_CAMPAIGN,currency:'EUR',recorded:true,replayed,automaticReload:false},replayed?200:201);
-async function existing(db,key){return db.prepare('SELECT * FROM rig_tester_credit_grants WHERE idempotency_key=?').bind(key).first()}
-async function proofOfGrant(db,id){return db.prepare(`SELECT g.* FROM rig_tester_credit_grants g JOIN rig_ledger l ON l.event_id='promo:tester-credit:'||g.id AND l.user_id=g.user_id AND l.order_id IS NULL AND l.delta=g.amount_cents WHERE g.id=? AND g.campaign=? AND g.amount_cents=500`).bind(id,TESTER_CREDIT_CAMPAIGN).first()}
+async function existing(db,key){return db.prepare('SELECT * FROM ('+grantsSQL+') WHERE idempotency_key=?').bind(key).first()}
+async function proofOfGrant(db,id){return db.prepare(`SELECT g.* FROM (${grantsSQL}) g JOIN rig_ledger l ON l.event_id=g.event_prefix||g.id AND l.user_id=g.user_id AND l.order_id IS NULL AND l.delta=g.amount_cents WHERE g.id=? AND g.campaign=? AND g.amount_cents=500`).bind(id,TESTER_CREDIT_CAMPAIGN).first()}
 async function status(db,owner){
- const [result,review]=await db.batch([db.prepare('SELECT id,user_id,amount_cents,created_at FROM rig_tester_credit_grants WHERE campaign=? ORDER BY slot').bind(TESTER_CREDIT_CAMPAIGN),db.prepare('SELECT user_id FROM rig_play_review_account WHERE user_id IS NOT NULL')]);
+ const [result,review]=await db.batch([db.prepare('SELECT id,user_id,amount_cents,created_at FROM ('+grantsSQL+') WHERE campaign=? ORDER BY slot').bind(TESTER_CREDIT_CAMPAIGN),db.prepare('SELECT user_id FROM rig_play_review_account WHERE user_id IS NOT NULL')]);
  if(result.success!==true||review.success!==true)throw Error('Tester credit unavailable');
  const grants=(result.results??[]).map(grantFields),issuedCents=grants.reduce((n,g)=>n+g.amountCents,0);
- return reply({campaign:TESTER_CREDIT_CAMPAIGN,amountCents:500,maxRecipients:12,budgetCents:6000,issuedCents,remainingCents:6000-issuedCents,recipientCount:grants.length,remainingRecipients:12-grants.length,automaticReload:false,excludedUserIds:[owner,...(review.results??[]).map(row=>row.user_id)],grants});
+ const excludedAccounts=[{userId:owner,kind:'owner'},...(review.results??[]).map(row=>({userId:row.user_id,kind:'google-play-review'}))];
+ return reply({campaign:TESTER_CREDIT_CAMPAIGN,amountCents:500,maxRecipients:13,budgetCents:6500,issuedCents,remainingCents:6500-issuedCents,recipientCount:grants.length,remainingRecipients:13-grants.length,automaticReload:false,excludedUserIds:excludedAccounts.map(row=>row.userId),excludedAccounts,grants});
 }
 async function grant(req,env,mapped,owner,now){
  const data=await readBody(req);
@@ -39,7 +42,7 @@ async function grant(req,env,mapped,owner,now){
  const identity=await db.prepare(`SELECT EXISTS(SELECT 1 FROM rig_sites_identities WHERE site_id=? AND user_id=?) AS known,
   EXISTS(SELECT 1 FROM rig_frozen_accounts WHERE user_id IN(?,?)) AS frozen,
   EXISTS(SELECT 1 FROM rig_play_review_account WHERE user_id=?) AS reviewer,
-  EXISTS(SELECT 1 FROM rig_tester_credit_grants WHERE campaign=? AND user_id=?) AS granted`).bind(env.RIG_PRODUCTION_SITE_ID,data.userId,data.userId,owner,data.userId,TESTER_CREDIT_CAMPAIGN,data.userId).first();
+  EXISTS(SELECT 1 FROM (${grantsSQL}) WHERE campaign=? AND user_id=?) AS granted`).bind(env.RIG_PRODUCTION_SITE_ID,data.userId,data.userId,owner,data.userId,TESTER_CREDIT_CAMPAIGN,data.userId).first();
  if(data.userId===owner||identity?.known!==1||identity.frozen===1||identity.reviewer===1)return fail('Kies een aangemelde tester met een beschikbaar eigen RIG-account.',409);
  if(identity.granted===1)return fail('Deze tester heeft de eenmalige €5 al gekregen.',409);
  const security=await prepareOwnerMutation(db,{ownerId:owner,operation:'tester-credit',payload,verification,now});if(!security.ok)return security.response;
@@ -47,13 +50,25 @@ async function grant(req,env,mapped,owner,now){
  const insert=db.prepare(`INSERT INTO rig_tester_credit_grants(id,idempotency_key,campaign,slot,site_id,owner_id,user_id,amount_cents,request_hash,security_challenge_id,payload_hash,created_at)
   SELECT ?,?,?,(SELECT COALESCE(MAX(slot),0)+1 FROM rig_tester_credit_grants),?,?,?,?,?,?,?,?
   WHERE (${security.gate.sql}) AND (SELECT COUNT(*) FROM rig_tester_credit_grants)<12
-   AND NOT EXISTS(SELECT 1 FROM rig_tester_credit_grants WHERE campaign=? AND user_id=?)
+   AND NOT EXISTS(SELECT 1 FROM (${grantsSQL}) WHERE campaign=? AND user_id=?)
    AND NOT EXISTS(SELECT 1 FROM rig_play_review_account WHERE user_id=?)
    AND NOT EXISTS(SELECT 1 FROM rig_frozen_accounts WHERE user_id IN(?,?))
    AND EXISTS(SELECT 1 FROM rig_sites_identities WHERE site_id=? AND user_id=?)
    AND EXISTS(SELECT 1 FROM rig_payment_environment WHERE id=1 AND mode='live')`)
   .bind(id,data.idempotencyKey,TESTER_CREDIT_CAMPAIGN,env.RIG_PRODUCTION_SITE_ID,owner,data.userId,500,hash,security.challengeId,security.payloadHash,now,...security.gate.params,TESTER_CREDIT_CAMPAIGN,data.userId,data.userId,data.userId,owner,env.RIG_PRODUCTION_SITE_ID,data.userId);
- try{await db.batch([...security.before,insert]);const saved=await proofOfGrant(db,id);if(saved)return receipt(saved,false)}catch{/* Atomic rollback includes proof consumption and the exact ledger insertion. */}
+ // Only one branch can insert. If the twelfth legacy slot was inserted above,
+ // that same recipient now exists and the additional-slot branch is false.
+ const extra=db.prepare(`INSERT INTO rig_tester_credit_extra_grants(id,idempotency_key,campaign,slot,site_id,owner_id,user_id,amount_cents,request_hash,security_challenge_id,payload_hash,created_at)
+  SELECT ?,?,?,13,?,?,?,?,?,?,?,? WHERE (${security.gate.sql})
+   AND (SELECT COUNT(*) FROM rig_tester_credit_grants)=12
+   AND NOT EXISTS(SELECT 1 FROM rig_tester_credit_extra_grants)
+   AND NOT EXISTS(SELECT 1 FROM (${grantsSQL}) WHERE campaign=? AND user_id=?)
+   AND NOT EXISTS(SELECT 1 FROM rig_play_review_account WHERE user_id=?)
+   AND NOT EXISTS(SELECT 1 FROM rig_frozen_accounts WHERE user_id IN(?,?))
+   AND EXISTS(SELECT 1 FROM rig_sites_identities WHERE site_id=? AND user_id=?)
+   AND EXISTS(SELECT 1 FROM rig_payment_environment WHERE id=1 AND mode='live')`)
+  .bind(id,data.idempotencyKey,TESTER_CREDIT_CAMPAIGN,env.RIG_PRODUCTION_SITE_ID,owner,data.userId,500,hash,security.challengeId,security.payloadHash,now,...security.gate.params,TESTER_CREDIT_CAMPAIGN,data.userId,data.userId,data.userId,owner,env.RIG_PRODUCTION_SITE_ID,data.userId);
+ try{await db.batch([...security.before,insert,extra]);const saved=await proofOfGrant(db,id);if(saved)return receipt(saved,false)}catch{/* Atomic rollback includes proof consumption and the exact ledger insertion. */}
  const concurrent=await existing(db,data.idempotencyKey);if(concurrent&&concurrent.owner_id===owner&&concurrent.request_hash===hash){const proof=await proofOfGrant(db,concurrent.id);if(proof)return receipt(proof,true)}
  return fail('Geen nieuw tegoed toegekend. Vernieuw het overzicht; de tester kan al tegoed hebben of het campagnebudget is bereikt.',409);
 }

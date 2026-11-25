@@ -102,6 +102,9 @@ test('native boot reuses the studio, keeps native sign-in anchors and mounts the
   account.click();
   assert.equal(dialog.open,true);
   assert.equal(d.getElementById('accountCredits').textContent,'RIG-tegoed € 5,00');
+  assert.equal(d.getElementById('accountReference').textContent,'RIG-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');
+  assert.equal(d.getElementById('accountReferenceRow').hidden,false);
+  assert.equal(d.getElementById('accountReference').querySelector('a,button,input'),null);
   assert.equal(d.getElementById('accountPrivacyPage').hidden,true);
   assert.equal(d.getElementById('authLogout').parentElement.id,'accountSignout');
   d.getElementById('accountPrivacy').click();
@@ -116,6 +119,7 @@ test('native boot reuses the studio, keeps native sign-in anchors and mounts the
   assert.equal(w.location.hash,'');assert.match(d.querySelector('.sponsor-invitation').textContent,/Activeer gratis €5/);assert.equal(calls.some(path=>path.includes('redeem')),false);
   listener(bob);assert.equal(d.getElementById('rigStudio').hidden,true);assert.equal(disposed,true);assert.equal(d.getElementById('authLogin').hidden,false);assert.equal(generationDisposed,1);started.dispose();assert.equal(generationDisposed,1);
   assert.equal(dialog.open,false);assert.equal(account.hidden,true);
+  assert.equal(d.getElementById('accountReference').textContent,'');assert.equal(d.getElementById('accountReferenceRow').hidden,true);
  }finally{started.dispose();dom.window.close();}
 });
 for(const remainingAttempts of [2,0])test(`native boot retains the bounded invitation offer at ${remainingAttempts} remaining attempts`,async()=>{
@@ -371,5 +375,22 @@ test('back-forward cache hides the private document before suspension and reload
   assert.equal(app.binding.isActive(),false);
   w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));
   assert.equal(root.style.display,'none','cached private content must stay hidden even when reload cannot complete');
+ }finally{app.dispose();dom.window.close();}
+});
+
+
+test('account references remain absent while signed out and ignore caller-supplied identity in the page URL',async()=>{
+ const anonymous=page('https://rig.example.chatgpt.site/?userId='+bob);
+ const signedOut=await startNativeSiteApp({window:anonymous.w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>{throw Error('No scripts for anonymous visitor');}});
+ try{
+  assert.equal(anonymous.d.getElementById('accountReference').textContent,'');assert.equal(anonymous.d.getElementById('accountReferenceRow').hidden,true);assert.equal(anonymous.d.getElementById('accountButton').hidden,true);
+ }finally{signedOut.dispose();anonymous.dom.window.close();}
+ const {dom,w,d}=page('https://rig.example.chatgpt.site/?userId='+bob);
+ w.rigUserId=bob;const calls=[];
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose(){},api:async path=>{calls.push(path);return Response.json(path==='/api/session'?{userId:alice}:{enabled:false});}};
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+ try{
+  d.getElementById('accountButton').click();assert.equal(d.getElementById('accountReference').textContent,'RIG-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');assert.ok(!d.getElementById('accountReference').textContent.includes(bob));assert.equal(calls.some(path=>path.includes('owner/')||path.includes('tester-credits')),false);
+  app.dispose();assert.equal(d.getElementById('accountReference').textContent,'');assert.equal(d.getElementById('accountReferenceRow').hidden,true);
  }finally{app.dispose();dom.window.close();}
 });

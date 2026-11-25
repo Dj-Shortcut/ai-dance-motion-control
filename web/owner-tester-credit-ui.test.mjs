@@ -78,3 +78,23 @@ test('a denied or late campaign reply clears or cannot recreate protected owner 
   denied.open('ownerUsers');await until(()=>denied.d.querySelector('[data-owner-user]'));denied.open('ownerTesterCredits');await until(()=>denied.d.getElementById('admin').children.length===0);assert.equal(postCalls(denied).length,0);
  }finally{denied.close();}
 });
+
+
+test('the owner sees the reviewed campaign cap and excluded account labels without enabling another gift',async()=>{
+ const reviewer='u-44444444-4444-4444-8444-444444444444';
+ const people=[person(),{...person(reviewer),displayName:null,email:null}];
+ const statusData=campaign([],{maxRecipients:13,budgetCents:6500,remainingCents:6500,remainingRecipients:13,excludedUserIds:[reviewer],excludedAccounts:[{userId:reviewer,kind:'google-play-review'}]});
+ const f=fixture({people,handler:path=>Response.json(path.startsWith('/api/owner/users?')?users(people):statusData)});try{
+  await ready(f);assert.match(credits(f).textContent,/maximaal 13 testers/);assert.match(credits(f).textContent,/65,00/);
+  const row=f.d.querySelector('[data-owner-user="'+reviewer+'"]');assert.match(row.textContent,/Google Play-reviewaccount/);assert.equal(row.querySelector('[data-tester-credit-submit]'),null);
+  assert.ok(f.d.querySelector('[data-tester-credit-submit="'+USER+'"]'));assert.match(f.d.getElementById('ownerUsers').textContent,/inschrijving voor de Google Play-test is een aparte stap/);assert.equal(postCalls(f).length,0);
+ }finally{f.close();}
+});
+
+test('excluded account labels must refer to server-excluded recipients and cannot carry arbitrary HTML or role names',async()=>{
+ for(const excludedAccounts of [[{userId:USER,kind:'google-play-review'}],[{userId:OTHER,kind:'<img src=x onerror=bad()>'}]]){
+  const f=fixture({handler:path=>Response.json(path.startsWith('/api/owner/users?')?users([person()]):campaign([],{excludedUserIds:[OTHER],excludedAccounts}))});try{
+   f.open('ownerUsers');await until(()=>f.d.querySelector('[data-owner-user]'));f.open('ownerTesterCredits');await until(()=>status(f).textContent.includes('niet worden gecontroleerd'));assert.equal(f.d.querySelector('[data-tester-credit-submit]'),null);assert.equal(f.d.querySelector('img'),null);assert.equal(postCalls(f).length,0);
+  }finally{f.close();}
+ }
+});

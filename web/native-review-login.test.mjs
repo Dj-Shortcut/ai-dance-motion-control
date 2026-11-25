@@ -132,3 +132,23 @@ test('the actual Sites dispatcher connects reviewer readiness and authorization 
  assert.equal((await app.fetch(new Request('https://attacker.invalid/native/signin?'+flow()),env)).status,403);
  assert.equal(calls.length,before);
 });
+
+
+test('native sign-in shows only the stable account reference supplied by its authenticated live context',async()=>{
+ const userId='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',other='u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const response=await run(get(),async()=>Response.json({enabled:false}),async()=>({userId,session:{mode:'live'}})),html=await response.text();
+ assert.equal(response.status,200);assert.match(html,/<code class="account-reference">RIG-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA<\/code>/);assert.match(html,/user-select:all/);assert.doesNotMatch(html,/rig_native_|accessToken|refreshToken/);
+ const injected=get();const url=new URL(injected.url);url.searchParams.set('userId',other);const rejected=await run(new Request(url),async()=>assert.fail('Malformed flow must not fetch readiness'),async()=>({userId:other,session:{mode:'live'}}));
+ assert.equal(rejected.status,400);assert.ok(!(await rejected.text()).includes(other));
+});
+
+for(const context of [anonymous,async()=>({userId:'u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',session:{mode:'test'}}),async()=>({userId:'<script>private</script>',session:{mode:'live'}})])test('anonymous, non-production and malformed contexts cannot expose an account reference',async()=>{
+ const response=await run(get(),async()=>Response.json({enabled:false}),context),html=await response.text();
+ assert.equal(response.status,200);assert.doesNotMatch(html,/<code class="account-reference">|RIG-AAAAAAAA|<script>private/);
+});
+
+test('review authorization never inherits the currently signed-in personal account reference',async()=>{
+ const personal='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const response=await run(post(),async()=>issued(),async()=>({userId:personal,session:{mode:'live'}})),html=await response.text();
+ assert.equal(response.status,200);assert.ok(html.includes(NATIVE_CALLBACK+'?code='+code+'&amp;state='+state));assert.doesNotMatch(html,/<code class="account-reference">|RIG-AAAAAAAA|u-aaaaaaaa/);
+});

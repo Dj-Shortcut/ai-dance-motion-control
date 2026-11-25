@@ -22,7 +22,7 @@ export function validateAdministrationPayload(operation,payload){
  }else if(!UUID.test(payload.orderId||'')||!HASH.test(payload.expectedVersion||'')||!/^tr_[A-Za-z0-9]{6,80}$/.test(payload.providerPaymentId||''))throw Error('Invalid payment proof');
 }
 export function administrationSummary(operation,payload){
- if(operation==='tester-credit')return `Eenmalig €5 gratis RIG-testtegoed geven aan account ${payload.userId}. Maximaal twaalf testers en €60 totaal in deze testgroep. Geen dagelijkse aanvulling. Videogeneraties gebruiken jouw echte Fal-tegoed na prijsbevestiging door de tester.`;
+ if(operation==='tester-credit')return `Eenmalig €5 gratis RIG-testtegoed geven aan account ${payload.userId}. Maximaal dertien accounts (Ad en twaalf testers) en €65 totaal in deze testgroep. Geen dagelijkse aanvulling. Videogeneraties gebruiken jouw echte Fal-tegoed na prijsbevestiging door de tester.`;
  if(operation==='accounting-document')return `Administratiereferentie vastleggen voor bestelling ${payload.orderId}: ${payload.externalInvoiceReference}, ${payload.documentDate}, ${payload.recordType}, ${payload.deliveryStatus}. Dit is een door jou ingevoerde status, geen bevestiging door Accountable of Peppol.`;
  if(operation==='recovery-note')return `Onderzoeksnotitie bewaren voor ${payload.kind==='payment'?'betaling':'video'} ${payload.caseId}: ${payload.status}; ${payload.note}. Dit verandert geen tegoed en start geen betaling of video.`;
  if(operation==='recovery-payment')return `Mollie-betaling ${payload.providerPaymentId} controleren en koppelen aan bestelling ${payload.orderId}. Alleen bij overeenkomend profiel, bedrag en bestelgegevens wordt de bestaande betaling verwerkt. Er wordt geen nieuwe betaling aangemaakt.`;
