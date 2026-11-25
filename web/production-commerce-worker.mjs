@@ -19,6 +19,7 @@ import {handleCustomerSupport,ownerSupportCases} from './customer-support.mjs';
 import {handleInvoiceRoute} from './invoice-delivery.mjs';
 import {handlePurchaseBilling} from './purchase-billing.mjs';
 import {handleOwnerUsers,handleAccountActivity} from './owner-users.mjs';
+import {handleOwnerTesterCredits} from './owner-test-credit.mjs';
 import {createGooglePlayCommerce,GOOGLE_PLAY_RTND_PATH} from './google-play-commerce.mjs';
 import {handleGooglePlayAccounting} from './google-play-accounting.mjs';
 import {handleNativeApi} from './native-api.mjs';
@@ -71,6 +72,12 @@ export function createProductionCommerceWorker({network=fetch,videoFactory=creat
     authenticated=await authenticateProductionSites(req,env,{allowAccountActivity:true});
     if(!authenticated)return json({error:'Meld je aan bij RIG.'},401);
     return handleAccountActivity(authenticated.request,env,{userId:authenticated.userId,siteId:authenticated.siteId});
+   }
+   if(u.pathname==='/api/owner/tester-credits'){
+    if(!await validateProductionTenant(env))return unavailable();
+    authenticated=await authenticateProductionSites(req,env,{allowFinance:true});
+    if(!authenticated)return json({error:'Meld je aan bij RIG.'},401);
+    return handleOwnerTesterCredits(authenticated.request,env,{userId:authenticated.userId});
    }
    if(u.pathname==='/api/owner/users'){
     if(!await validateProductionTenant(env))return unavailable();

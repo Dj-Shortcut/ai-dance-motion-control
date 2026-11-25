@@ -119,6 +119,16 @@ test('report month uses Brussels boundaries, keeps current liability, and never 
  }finally{await f.mf.dispose();}
 });
 
+test('the verified Google review gift remains promotional spending without inventing cash or earned sales, including after login is disabled',async()=>{
+ const f=await fixture();try{
+  const subject='f'.repeat(64);await f.db.prepare('INSERT INTO rig_sites_identities VALUES(?,?,?,?)').bind(PROJECT,subject,OTHER,NOW).run();
+  await f.db.prepare('UPDATE rig_play_review_account SET user_id=?,subject_hash=?,username=?,credential_sha256=?,credential_version=1,enabled=1 WHERE id=1').bind(OTHER,subject,'review-fixture','a'.repeat(64)).run();
+  await f.ledger('google-play-review:initial-5-eur:v1',OTHER,500,{at:NOW-1000});
+  await f.job({user:OTHER,price:125,usd:100000,at:NOW});
+  for(const enabled of [1,0]){await f.db.prepare('UPDATE rig_play_review_account SET enabled=? WHERE id=1').bind(enabled).run();const r=await f.report();assert.equal(r.income.cashReceivedCents,0);assert.equal(r.income.earnedVideoCents,0);assert.equal(r.income.promotionalVideoUseCents,125);assert.equal(r.credits.promoIssuedCents,500);assert.equal(r.credits.outstandingCents,375)}
+ }finally{await f.mf.dispose()}
+});
+
 test('actual expenses are bounded, idempotent and corrected append-only; Fal topups are not counted twice as consumption',async()=>{
  const f=await fixture();try{
   await f.paid();const j=await f.job(),input=expense({category:'fal-charge',jobId:j.id,amountCents:80});

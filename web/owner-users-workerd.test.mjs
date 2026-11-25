@@ -148,3 +148,17 @@ test('owner users shares the bounded finance read allowance and cannot change pr
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_sites_identities').first()).n,2);
  }finally{await f.mf.dispose()}
 });
+
+test('tester-credit uses signed owner transport and refuses forged owner claims or unconfirmed credit',async()=>{
+ const f=await fixture();try{
+  const path='/api/owner/tester-credits';
+  const response=await f.worker.fetch(await f.signed(path),f.env);assert.equal(response.status,200,await response.clone().text());
+  const campaign=await response.json();assert.equal(campaign.amountCents,500);assert.equal(campaign.budgetCents,6000);assert.equal(campaign.recipientCount,0);
+  const customer=await f.signed(path,{subject:'customer-subject'});customer.headers.set('x-rig-user',OWNER);customer.headers.set('x-rig-owner','true');
+  assert.equal((await f.worker.fetch(customer,f.env)).status,403);
+  assert.equal((await f.worker.fetch(new Request(BRIDGE+path,{headers:{'x-rig-user':OWNER}}),f.env)).status,401);
+  const payload={idempotencyKey:crypto.randomUUID(),userId:CUSTOMER,amountCents:500,campaign:'play-closed-20261125'};
+  const unconfirmed=await f.worker.fetch(await f.signed(path,{data:payload}),f.env);assert.equal(unconfirmed.status,428);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_ledger').first()).n,0);
+ }finally{await f.mf.dispose()}
+});

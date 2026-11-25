@@ -11,5 +11,14 @@ export function issuedCreditCentsSQL(userExpression){
   ON l.event_id='credit:'||o.id AND l.order_id=o.id AND l.user_id=o.user_id AND l.delta=o.credits
   WHERE o.user_id=${userExpression} AND o.state='paid' AND o.payment_id IS NOT NULL AND o.amount_cents>0 AND o.credits>0
    AND NOT EXISTS(SELECT 1 FROM rig_ledger reversed WHERE reversed.event_id='reverse:'||o.id)),0)`;
- return `(${gift}+${paid})`;
+ const tester=`COALESCE((SELECT SUM(g.amount_cents) FROM rig_tester_credit_grants g JOIN rig_ledger l
+  ON l.event_id='promo:tester-credit:'||g.id AND l.user_id=g.user_id AND l.order_id IS NULL AND l.delta=g.amount_cents
+  WHERE g.user_id=${userExpression} AND g.campaign='play-closed-20261125' AND g.amount_cents=500
+   AND g.slot BETWEEN 1 AND 12 AND g.site_id='appgprj_6aeec13b50448191b88da670dac8aa98'),0)`;
+ const review=`COALESCE((SELECT 500 FROM rig_play_review_account a JOIN rig_sites_identities i
+  ON i.user_id=a.user_id AND i.subject_hash=a.subject_hash AND i.site_id='appgprj_6aeec13b50448191b88da670dac8aa98'
+  JOIN rig_ledger l ON l.event_id='google-play-review:initial-5-eur:v1' AND l.user_id=a.user_id AND l.delta=500 AND l.order_id IS NULL
+  WHERE a.id=1 AND a.enabled=1 AND a.user_id=${userExpression} AND a.credential_version>=1
+   AND length(a.credential_sha256)=64 AND length(a.subject_hash)=64),0)`;
+ return `(${gift}+${paid}+${tester}+${review})`;
 }

@@ -51,8 +51,13 @@ const completed=`SELECT j.* FROM rig_generation_jobs j JOIN rig_generation_quote
  AND NOT EXISTS(SELECT 1 FROM rig_ledger l WHERE l.event_id='release:'||j.id)`;
 // Promotional funds are consumed first. The reflected running sum handles
 // gifts issued AFTER earlier paid use, without turning those gifts into sales.
+// The separately provisioned review gift predates promo-prefixed issuance.
+// Disabling its login does not turn a historical gift into earned revenue.
+const promotionalCredit=`(event_id LIKE 'promo:%' OR (event_id='google-play-review:initial-5-eur:v1' AND delta=500 AND order_id IS NULL
+ AND EXISTS(SELECT 1 FROM rig_play_review_account a JOIN rig_sites_identities i ON i.user_id=a.user_id AND i.subject_hash=a.subject_hash
+  WHERE a.id=1 AND a.user_id=rig_ledger.user_id AND i.site_id='appgprj_6aeec13b50448191b88da670dac8aa98'))) `;
 const earnedCTE=`WITH completed AS (${completed}), events AS (
- SELECT user_id,event_id AS event_key,${ledgerTime('rig_ledger')} AS at,delta,0 AS spend FROM rig_ledger WHERE event_id LIKE 'promo:%' AND delta>0
+ SELECT user_id,event_id AS event_key,${ledgerTime('rig_ledger')} AS at,delta,0 AS spend FROM rig_ledger WHERE ${promotionalCredit} AND delta>0
  UNION ALL SELECT user_id,'video:'||id,finalized_at,-price_cents,price_cents FROM completed
 ), running AS (
  SELECT *,SUM(delta) OVER(PARTITION BY user_id ORDER BY at,event_key ROWS UNBOUNDED PRECEDING) AS raw FROM events
@@ -80,7 +85,7 @@ async function summary(mapped,period,now){
   db.prepare('SELECT * FROM rig_finance_policy WHERE id=1'),
   db.prepare(`SELECT COALESCE(SUM(amount_cents),0) cash,COALESCE(SUM(credits),0) issued,COALESCE(SUM(CASE WHEN state='reversal_review' THEN amount_cents ELSE 0 END),0) review FROM (${purchases}) WHERE ${periodSQL('credited_at')}`).bind(...p),
   db.prepare(`SELECT COALESCE(SUM(MAX(balance,0)),0) outstanding,COALESCE(SUM(MAX(-balance,0)),0) negative FROM (SELECT user_id,SUM(delta) balance FROM rig_ledger GROUP BY user_id)`),
-  db.prepare(`SELECT COALESCE(SUM(delta),0) promo FROM rig_ledger WHERE event_id LIKE 'promo:%' AND delta>0`),
+  db.prepare(`SELECT COALESCE(SUM(delta),0) promo FROM rig_ledger WHERE ${promotionalCredit} AND delta>0`),
   db.prepare(`SELECT COALESCE(SUM(-r.delta),0) held FROM rig_ledger r WHERE r.event_id LIKE 'reserve:%' AND NOT EXISTS(SELECT 1 FROM rig_ledger f WHERE f.event_id IN ('release:'||substr(r.event_id,9),'settle:'||substr(r.event_id,9)))`),
   db.prepare(`${earnedCTE} SELECT COALESCE(SUM(earned),0) earned,COALESCE(SUM(promo_spend),0) promo_spend,COALESCE(SUM(spend),0) spend FROM earned WHERE ${periodSQL('at')}`).bind(...p),
   db.prepare(`SELECT j.state,q.funding_kind,COUNT(*) count,SUM(CASE WHEN ${dispatched} THEN 1 ELSE 0 END) dispatched,

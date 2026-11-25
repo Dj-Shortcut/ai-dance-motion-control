@@ -10,3 +10,11 @@ test('new owner operations have exact purpose-specific payloads and visible fina
 test('invalid dates, spoofed provider IDs and Peppol claims on a non-invoice fail closed',()=>{
  const doc=samples['accounting-document'];for(const documentDate of ['2026-02-30','2026-13-01','2026-11-31'])assert.throws(()=>validateAdministrationPayload('accounting-document',{...doc,documentDate}));assert.throws(()=>validateAdministrationPayload('accounting-document',{...doc,recordType:'accounting-entry',deliveryStatus:'peppol-sent-manually'}));assert.throws(()=>validateAdministrationPayload('recovery-payment',{...samples['recovery-payment'],providerPaymentId:'https://evil.test'}));assert.throws(()=>validateAdministrationPayload('recovery-note',{...samples['recovery-note'],expectedVersion:'forged'}));assert.throws(()=>validateAdministrationPayload('unknown',{}));
 });
+
+const tester={idempotencyKey:id,userId:'u-12345678-1234-4123-8123-123456789abc',amountCents:500,campaign:'play-closed-20261125'};
+test('tester credit confirmation binds exact recipient and fixed one-time campaign amount',()=>{
+ assert.doesNotThrow(()=>validateAdministrationPayload('tester-credit',tester));
+ for(const field of Object.keys(tester)){const changed={...tester};delete changed[field];assert.throws(()=>validateAdministrationPayload('tester-credit',changed));}
+ for(const patch of [{amountCents:1000},{amountCents:'500'},{campaign:'daily'},{userId:'owner'},{userId:tester.userId.toUpperCase()},{email:'person@example.invalid'},{repeat:'daily'}])assert.throws(()=>validateAdministrationPayload('tester-credit',{...tester,...patch}));
+ assert.match(administrationSummary('tester-credit',tester),/Eenmalig €5/);assert.match(administrationSummary('tester-credit',tester),/€60 totaal/);assert.match(administrationSummary('tester-credit',tester),new RegExp(tester.userId));
+});
