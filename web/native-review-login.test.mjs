@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
 import {handleNativeSiteLogin} from './native-sites-login.mjs';
 import {nativePkceChallenge,NATIVE_CALLBACK} from './native-auth.mjs';
 import {createRigSitesApp} from './rig-sites-app.mjs';
@@ -49,11 +50,66 @@ for(const [name,reply]of [
  assert.doesNotMatch(html,/Google Play review|review-authorize|private detail/);
 });
 
-test('review access stays available independently of a ChatGPT context outage or an existing ChatGPT session',async()=>{
- for(const context of [async()=>{throw Error('platform unavailable');},async()=>({session:{mode:'live'}})]){
-  const response=await run(get(),async()=>Response.json({enabled:true}),context),html=await response.text();
-  assert.equal(response.status,200);assert.match(html,/Google Play review/);
- }
+test('review access stays available alongside an existing ChatGPT session',async()=>{
+ const response=await run(get(),async()=>Response.json({enabled:true}),async()=>({session:{mode:'live'}})),html=await response.text();
+ assert.equal(response.status,200);assert.match(html,/Google Play review/);assert.match(html,/Doorgaan op je telefoon/);
+});
+
+for(const review of [false,true])test(`an account-check outage preserves one explicit app retry without claiming sign-out (review ${review})`,async()=>{
+ const original=get(),privateError='private backend failure <secret>',response=await run(original,async()=>Response.json({enabled:review}),async()=>{throw Error(privateError);});
+ const html=await response.text(),dom=new JSDOM(html,{url:original.url});
+ try{
+  const {document}=dom.window,actions=[...document.querySelectorAll('a')];
+  assert.equal(response.status,503);assert.equal(response.headers.get('cache-control'),'private, no-store');
+  assert.equal(response.headers.get('referrer-policy'),review?'same-origin':'no-referrer');
+  assert.match(html,/RIG kan je aanmelding tijdelijk niet controleren/);
+  assert.equal(actions.length,1);assert.equal(actions[0].textContent,'Opnieuw controleren');assert.equal(actions[0].href,original.url);
+  assert.equal(document.querySelector('.review-signin')!==null,review);
+  if(review){assert.equal(document.querySelector('.review-signin').open,false);assert.equal(document.querySelector('form').getAttribute('action'),'/native/review-authorize');}
+  assert.doesNotMatch(html,/Inloggen met ChatGPT|signin-with-chatgpt|Doorgaan op je telefoon|http-equiv|<script|native\/callback/);
+  assert.ok(!html.includes(privateError));assert.equal(document.querySelector('.account-reference'),null);
+ }finally{dom.window.close();}
+});
+
+test('following the outage retry rechecks the same PKCE transaction and requires separate authorization before returning to RIG',async()=>{
+ const original=get(),userId='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',authorizations=[];let checks=0;
+ const context=async()=>{
+  if(++checks===1)throw Error('temporary private failure');
+  return {userId,session:{mode:'live'},request:async(path,options)=>{authorizations.push({path,options});return issued();}};
+ };
+ const fetchImpl=async()=>Response.json({enabled:true});
+ const failed=await run(original,fetchImpl,context),failedDom=new JSDOM(await failed.text(),{url:original.url});
+ let retry;
+ try{retry=new Request(failedDom.window.document.querySelector('a').href);}finally{failedDom.window.close();}
+ assert.equal(checks,1);assert.equal(authorizations.length,0);assert.equal(retry.method,'GET');assert.equal(retry.url,original.url);
+ const recovered=await run(retry,fetchImpl,context),recoveredDom=new JSDOM(await recovered.text(),{url:retry.url});
+ try{
+  assert.equal(recovered.status,200);assert.equal(checks,2);assert.equal(authorizations.length,0);
+  const {document,FormData}=recoveredDom.window,form=document.querySelector('form[action="/native/authorize"]');
+  assert.ok(form);assert.equal(document.querySelector('a'),null);assert.match(document.body.textContent,/Doorgaan op je telefoon/);
+  const body=new URLSearchParams(new FormData(form));assert.deepEqual([...body],[...flow()]);
+  const authorized=await run(post(body,{},form.getAttribute('action')),fetchImpl,context),html=await authorized.text();
+  assert.equal(authorized.status,200);assert.equal(checks,3);assert.equal(authorizations.length,1);
+  assert.equal(authorizations[0].path,'/api/internal/native-auth/authorize');assert.deepEqual(JSON.parse(authorizations[0].options.body),{challenge});
+  assert.ok(html.includes(NATIVE_CALLBACK+'?code='+code+'&amp;state='+state));assert.doesNotMatch(html,/accessToken|refreshToken|rig_native_/);
+ }finally{recoveredDom.window.close();}
+});
+
+test('an expired ChatGPT session is treated as anonymous only after the explicit retry returns no account',async()=>{
+ const original=get();let checks=0;
+ const context=async()=>{if(++checks===1)throw Error('temporary private failure');return null;};
+ const fetchImpl=async()=>Response.json({enabled:false});
+ const failed=await run(original,fetchImpl,context),failedDom=new JSDOM(await failed.text(),{url:original.url});
+ let retry;
+ try{retry=new Request(failedDom.window.document.querySelector('a').href);}finally{failedDom.window.close();}
+ const expired=await run(retry,fetchImpl,context),dom=new JSDOM(await expired.text(),{url:retry.url});
+ try{
+  assert.equal(checks,2);assert.equal(expired.status,200);
+  const links=[...dom.window.document.querySelectorAll('a')];assert.equal(links.length,1);assert.equal(links[0].textContent,'Inloggen met ChatGPT');
+  const signin=new URL(links[0].href);assert.equal(signin.origin,SITE);assert.equal(signin.pathname,'/signin-with-chatgpt');
+  assert.equal(signin.searchParams.get('return_to'),new URL(original.url).pathname+new URL(original.url).search);
+  assert.equal(dom.window.document.querySelector('form'),null);assert.doesNotMatch(dom.window.document.body.textContent,/Doorgaan op je telefoon|Accountreferentie/);
+ }finally{dom.window.close();}
 });
 
 test('review sign-in keeps the original app transaction and sends credentials only in the fixed server POST body',async()=>{

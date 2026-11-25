@@ -38,8 +38,10 @@ export async function handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl
   if(!validParams(url.searchParams))return error();
   const [readiness,account]=await Promise.allSettled([reviewReady(fetchImpl,readBytes),Promise.resolve().then(()=>context(req,env))]);
   const review=readiness.status==='fulfilled'&&readiness.value,reviewContent=review?reviewForm(url.searchParams):'';
-  if(account.status==='rejected'&&!review)return unavailable();
-  const ctx=account.status==='fulfilled'?account.value:null;
+  // A failed account check is not proof of sign-out. Keep this exact app
+  // transaction for an explicit retry rather than starting another login.
+  if(account.status==='rejected')return page('<h1>Even niet beschikbaar</h1><p>RIG kan je aanmelding tijdelijk niet controleren. Probeer het opnieuw.</p><a href="'+escape(url.pathname+url.search)+'">Opnieuw controleren</a>'+reviewContent,503,review?'same-origin':'no-referrer');
+  const ctx=account.value;
   if(!ctx){const back=url.pathname+url.search;return page('<h1>Inloggen in RIG</h1><p>Gebruik hetzelfde account als op de RIG-website. Je tegoed en video’s gaan mee.</p><a href="'+escape('/signin-with-chatgpt?return_to='+encodeURIComponent(back))+'">Inloggen met ChatGPT</a>'+reviewContent,200,review?'same-origin':'no-referrer');}
   // Chrome turns a navigational form POST Origin into null under no-referrer.
   // same-origin preserves the real Origin here and sends no cross-site Referer.
