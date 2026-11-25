@@ -9,7 +9,7 @@ const deny=status=>Response.json({error:'Deze RIG-aanvraag is tijdelijk niet bes
 const provider=/^\/provider-inputs\/[A-Za-z0-9_-]{32,1536}\.[a-f0-9]{64}\/[0-9a-f-]{36}\.(?:jpg|mp4)$/;
 export default {async fetch(req,env){
  try{
-  if(env.RIG_PRODUCTION_RELAY_ENABLED!=='yes'||env.RIG_PRODUCTION_BRIDGE_ORIGIN!==BRIDGE_ORIGIN||typeof env.CLOSED_VIDEO_SERVICE?.fetch!=='function'||['DB','PRODUCTION_DB','BUCKET','FAL_KEY','MOLLIE_API_KEY','MOLLIE_LIVE_API_KEY','RIG_MEDIA_SECRET','RIG_PRODUCTION_SITES_BRIDGE_KEY','GOOGLE_PLAY_SERVICE_ACCOUNT_JSON','RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY','RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON','RIG_OPENAI_IMAGES_KEY'].some(k=>env[k]))return deny(503);
+  if(env.RIG_PRODUCTION_RELAY_ENABLED!=='yes'||env.RIG_PRODUCTION_BRIDGE_ORIGIN!==BRIDGE_ORIGIN||typeof env.CLOSED_VIDEO_SERVICE?.fetch!=='function'||['DB','PRODUCTION_DB','BUCKET','FAL_KEY','MOLLIE_API_KEY','MOLLIE_LIVE_API_KEY','RIG_MEDIA_SECRET','RIG_PRODUCTION_SITES_BRIDGE_KEY','GOOGLE_PLAY_SERVICE_ACCOUNT_JSON','RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY','RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON','RIG_OPENAI_IMAGES_KEY','RIG_PLAY_REVIEW_CREDENTIAL_SHA256'].some(k=>env[k]))return deny(503);
   const u=new URL(req.url),hook=u.pathname==='/api/payments/webhook',googleHook=u.pathname==='/api/payments/google-play/rtdn',input=provider.test(u.pathname),native=nativePath(u.pathname+u.search,req.method);
   if(u.origin!==BRIDGE_ORIGIN||u.username||u.password||u.hash||(hook||googleHook)&&(u.search||req.method!=='POST')||input&&(u.search||!['GET','HEAD'].includes(req.method))||!hook&&!googleHook&&!input&&!native&&!sitesPath(u.pathname+u.search,req.method))return deny(404);
   if(native&&req.headers.has('origin'))return deny(403);
@@ -32,7 +32,7 @@ export default {async fetch(req,env){
    if(req.body||length!==null&&length!=='0')return deny(400);
    const range=req.headers.get('range');if(range!==null){if(range.length>40||!/^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(range))return deny(416);headers.set('range',range)}
   }else if(native){
-   const exchange=u.pathname==='/api/native/auth/exchange',authorization=req.headers.get('authorization');
+   const exchange=['/api/native/auth/exchange','/api/native/auth/play-review'].includes(u.pathname),authorization=req.headers.get('authorization');
    if(exchange?authorization!==null:typeof authorization!=='string'||!/^Bearer rig_native_[A-Za-z0-9_-]{43}$/.test(authorization))return deny(401);
    if(!exchange)headers.set('authorization',authorization);
    for(const name of SIGNED_CONTENT_HEADERS){const value=req.headers.get(name);if(value!==null){if(value.length>256)return deny(400);headers.set(name,value);}}

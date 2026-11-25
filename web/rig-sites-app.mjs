@@ -108,7 +108,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
  return {async fetch(req,env,execution){
   let url;try{url=new URL(req.url)}catch{return reject()}
   if(url.origin!==env.RIG_SITES_PRODUCER_ORIGIN)return reject();
-  if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context,readBytes})??reject(404);
+  if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl})??reject(404);
   const androidDocument=androidPublicDocument(url.pathname,env);
   if(androidDocument){
    if(!['GET','HEAD'].includes(req.method)||url.search)return reject(404);
