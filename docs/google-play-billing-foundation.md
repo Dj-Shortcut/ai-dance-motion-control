@@ -1,5 +1,9 @@
 # Google Play commerce: implementation and activation
 
+For the current source changes, observed Console configuration and remaining
+real purchase/release gates, use the [26 November launch checklist](google-play-launch-readiness.md).
+The dated observations below are historical, not an assertion that sales are live.
+
 Status on **19 November 2026**: Android billing, the production-worker composition,
 atomic D1 fulfillment, provider authentication, recovery and owner evidence export
 are implemented in source. Automated checks use synthetic Google replies and
@@ -136,6 +140,20 @@ off. Both monetary fields use EUR cents.
 Apply reviewed migration `0018_google_play_fulfillment.sql` only to the intended
 DB after preceding migrations. Keep the verified production site/bridge/tenant
 and its live DB separate from test. Never put credentials into Git/chat/artifacts.
+
+Live fulfillment also requires reviewed migration
+`0028_google_play_issued_backing.sql`. Install it only while processing and sales
+are disabled and both existing Google claims and reversals are zero; enforce
+that prerequisite in the same atomic D1 batch as the additive schema changes.
+There is no seed or backfill. A live grant creates its immutable resource-backing
+proof atomically with the original wallet event, using the owned receipt and
+actual private Google net-revenue evidence. Preparation and video admission
+recognize this backing after consumption and after new sales are paused. A
+verified reversal removes spendable backing and freezes an indebted wallet;
+an arbitrary positive balance, test receipt or partial-refund notice cannot
+mint a new entitlement. Missing original fulfillment or backing guards keeps
+live purchasing unavailable. Failed verification retains only safe categories
+(account, environment, product or token mismatch), never raw provider text.
 
 ## Private license-test harness
 

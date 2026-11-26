@@ -49,6 +49,41 @@ class PlayConfigurationTest {
         assertThrows(Exception::class.java) { PlayConfiguration.parse(value) }
     }
 
+    @Test fun stringBooleansAndNonIntegerMoneyCannotEnableOrPriceCheckout() {
+        assertFalse(PlayConfiguration.parse(config().put("recoveryReady", "true")).recoveryReady)
+        assertThrows(Exception::class.java) { PlayConfiguration.parse(config().put("enabled", "true")) }
+        for ((field, value) in listOf("creditsCents" to "500", "priceCents" to "899", "creditsCents" to 500.9, "priceCents" to 899.9)) {
+            val invalid = config().apply { getJSONArray("products").getJSONObject(0).put(field, value) }
+            assertThrows(Exception::class.java) { PlayConfiguration.parse(invalid) }
+        }
+    }
+
+    @Test fun onlyAnExactLiveOwnedCreditedIntentSignalsWalletRefreshEvenBeforeConsumption() {
+        val configuration = PlayConfiguration.parse(config())
+        val id = "11111111-1111-4111-8111-111111111111"
+        val intent = JSONObject().put("intentId", id).put("state", "credited").put("productId", "rig_credit_5")
+            .put("accountId", "a".repeat(64)).put("creditsCents", 500).put("consumed", false).put("recoveryPending", true)
+        assertEquals(id, configuration.creditedLiveIntent(intent))
+        assertNull(configuration.copy(licenseTest = true).creditedLiveIntent(intent))
+        for ((field, value) in listOf("state" to "pending", "accountId" to "b".repeat(64), "creditsCents" to "500", "creditsCents" to 1000,
+            "productId" to "unknown", "intentId" to "malformed")) {
+            assertNull(configuration.creditedLiveIntent(JSONObject(intent.toString()).put(field, value)))
+        }
+    }
+
+    @Test fun aConfirmedRefundSignalsTheSameOwnedWalletWithADifferentState() {
+        val configuration = PlayConfiguration.parse(config())
+        val id = "11111111-1111-4111-8111-111111111111"
+        val intent = JSONObject().put("intentId", id).put("state", "refunded").put("productId", "rig_credit_5")
+            .put("accountId", "a".repeat(64)).put("creditsCents", 500).put("consumed", true)
+        assertEquals(RigPlayWalletChange(id, "refunded"), configuration.liveWalletChange(intent))
+        assertNull(configuration.creditedLiveIntent(intent))
+        assertNull(configuration.copy(licenseTest = true).liveWalletChange(intent))
+        for ((field, value) in listOf("state" to "refund_pending", "accountId" to "b".repeat(64), "creditsCents" to 1000, "creditsCents" to "500", "intentId" to "not-an-id")) {
+            assertNull(configuration.liveWalletChange(JSONObject(intent.toString()).put(field, value)))
+        }
+    }
+
     @Test fun ownerTestCheckoutRequiresTheDisplayedUserRealmFaceValueAndCurrentPrice() {
         val offer = RigCreditPackage("rig_credit_5", 500, 749, "€ 7,49")
         val shown = RigBillingState(userId = "owner", licenseTest = true, available = true, packages = listOf(offer))

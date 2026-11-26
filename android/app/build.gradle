@@ -10,8 +10,8 @@ android {
         applicationId 'dev.andyarijs.rig'
         minSdk 28
         targetSdk 36
-        versionCode 13
-        versionName '0.2.11'
+        versionCode 14
+        versionName '0.2.12'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {
@@ -20,7 +20,16 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     buildFeatures { compose true }
-    buildTypes { release { minifyEnabled false } }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            // Manifest entry points and library consumer rules remain in effect.
+            // RIG's persisted/network models use explicit JSON keys, not reflection.
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            ndk { debugSymbolLevel 'SYMBOL_TABLE' }
+        }
+    }
     testOptions { unitTests.includeAndroidResources = true }
 }
 dependencies {

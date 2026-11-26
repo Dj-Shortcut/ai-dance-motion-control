@@ -1,0 +1,89 @@
+name: CodeQL advanced
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    # Staged only: default setup is still active. Follow docs/codeql-coverage.md
+    # for the coordinated cutover before enabling this repository variable.
+    if: ${{ vars.RIG_CODEQL_ADVANCED_ENABLED == 'true' }}
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            os: ubuntu-24.04
+          - language: javascript-typescript
+            build-mode: none
+            os: ubuntu-24.04
+          - language: java-kotlin
+            build-mode: manual
+            os: ubuntu-24.04
+          - language: swift
+            build-mode: manual
+            os: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Android Java
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle without reusing compiled outputs
+        if: matrix.language == 'java-kotlin'
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+          cache-disabled: true
+      - name: Check the installed Android SDK
+        if: matrix.language == 'java-kotlin'
+        run: |
+          test -f "${ANDROID_HOME:?}/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Compile Android and Kotlin test sources under CodeQL
+        if: matrix.language == 'java-kotlin'
+        working-directory: android
+        # A successful Java-only build-mode:none scan excludes all Kotlin.
+        # Always execute compilation in this job; never restore a build cache.
+        run: ./gradlew --no-daemon --no-build-cache --rerun-tasks :app:assembleDebug :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin
+      - name: Compile the Swift app and offline tests under CodeQL
+        if: matrix.language == 'swift'
+        # This app uses swiftc scripts, not an Xcode project or Swift package.
+        run: |
+          ./macos/build.sh
+          ./macos/test.sh
+      - name: Analyze and upload results
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+# No signing identity, customer files, provider credential or paid request is used.

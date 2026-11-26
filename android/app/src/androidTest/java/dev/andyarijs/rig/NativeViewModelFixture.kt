@@ -7,6 +7,7 @@ import dev.andyarijs.rig.data.NativeAuthSession
 import dev.andyarijs.rig.data.RigApi
 import dev.andyarijs.rig.data.RigRepository
 import dev.andyarijs.rig.data.RigStore
+import dev.andyarijs.rig.billing.PlayStoreGateway
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -35,6 +36,8 @@ internal class NativeViewModelFixture(
     startPhoto: ByteArray? = null,
     startPhotoOffer: JSONObject? = null,
     playConfig: JSONObject = JSONObject().put("enabled", false),
+    private val playGateway: PlayStoreGateway? = null,
+    balanceCents: () -> Long = { 500L },
     respond: (Request) -> Pair<Int, JSONObject>,
 ) : Closeable {
     val user = "u-12345678-1234-4123-8123-123456789abc"
@@ -61,7 +64,7 @@ internal class NativeViewModelFixture(
             return@addInterceptor response.code(200).body(startPhoto.toResponseBody("image/jpeg".toMediaType())).build()
         }
         val (status, body) = when (request.url.encodedPath) {
-            "/api/native/session" -> 200 to JSONObject().put("userId", store.session()?.userId).put("balanceCents", 500)
+            "/api/native/session" -> 200 to JSONObject().put("userId", store.session()?.userId).put("balanceCents", balanceCents())
                 .put("currency", "EUR").put("mode", "live").put("funding", funding)
             "/api/native/video-config" -> 200 to JSONObject().put("enabled", true).put("funding", funding)
                 .put("qualities", JSONArray(qualities))
@@ -92,7 +95,7 @@ internal class NativeViewModelFixture(
     fun recreate() {
         onMain {
             if (::model.isInitialized) disposeModel()
-            model = RigViewModel(app, repository, assessPhoto)
+            model = RigViewModel(app, repository, assessPhoto, playGateway)
         }
         val expectedUser = store.session()?.userId
         awaitState { it.session?.userId == expectedUser && !it.busy }

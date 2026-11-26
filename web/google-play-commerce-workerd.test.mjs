@@ -9,12 +9,13 @@ import {googlePlayAccountId} from './google-play-purchases.mjs';
 const USER='u-12345678-1234-4123-8123-123456789abc',OTHER='u-22345678-1234-4123-8123-123456789abc';
 const origin='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',bridge='https://rig-api.shortcut-computerguy.workers.dev',site='appgprj_6aeec13b50448191b88da670dac8aa98',accountKey='fixture-account-binding-key-not-real-12345678';
 const productId='rig_credit_5',token='fixture-commerce-purchase-token',orderId='GPA.1111-2222-3333-44444';
-async function sql(db,file){let pending='',trigger=false;for(const line of (await readFile(new URL(file,import.meta.url),'utf8')).split('\n')){if(/^\s*--/.test(line))continue;pending+=line+'\n';if(/^\s*CREATE TRIGGER/.test(line))trigger=true;if(line.trim().endsWith(';')&&(!trigger||/^\s*END;\s*$/.test(line))){await db.prepare(pending.trim()).run();pending='';trigger=false;}}if(pending.trim())throw Error('incomplete SQL');}
+async function sql(db,file){let pending='',trigger=false;for(const line of (await readFile(new URL(file,import.meta.url),'utf8')).split('\n')){if(/^\s*--/.test(line))continue;pending+=line+'\n';if(/^\s*CREATE TRIGGER/.test(line))trigger=true;if(line.trim().endsWith(';')&&(!trigger||/^(?:\s*END;\s*|\s*BEGIN [^\n]*;\s*END;\s*)$/.test(line))){await db.prepare(pending.trim()).run();pending='';trigger=false;}}if(pending.trim())throw Error('incomplete SQL');}
 async function fixture(){
  const mf=new Miniflare({cf:false,modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',compatibilityDate:'2026-01-01',d1Databases:['DB']}),db=await mf.getD1Database('DB');
- await sql(db,'./production-schema.sql');await sql(db,'./production-migrations/0015_funding_coverage.sql');await sql(db,'./production-migrations/0018_google_play_fulfillment.sql');
+ await sql(db,'./production-schema.sql');await sql(db,'./production-migrations/0015_funding_coverage.sql');await sql(db,'./production-migrations/0018_google_play_fulfillment.sql');await sql(db,'./production-migrations/0028_google_play_issued_backing.sql');
  await db.prepare("INSERT INTO rig_payment_environment VALUES(1,'live')").run();await db.prepare("UPDATE rig_funding_policy SET enabled=1,expected_username='fixture-team' WHERE id=1").run();
- let at=Date.now(),purchasedAt=null,consumed=false,refunded=false,pending=false,orderFailure=false,consumeUncertain=false,balance=100,net='5',priceNanos=990000000,orderState='PROCESSED',purchaseUnavailable=false;
+ await db.prepare("INSERT INTO rig_production_tenant VALUES(1,'play-fixture','live','appgprj_6aeec13b50448191b88da670dac8aa98','https://rig-motion-studio.shortcutcomputerguy.chatgpt.site','https://rig-api.shortcut-computerguy.workers.dev','pfl_FIXTURE','https://rig-api.shortcut-computerguy.workers.dev/api/payments/webhook')").run();
+ let at=Date.now(),purchasedAt=null,consumed=false,refunded=false,pending=false,orderFailure=false,consumeUncertain=false,balance=100,net='5',priceNanos=990000000,orderState='PROCESSED',purchaseUnavailable=false,purchaseMismatch=null;
  const calls=[],env={PRODUCTION_DB:db,DB:db,RIG_PRODUCTION_SITE_ID:site,RIG_PRODUCTION_BRIDGE_ORIGIN:bridge,RIG_PUBLIC_ORIGIN:origin,RIG_GOOGLE_PLAY_PROCESSING_ENABLED:'yes',RIG_GOOGLE_PLAY_SALES_ENABLED:'yes',RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY:accountKey,RIG_GOOGLE_PLAY_TOKEN_KEY_ID:'fixture1',RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON:JSON.stringify({fixture1:Buffer.alloc(32,7).toString('base64url')}),RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE:bridge+'/api/payments/google-play/rtdn',RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION:'projects/fixture-project/subscriptions/rig-play',RIG_FUNDING_COVERAGE_ENABLED:'yes',FAL_KEY:'fixture-generation-key',RIG_GOOGLE_PLAY_PRICES:JSON.stringify({version:'rig-play-prices-v1',currency:'EUR',products:[{productId,creditsCents:500,priceCents:899},{productId:'rig_credit_10',creditsCents:1000,priceCents:1799},{productId:'rig_credit_25',creditsCents:2500,priceCents:4499}]})};
  const accountId=await googlePlayAccountId({key:accountKey,userId:USER,siteId:site,mode:'live'}),money=(units,nanos=0)=>({currencyCode:'EUR',units,nanos});
  const network=async(url,init={})=>{
@@ -32,13 +33,18 @@ async function fixture(){
   }
   purchasedAt??=at;
   if(purchaseUnavailable)return Response.json({error:'temporary'},{status:503});
-  return Response.json({kind:'androidpublisher#productPurchaseV2',obfuscatedExternalAccountId:accountId,purchaseStateContext:{purchaseState:pending?'PENDING':'PURCHASED'},productLineItem:[{productId,productOfferDetails:{quantity:1,refundableQuantity:refunded?0:1,consumptionState:consumed?'CONSUMPTION_STATE_CONSUMED':'CONSUMPTION_STATE_YET_TO_BE_CONSUMED'}}],...(pending?{}:{purchaseCompletionTime:new Date(purchasedAt).toISOString()}),acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING',orderId});
+  if(purchaseMismatch==='rejected')return Response.json({error:'untrusted-provider-detail'},{status:404});
+  const resource={kind:'androidpublisher#productPurchaseV2',obfuscatedExternalAccountId:accountId,purchaseStateContext:{purchaseState:pending?'PENDING':'PURCHASED'},productLineItem:[{productId,productOfferDetails:{quantity:1,refundableQuantity:refunded?0:1,consumptionState:consumed?'CONSUMPTION_STATE_CONSUMED':'CONSUMPTION_STATE_YET_TO_BE_CONSUMED'}}],...(pending?{}:{purchaseCompletionTime:new Date(purchasedAt).toISOString()}),acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING',orderId};
+  if(purchaseMismatch==='account')resource.obfuscatedExternalAccountId='f'.repeat(64);
+  if(purchaseMismatch==='environment')resource.testPurchaseContext={fopType:'TEST'};
+  if(purchaseMismatch==='product')resource.productLineItem[0].productOfferDetails.quantity=2;
+  return Response.json(resource);
  };
  const commerce=createGooglePlayCommerce({network,clock:()=>at,tenant:async()=>({DB:db,RIG_PUBLIC_ORIGIN:origin}),limiter:async()=>true,adapters:{oauth:{getAccessToken:async()=> 'fixture_access_token_123456789'},push:{verifyAuthorization:async value=>{if(value!=='Bearer fixture-signed')throw Error('invalid')}}}});
  async function request(path,{user=USER,body,method=body?'POST':'GET'}={}){return commerce.handleUser(new Request(origin+'/api/payments/google-play/'+path,{method,headers:{origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env,{userId:user});}
  async function prepare(){const id=crypto.randomUUID(),res=await request('intents',{body:{productId,requestId:id}});assert.equal(res.status,201,await res.clone().text());return {id,intent:await res.json()};}
  const confirm=id=>request('confirm',{body:{intentId:id,productId,purchaseToken:token}});
- return {mf,db,env,commerce,request,prepare,confirm,calls,now:()=>at,advance:n=>{at+=n;},setPurchaseUnavailable:value=>{purchaseUnavailable=value;},dueNow:async()=>{at=Date.now();await db.prepare('UPDATE rig_google_play_receipts SET next_check_at=1').run();await db.prepare('UPDATE rig_google_play_attempts SET next_check_at=1').run();},set:opts=>{if('pending'in opts)pending=opts.pending;if('orderFailure'in opts)orderFailure=opts.orderFailure;if('consumeUncertain'in opts)consumeUncertain=opts.consumeUncertain;if('balance'in opts)balance=opts.balance;if('net'in opts)net=opts.net;if('orderState'in opts)orderState=opts.orderState;},balance:async()=> (await db.prepare('SELECT COALESCE(SUM(delta),0) n FROM rig_ledger WHERE user_id=?').bind(USER).first()).n};
+ return {mf,db,env,commerce,request,prepare,confirm,calls,now:()=>at,advance:n=>{at+=n;},setPurchaseUnavailable:value=>{purchaseUnavailable=value;},dueNow:async()=>{at=Date.now();await db.prepare('UPDATE rig_google_play_receipts SET next_check_at=1').run();await db.prepare('UPDATE rig_google_play_attempts SET next_check_at=1').run();},set:opts=>{if('purchaseMismatch'in opts)purchaseMismatch=opts.purchaseMismatch;if('pending'in opts)pending=opts.pending;if('orderFailure'in opts)orderFailure=opts.orderFailure;if('consumeUncertain'in opts)consumeUncertain=opts.consumeUncertain;if('balance'in opts)balance=opts.balance;if('net'in opts)net=opts.net;if('orderState'in opts)orderState=opts.orderState;},balance:async()=> (await db.prepare('SELECT COALESCE(SUM(delta),0) n FROM rig_ledger WHERE user_id=?').bind(USER).first()).n};
 }
 test('Google verified purchase credits exactly once before server consumption; recovery does not create Mollie orders',async()=>{
  const f=await fixture();try{
@@ -131,4 +137,13 @@ test('a genuine Google payment without a deliverable RIG intent is refunded to i
   assert.equal((await f.db.prepare('SELECT state FROM rig_google_play_notifications').first()).state,'complete');assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_receipts').first()).n,0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_orders').first()).n,0);
   assert.equal((await f.commerce.handleNotification(req(),f.env)).status,200);await f.commerce.collect(f.env,{limit:2});assert.equal(f.calls.filter(c=>c.url.includes(':refund?')).length,1);assert.equal(await f.balance(),0);
  }finally{await f.mf.dispose()}
+});
+
+test('invalid purchases retain safe categorical evidence without saving provider text or issuing credit',async()=>{
+ for(const [purchaseMismatch,reason]of [['account','account_mismatch'],['environment','environment_mismatch'],['product','product_mismatch'],['rejected','invalid_token']]){
+  const f=await fixture();try{const {id}=await f.prepare();f.set({purchaseMismatch});assert.equal((await f.confirm(id)).status,202);
+   const row=await f.db.prepare('SELECT state,last_error FROM rig_google_play_attempts WHERE intent_id=?').bind(id).first();assert.deepEqual(row,{state:'invalid',last_error:reason});
+   assert.equal(await f.balance(),0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_receipts').first()).n,0);assert.ok(!JSON.stringify(row).includes('untrusted-provider-detail'));
+  }finally{await f.mf.dispose()}
+ }
 });

@@ -16,6 +16,8 @@ const activeStates=['prepared','verifying','pending','credited'];
 const unfinishedStates=['pending','verified','refund_required','review'];
 const MAX_VERIFICATION_FAILURES=5;
 const VERIFICATION_RETRY_DELAYS=[60000,300000,900000,3600000];
+const fulfillmentTriggers=['rig_google_play_intent_funding','rig_google_play_claim_funding','rig_google_play_credit_event','rig_google_play_reversal_event'];
+const backingTriggers=['proof_guard','credit_ledger','proof_update','proof_delete','claim_update','claim_delete','reversal_update','reversal_delete','ledger_update','ledger_delete'].map(name=>'rig_google_play_backing_'+name);
 function financeJSON(value){if(value===null||value===undefined)return null;if(!object(value)||value.version!==1||value.source!=='google_order_v1')throw error('play_financial_record');const json=JSON.stringify(value);if(json.length>32768)throw error('play_financial_record');return json;}
 function fundingProof(value){if(!object(value)||!UUID.test(value.snapshotId||'')||!Array.isArray(value.before)||value.before.length!==1||typeof value.before[0]?.bind!=='function')throw error('play_funding_snapshot');return value;}
 
@@ -25,7 +27,7 @@ export function createGooglePlayFulfillmentStore(db,{mode='live',clock=Date.now}
  const environment='EXISTS(SELECT 1 FROM rig_payment_environment WHERE id=1 AND mode=?)';
  const guard=(sql,params=[])=>statement('INSERT INTO rig_google_play_assertions(value) SELECT 0 WHERE NOT ('+environment+' AND ('+sql+'))',mode,...params);
  async function assertEnvironment(){if((await statement('SELECT mode FROM rig_payment_environment WHERE id=1').first())?.mode!==mode)throw error('play_environment');}
- async function schemaReady(){try{await assertEnvironment();return (await statement('SELECT version FROM rig_google_play_schema WHERE id=1').first())?.version==='rig-google-play-v1';}catch{return false;}}
+ async function schemaReady(){try{await assertEnvironment();if((await statement('SELECT version FROM rig_google_play_schema WHERE id=1').first())?.version!=='rig-google-play-v1')return false;const expected=mode==='live'?[...fulfillmentTriggers,...backingTriggers]:fulfillmentTriggers;const guards=await statement(`SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name IN(${expected.map(()=>'?').join(',')})`,...expected).first();return guards?.n===expected.length;}catch{return false;}}
  async function intent(id,userId){if(!UUID.test(id||'')||userId!==undefined&&!USER.test(userId||''))throw error('play_intent');return statement('SELECT * FROM rig_google_play_intents WHERE id=? AND mode=?'+(userId?' AND user_id=?':''),id,mode,...(userId?[userId]:[])).first();}
  async function receipt(hash){if(!HASH.test(hash||''))throw error('play_token_hash');return statement('SELECT * FROM rig_google_play_receipts WHERE token_hash=? AND mode=?',hash,mode).first();}
  async function projection(row){

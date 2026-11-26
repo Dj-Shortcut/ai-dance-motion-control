@@ -16,7 +16,7 @@ const groups={
  ],
  workerd:[
   'native-auth-workerd','native-play-review-workerd','reviewer-credit-backing-workerd','account-service-requests-workerd','owner-test-credit-workerd','tester-credit-codes-workerd',
-  'google-play-credit-store-workerd','google-play-fulfillment-store-workerd','google-play-license-test-funding-workerd','google-play-license-harness-workerd','google-play-license-worker','google-play-commerce-workerd','google-play-accounting-workerd',
+  'google-play-credit-store-workerd','google-play-backing-workerd','google-play-fulfillment-store-workerd','google-play-license-test-funding-workerd','google-play-license-harness-workerd','google-play-license-worker','google-play-commerce-workerd','google-play-accounting-workerd',
   'provider-admission-workerd','customer-security-workerd','video-drafts-workerd','router-rate-limit-workerd',
   'production-workflow-stores-workerd','production-workflow-client-workerd','workflow-runner-workerd','workflow-budget-workerd','workflow-http-workerd','funding-admission-workerd','funding-coverage-workerd','owner-funding-coverage-workerd','funding-production-boundary-workerd','funding-compression-workerd',
   'invoice-store-workerd','invoice-payment-workerd','invoice-delivery-workerd','purchase-billing-workerd','commercial-checkout-workerd','customer-support-workerd','accounting-export-workerd','owner-recovery-workerd','owner-users-workerd','preparation-budget-workerd','owner-security-workerd','profit-guard-workerd','owner-finance-workerd','sites-bridge','closed-video-worker-workerd','credit-ledger-workerd','sponsor-input-refund','rig-input-verification','rig-r2-verification','rig-provider-inputs',

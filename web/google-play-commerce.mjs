@@ -18,7 +18,8 @@ export const GOOGLE_PLAY_RTND_PATH=BASE+'/rtdn';
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 const unavailable=()=>json({code:'google_play_not_configured',error:'Aankopen via Google Play zijn nog niet beschikbaar.'},503);
 const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),v=>v.toString(16).padStart(2,'0')).join('');
-const invalidCodes=new Set(['play_input','play_account','play_environment','play_product','play_state','play_rejected']);
+// Preserve only safe categorical failure evidence, never a token/provider body.
+const invalidCodes=new Map([['play_input','invalid_token'],['play_account','account_mismatch'],['play_environment','environment_mismatch'],['play_product','product_mismatch'],['play_state','purchase_invalid'],['play_rejected','invalid_token']]);
 async function readJSON(req,max=8192){
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))throw Error('body');
  const length=req.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))throw Error('body');
@@ -64,7 +65,7 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   try{
    let proof;
    try{const owned=await c.store.getIntent(intentId,userId);if(!owned||owned.product_id!==productId)throw Error('intent');proof=await c.verifier.inspectOwned({userId,productId,purchaseToken},{accountId:owned.account_id});}
-   catch(error){await c.store.verificationFailed({intentId,tokenHash,definitive:invalidCodes.has(error?.code),code:invalidCodes.has(error?.code)?'purchase_invalid':'provider_unavailable',now:clock()});return status(false);}
+   catch(error){await c.store.verificationFailed({intentId,tokenHash,definitive:invalidCodes.has(error?.code),code:invalidCodes.get(error?.code)??'provider_unavailable',now:clock()});return status(false);}
    const p=purchaseForGooglePlayProof(proof);
    // Persist the Google-proven binding before any further remote call. Failed
    // Orders reads retain a recoverable receipt and its conservative backing hold.
