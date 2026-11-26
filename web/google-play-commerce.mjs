@@ -5,7 +5,7 @@ import {createGooglePlayTokenVault} from './google-play-token-vault.mjs';
 import {createGooglePlayPushAuthenticator} from './google-play-push-auth.mjs';
 import {decodeGooglePlayRtdn,tokenForGooglePlayNotification} from './google-play-rtdn.mjs';
 import {createGooglePlayPublisherClient,orderForGooglePlayProof} from './google-play-publisher.mjs';
-import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,GOOGLE_PLAY_PACKAGE} from './google-play-purchases.mjs';
+import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,testNotificationForGooglePlayProof,GOOGLE_PLAY_PACKAGE} from './google-play-purchases.mjs';
 import {createGooglePlayFulfillmentStore} from './google-play-fulfillment-store.mjs';
 import {googlePlaySalePolicy,googlePlayFinancialDecision} from './google-play-financial.mjs';
 import {preparePurchaseFundingSnapshot} from './funding-coverage.mjs';
@@ -179,7 +179,11 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   const raw=await c.vault.open({sealedToken:row.sealed_token,tokenHash:row.token_hash,mode:c.mode});
   const known=await c.store.getReceipt(row.token_hash);
   if(known){const result=await recoverRow(c,known);if(!result.providerChecked)throw Error('provider_unavailable');await c.store.finishNotification({messageId:row.message_id,now:clock()});return;}
-  const proof=await c.verifier.inspectForNotification({purchaseToken:raw,...(row.product_id?{productId:row.product_id}:{})}),p=notificationPurchaseForGooglePlayProof(proof);
+  const proof=await c.verifier.inspectForNotification({purchaseToken:raw,...(row.product_id?{productId:row.product_id}:{})});
+  if(testNotificationForGooglePlayProof(proof)){
+   await c.store.completeTestNotification({messageId:row.message_id,proof,now:clock()});return;
+  }
+  const p=notificationPurchaseForGooglePlayProof(proof);
   const intent=await c.store.findIntentForProvider({accountId:p.accountId,productId:p.productId,purchasedAt:p.purchasedAt??null,tokenHash:row.token_hash});
   if(!intent){await refundOrphan(c,row,raw);return;}
   await c.store.queueVerification({userId:intent.user_id,intentId:intent.id,productId:p.productId,tokenHash:row.token_hash,sealedToken:row.sealed_token,notificationProof:proof,now:clock()});

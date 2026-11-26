@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,receiptForGooglePlayProof} from './google-play-purchases.mjs';
+import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,testNotificationForGooglePlayProof,receiptForGooglePlayProof} from './google-play-purchases.mjs';
 import {purchaseFixture,USER,now,key,siteId,catalog} from './google-play-test-fixture.mjs';
 
 test('private pending/cancelled inspector retains verified bound identity without minting credit receipt',async()=>{
@@ -26,9 +26,28 @@ test('unknown notification token may locate server account, but lookup is not a 
  await assert.rejects(f.verifier.inspectForNotification({purchaseToken:f.input.purchaseToken,productId:'rig_credit_25'}),{code:'play_product'});
  const missing=await purchaseFixture({mutate:body=>{delete body.obfuscatedExternalAccountId}});await assert.rejects(missing.verifier.inspectForNotification({purchaseToken:missing.input.purchaseToken}),{code:'play_account'});
 });
-test('pending/cancelled notification lookups still require Google test/live separation',async()=>{
- const f=await purchaseFixture({mutate:body=>{body.testPurchaseContext={fopType:'TEST'};body.purchaseStateContext.purchaseState='CANCELLED';}});
- await assert.rejects(f.verifier.inspectForNotification({purchaseToken:f.input.purchaseToken}),{code:'play_environment'});
+test('only a Google-verified TEST notification has the non-credit foreign-realm capability',async()=>{
+ for(const state of ['PURCHASED','PENDING','CANCELLED']){
+  const f=await purchaseFixture({mutate:body=>{body.testPurchaseContext={fopType:'TEST'};body.purchaseStateContext.purchaseState=state;}});
+  const proof=await f.verifier.inspectForNotification({purchaseToken:f.input.purchaseToken}),p=testNotificationForGooglePlayProof(proof);
+  assert.equal(p.mode,'test');assert.equal(p.receiverMode,'live');assert.equal(p.state,state);assert.equal(p.productId,'rig_credit_5');assert.match(p.tokenHash,/^[a-f0-9]{64}$/);
+  assert.equal(testNotificationForGooglePlayProof(JSON.parse(JSON.stringify(proof))),null);
+  for(const read of [notificationPurchaseForGooglePlayProof,purchaseForGooglePlayProof,receiptForGooglePlayProof])assert.throws(()=>read(proof),{code:'play_proof'});
+  await assert.rejects(f.verifier.inspectOwned(f.input,{accountId:f.accountId}),{code:'play_environment'});
+ }
+ const live=await purchaseFixture();assert.equal(testNotificationForGooglePlayProof(await live.verifier.inspectForNotification({purchaseToken:live.input.purchaseToken})),null);
+ const isolated=await purchaseFixture({mode:'test'}),proof=await isolated.verifier.inspectForNotification({purchaseToken:isolated.input.purchaseToken});assert.equal(notificationPurchaseForGooglePlayProof(proof).mode,'test');assert.equal(testNotificationForGooglePlayProof(proof),null);
+});
+test('malformed TEST identity, product, state and context never become terminal-ignore proof',async()=>{
+ for(const [mutate,code]of [
+  [body=>{body.testPurchaseContext={fopType:'FOP_TYPE_UNSPECIFIED'}},'play_environment'],
+  [body=>{delete body.obfuscatedExternalAccountId},'play_account'],
+  [body=>{body.productLineItem[0].productOfferDetails.quantity=2},'play_product'],
+  [body=>{body.purchaseStateContext.purchaseState='UNSPECIFIED'},'play_product'],
+ ]){
+  const f=await purchaseFixture({mutate:body=>{body.testPurchaseContext={fopType:'TEST'};mutate(body)}});
+  await assert.rejects(f.verifier.inspectForNotification({purchaseToken:f.input.purchaseToken}),{code});
+ }
 });
 test('notification lookup exposes only validated provider order ID, nullable if absent; caller cannot inject an order',async()=>{
  for(const orderId of [undefined,'GPA.fixture-verified-order']){

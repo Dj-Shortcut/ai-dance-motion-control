@@ -92,6 +92,17 @@ they are not entitlement proof. Unsupported/test messages receive durable audit
 records, and failed processing retries. Scheduled recovery also handles queued
 confirmations and receipts.
 
+The shared Play topic can deliver license-test purchases to the live inbox.
+Only a successful Google lookup that validates the TEST context can mint the
+private ignore capability; notification fields and error codes cannot do so.
+The bound inbox row then completes as `ignored_google_test_purchase`, without
+creating a live receipt, credit, refund or consumption. An atomic check refuses
+to ignore a token that acquired a live receipt or claim concurrently. Duplicate
+delivery does not repeat that Google lookup. Malformed or unavailable lookups
+remain retryable, and owned live purchase verification still rejects TEST.
+This does not forward notifications to the isolated test wallet; its own
+collector remains responsible for test recovery and refund reconciliation.
+
 Voided Purchases uses a durable page cursor and overlapping completed windows.
 A page advances after committed reversals. Google exposes a 30-day seen-time
 window: monitor collector failures; this is not unlimited accounting history.
@@ -187,9 +198,13 @@ at most 10,000 cents. No Fal, video, media or Mollie operation is exposed.
 Only payment config/intents/confirmation/status and bounded collection are allowed.
 The fixed `.invalid` Request namespace is internal, not a website. License TEST
 receipts remain bound to the test user/SKU. Actual Google zero-value license
-orders may credit this bounded **test wallet**; their reported amounts remain
-zero and are marked license-test evidence. Missing Orders/revenue stays review;
-no payment, financial source or settlement is invented.
+orders may credit this bounded **test wallet**; their reported amounts are
+preserved and marked license-test evidence. A bound, processed license-test Order
+without any full or partial refund history may omit developer revenue; that value
+stays unknown (`null`), and only the separate test-policy budget funds its test
+credit. Missing Orders or non-processed states stay review; live Orders still
+require verified net revenue.
+No payment, financial source or settlement is invented.
 
 Local unit/D1 tests establish isolation/composition with synthetic providers.
 Real acceptance needs Console approval, signed test-track build, verified domain,
