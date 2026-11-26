@@ -86,4 +86,30 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
+  legacy-java:
+    # This retained source is outside the current native :app build. Keep its
+    # Java scan without replacing the manual Kotlin compilation above.
+    if: ${{ vars.RIG_CODEQL_ADVANCED_ENABLED == 'true' }}
+    name: CodeQL (legacy Java)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize Java-only legacy scan
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: java-kotlin
+          build-mode: none
+          source-root: android/third_party/android-browser-helper-playbilling
+      - name: Analyze retained Java sources
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:java-legacy
+
 # No signing identity, customer files, provider credential or paid request is used.
