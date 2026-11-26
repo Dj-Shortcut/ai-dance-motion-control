@@ -1,6 +1,6 @@
 // All methods are private server composition points. HTTP bodies cannot supply
 // provider capabilities, funding statements, verified money or encrypted tokens.
-import {GOOGLE_PLAY_PACKAGE,notificationPurchaseForGooglePlayProof,purchaseForGooglePlayProof} from './google-play-purchases.mjs';
+import {GOOGLE_PLAY_PACKAGE,notificationPurchaseForGooglePlayProof,purchaseForGooglePlayProof,testNotificationForGooglePlayProof} from './google-play-purchases.mjs';
 import {reversalForGooglePlayProof,orderForGooglePlayProof} from './google-play-publisher.mjs';
 import {googlePlayFinancialRecord} from './google-play-financial.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -258,6 +258,18 @@ export function createGooglePlayFulfillmentStore(db,{mode='live',clock=Date.now}
   const result=await statement("UPDATE rig_google_play_notifications SET refund_attempt_inspection=?,refund_attempted_at=? WHERE message_id=? AND mode=? AND state='queued' AND token_hash=? AND (product_id IS NULL OR product_id=?) AND (order_id IS NULL OR order_id=?) AND (refund_attempt_inspection IS NULL OR refund_attempt_inspection<>?) AND (refund_attempted_at IS NULL OR refund_attempted_at<=?) AND NOT EXISTS(SELECT 1 FROM rig_google_play_receipts WHERE token_hash=?) AND NOT EXISTS(SELECT 1 FROM rig_google_play_credit_claims WHERE token_hash=?) AND NOT EXISTS(SELECT 1 FROM rig_google_play_notifications n WHERE n.token_hash=? AND n.refund_attempted_at>?) AND "+environment,order.inspectionId,now,messageId,mode,order.tokenHash,order.productId,order.orderId,order.inspectionId,now-600000,order.tokenHash,order.tokenHash,order.tokenHash,now-600000,mode).run();
   return result.meta?.changes===1;
  }
+ async function completeTestNotification({messageId,proof,now=clock()}={}){
+  const p=testNotificationForGooglePlayProof(proof);
+  if(!p||mode!=='live'||p.receiverMode!==mode||p.mode!=='test'||p.packageName!==GOOGLE_PLAY_PACKAGE||!timestamp(now)||!timestamp(p.verifiedAt)||p.verifiedAt>now+1000||now-p.verifiedAt>60000)throw error('play_test_notification_proof');
+  await assertEnvironment();const row=await getNotification(messageId);
+  if(!row||!['product','voided'].includes(row.kind)||row.token_hash!==p.tokenHash||row.product_id!==null&&row.product_id!==p.productId||row.order_id!==null&&row.order_id!==p.orderId)throw error('play_test_notification_binding');
+  const bound="message_id=? AND mode=? AND token_hash=? AND (product_id IS NULL OR product_id=?) AND (order_id IS NULL OR order_id=?) AND NOT EXISTS(SELECT 1 FROM rig_google_play_receipts WHERE token_hash=?) AND NOT EXISTS(SELECT 1 FROM rig_google_play_credit_claims WHERE token_hash=?)";
+  const args=[messageId,mode,p.tokenHash,p.productId,p.orderId,p.tokenHash,p.tokenHash];
+  await db.batch([
+   statement("UPDATE rig_google_play_notifications SET state='complete',last_error='ignored_google_test_purchase',completed_at=? WHERE state='queued' AND "+bound,now,...args),
+   guard("EXISTS(SELECT 1 FROM rig_google_play_notifications WHERE state='complete' AND last_error='ignored_google_test_purchase' AND "+bound+')',args)
+  ]);
+ }
  async function completeNotification({messageId,now=clock()}={}){if(typeof messageId!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(messageId)||!timestamp(now))throw error('play_notification');await assertEnvironment();await statement("UPDATE rig_google_play_notifications SET state='complete',completed_at=? WHERE message_id=? AND mode=?",now,messageId,mode).run();}
  async function retryNotification({messageId,nextCheckAt,now=clock(),code='provider_unavailable'}={}){if(typeof messageId!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(messageId)||!timestamp(nextCheckAt)||!timestamp(now)||!['provider_unavailable','binding_unavailable','review'].includes(code))throw error('play_notification');await assertEnvironment();await statement("UPDATE rig_google_play_notifications SET attempts=attempts+1,next_check_at=?,last_error=? WHERE message_id=? AND mode=? AND state='queued'",nextCheckAt,code,messageId,mode).run();}
  async function getVoidedCursor(){await assertEnvironment();const row=await statement('SELECT * FROM rig_google_play_voided_cursor WHERE id=1 AND mode=?',mode).first();return row?{completedUntilMs:row.completed_until_ms,windowStartMs:row.window_start_ms,windowEndMs:row.window_end_ms,pageToken:row.page_token}:null;}
@@ -266,5 +278,5 @@ export function createGooglePlayFulfillmentStore(db,{mode='live',clock=Date.now}
   const old=await getVoidedCursor();if(old&&(completedUntilMs??0)<(old.completedUntilMs??0)||pageToken!==null&&(completedUntilMs??null)!==(old?.completedUntilMs??null))throw error('play_voided_cursor');
   await statement('INSERT INTO rig_google_play_voided_cursor(id,mode,completed_until_ms,window_start_ms,window_end_ms,page_token,updated_at) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET completed_until_ms=excluded.completed_until_ms,window_start_ms=excluded.window_start_ms,window_end_ms=excluded.window_end_ms,page_token=excluded.page_token,updated_at=excluded.updated_at WHERE rig_google_play_voided_cursor.mode=excluded.mode',mode,completedUntilMs,windowStartMs,windowEndMs,pageToken,now).run();
  }
- return Object.freeze({schemaReady,prepareIntent,queueVerification,verificationFailed,observeVerifiedPurchase,applyVerifiedPurchase,applyVerifiedReversal,reconcileSettledOrder,recordConsumed,markReview,ownedStatus,findIntentForProvider,due,schedule,acquireLease,releaseLease,noteNotification,noteNotificationAudit,getNotification,markOrphanRefundAttempt,completeNotification,finishNotification:completeNotification,retryNotification,getVoidedCursor,saveVoidedCursor,getIntent:intent,getReceipt:receipt,getEntitlement:entitlement,markConsumptionAttempt:args=>markAttempt({...args,kind:'consume'}),markRefundAttempt:args=>markAttempt({...args,kind:'refund'})});
+ return Object.freeze({schemaReady,prepareIntent,queueVerification,verificationFailed,observeVerifiedPurchase,applyVerifiedPurchase,applyVerifiedReversal,reconcileSettledOrder,recordConsumed,markReview,ownedStatus,findIntentForProvider,due,schedule,acquireLease,releaseLease,noteNotification,noteNotificationAudit,getNotification,markOrphanRefundAttempt,completeTestNotification,completeNotification,finishNotification:completeNotification,retryNotification,getVoidedCursor,saveVoidedCursor,getIntent:intent,getReceipt:receipt,getEntitlement:entitlement,markConsumptionAttempt:args=>markAttempt({...args,kind:'consume'}),markRefundAttempt:args=>markAttempt({...args,kind:'refund'})});
 }

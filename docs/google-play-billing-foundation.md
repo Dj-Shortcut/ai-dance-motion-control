@@ -92,6 +92,17 @@ they are not entitlement proof. Unsupported/test messages receive durable audit
 records, and failed processing retries. Scheduled recovery also handles queued
 confirmations and receipts.
 
+The shared Play topic can deliver license-test purchases to the live inbox.
+Only a successful Google lookup that validates the TEST context can mint the
+private ignore capability; notification fields and error codes cannot do so.
+The bound inbox row then completes as `ignored_google_test_purchase`, without
+creating a live receipt, credit, refund or consumption. An atomic check refuses
+to ignore a token that acquired a live receipt or claim concurrently. Duplicate
+delivery does not repeat that Google lookup. Malformed or unavailable lookups
+remain retryable, and owned live purchase verification still rejects TEST.
+This does not forward notifications to the isolated test wallet; its own
+collector remains responsible for test recovery and refund reconciliation.
+
 Voided Purchases uses a durable page cursor and overlapping completed windows.
 A page advances after committed reversals. Google exposes a 30-day seen-time
 window: monitor collector failures; this is not unlimited accounting history.

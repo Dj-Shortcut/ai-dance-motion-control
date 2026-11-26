@@ -59,6 +59,12 @@ export function notificationPurchaseForGooglePlayProof(proof){
  const data=object(proof)&&proofData.get(proof);if(!data?.notificationPurchase)throw failure('play_proof');return data.notificationPurchase;
 }
 
+// Only a successful fixed Google lookup can brand a foreign TEST notification.
+// This capability cannot be used as an owned purchase or a credit receipt.
+export function testNotificationForGooglePlayProof(proof){
+ return object(proof)&&proofData.get(proof)?.testNotification||null;
+}
+
 export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',accountKey,siteId,catalog,network,getAccessToken,now=Date.now}={}){
  if(enabled!==true)return Object.freeze({enabled:false,async verify(){throw failure('play_setup')},async inspect(){throw failure('play_setup')},async inspectOwned(){throw failure('play_setup')},async inspectForNotification(){throw failure('play_setup')},async accountId(){throw failure('play_setup')},async consume(){throw failure('play_setup')}});
  const products=googlePlayCatalog(catalog);
@@ -77,12 +83,17 @@ export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',acco
   if(!object(input)||!['purchaseToken','productId,purchaseToken'].includes(Object.keys(input).sort().join(','))||input.productId!==undefined&&!byId.has(input.productId)||!tokenOk(input.purchaseToken))throw failure('play_input');
   const resource=await boundedJson(await request('/purchases/productsv2/tokens/'+encodeURIComponent(input.purchaseToken)));
   if(resource.kind!=='androidpublisher#productPurchaseV2'||!HEX.test(resource.obfuscatedExternalAccountId??''))throw failure('play_account');
-  const test=Object.hasOwn(resource,'testPurchaseContext');if(mode==='live'&&test||mode==='test'&&(!test||resource.testPurchaseContext?.fopType!=='TEST'))throw failure('play_environment');
+  const test=Object.hasOwn(resource,'testPurchaseContext');
+  if(test&&resource.testPurchaseContext?.fopType!=='TEST'||mode==='test'&&!test)throw failure('play_environment');
   const items=resource.productLineItem,state=resource.purchaseStateContext?.purchaseState;
   if(!Array.isArray(items)||items.length!==1||!byId.has(items[0]?.productId)||input.productId!==undefined&&input.productId!==items[0].productId||items[0]?.productOfferDetails?.quantity!==1||Object.hasOwn(items[0].productOfferDetails,'rentOfferDetails')||Object.hasOwn(items[0].productOfferDetails,'preorderOfferDetails')||!['PURCHASED','PENDING','CANCELLED'].includes(state))throw failure('play_product');
   const verifiedAt=now(),purchasedAt=resource.purchaseCompletionTime===undefined&&state!=='PURCHASED'?null:validTime(resource.purchaseCompletionTime)?Date.parse(resource.purchaseCompletionTime):NaN;
   if(!Number.isSafeInteger(verifiedAt)||verifiedAt<0||purchasedAt!==null&&(!Number.isSafeInteger(purchasedAt)||purchasedAt<0||purchasedAt>verifiedAt+300000)||!validOrder(resource.orderId))throw failure('play_response');
   const notificationPurchase=Object.freeze({tokenHash:await sha256(input.purchaseToken),accountId:resource.obfuscatedExternalAccountId,productId:items[0].productId,mode,packageName:GOOGLE_PLAY_PACKAGE,state,purchasedAt,orderId:resource.orderId??null,inspectionId:crypto.randomUUID(),verifiedAt});
+  if(mode==='live'&&test){
+   const testNotification=Object.freeze({...notificationPurchase,mode:'test',receiverMode:mode});
+   const proof=Object.freeze({state:'verified_test_notification'});proofData.set(proof,{testNotification,issuer});return proof;
+  }
   const proof=Object.freeze({state:'notification_lookup',notificationPurchase});proofData.set(proof,{notificationPurchase,issuer});return proof;
  }
  async function inspectWithBinding(input,savedAccountId=null){
