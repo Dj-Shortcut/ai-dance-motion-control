@@ -106,7 +106,10 @@ jobs:
         with:
           languages: java-kotlin
           build-mode: none
-          source-root: android/third_party/android-browser-helper-playbilling
+          source-root: .
+          config: |
+            paths:
+              - android/third_party/android-browser-helper-playbilling
       - name: Analyze retained Java sources
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
