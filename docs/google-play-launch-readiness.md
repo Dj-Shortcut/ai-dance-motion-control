@@ -20,6 +20,12 @@ grant production access.
   EUR 5, 10 and 25 respectively. Wallet face value is not the gross sale price.
 - The Cloud project `rig-app-514014` had the Publisher API enabled, Pub/Sub API
   disabled and no linked Cloud billing account. No Cloud billing was activated.
+- The existing EUR 5 option was also reread: active at EUR 7.49, available only
+  in Belgium and Netherlands. The historical failed purchase from 24 November
+  now appeared in Google's order list as refunded, with EUR 0.00 remaining. This
+  observation does not establish acceptance of the new refund integration.
+- The payments profile explicitly requested a payout method. No payout bank
+  account was added; the owner must complete that financial step personally.
 
 ## Deployment baseline
 
@@ -32,6 +38,31 @@ rows. These observations are time-specific and must be refreshed before release.
 
 Keep new sales off while configuring and testing. Pausing sales after launch
 must leave processing, consumption, notifications and refund recovery enabled.
+
+## Technical release completed on 26 November
+
+Source `043eae806c25d3fc548fd6583063375ba3f457e4` passed 1,039 web unit tests,
+494 workerd tests, syntax and site build checks. Before publication, all 86
+application tables and both Worker artifacts/settings were backed up; a local
+SQLite restore matched every row hash and schema, with valid integrity and
+foreign keys. The additive migration installed one empty proof table and ten
+guards, without minting credit or changing existing monetary records.
+
+Remote readback verified these exact frozen artifacts and preserved settings:
+
+- Private Worker: `cc6c8198-e8a8-4e87-888a-44c3ccabddec`.
+- Public relay: `1f7f3dc0-ba50-4ed1-9166-482cc9da6371`.
+
+Google processing and new sales remained default-off. This publishes the
+purchase-backing repair, not a configured or accepted live Google checkout.
+
+The signed Android 0.2.12/code 14 AAB from the same source was uploaded and
+submitted to the existing closed Alpha track. Console showed it under review,
+recognized both ReTrace mapping and native symbols, and reported a 15.5 MB
+new-install download, 9.41 MB smaller than code 13, with unchanged device support.
+Availability to testers was not yet confirmed. The reviewed CI-only NDK fix
+changes the workflow input after this artifact's source pin; it does not change
+the submitted app payload or retrospectively change its build manifest.
 
 ## Acceptance before commercial activation
 
@@ -49,16 +80,21 @@ must leave processing, consumption, notifications and refund recovery enabled.
    key IDs while recovery material still depends on them. Verify the exact push
    audience, service identity and subscription; unauthenticated messages never
    authorize a credit or refund.
+   Enable Play RTDN delivery for subscriptions, voided purchases **and all
+   one-time products**; the existing subscription-only selection is insufficient.
 5. Verify the real isolated Play license flow: purchased, pending, cancellation,
    reconnect, process death, repeated confirmation and refund/reversal. Confirm
-   one durable credit and usable backing, server consumption after credit, and
+   one durable test-wallet credit, correct test/live isolation, server consumption
+   after credit, and
    no second grant when a confirmation or notification is repeated. Preserve the
    separate test wallet and routing until outstanding recovery finishes.
 6. Obtain a separate user-approved real purchase/refund acceptance run, with a
    stated spending limit. Verify the actual account binding, approved price,
-   Google net revenue, wallet delta and refund result. Do not charge or refund
+   Google net revenue, wallet delta, usable live credit backing and refund result.
+   A license-test wallet is not evidence of spendable live customer backing.
+   Do not charge or refund
    anyone as part of an unattended release check.
-7. Confirm bank payout configuration and reconcile the first real settlement.
+7. Complete the missing bank payout configuration and reconcile the first real settlement.
    Google developer revenue and a RIG credit reversal are not bank statements.
    Use the owner Google report/CSV for source evidence; it does not invent a
    Mollie invoice or Peppol delivery for a Google purchase.
