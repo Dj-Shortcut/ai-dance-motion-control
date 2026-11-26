@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * before CredentialManager is opened; no real account, credential or provider
  * can be used. This is not proof of the physical Redmi crash's cause. */
 @RunWith(AndroidJUnit4::class)
-class ConfirmationFailureUiTest {
+class ConfirmationFailureUiTest : DutchRigUiTest() {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun failedOwnerChallengeKeepsTheAppPriceAndSelectionAndNeverSubmitsVideo() {

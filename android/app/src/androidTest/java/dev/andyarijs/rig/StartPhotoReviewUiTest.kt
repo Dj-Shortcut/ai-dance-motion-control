@@ -35,7 +35,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
-class StartPhotoReviewUiTest {
+class StartPhotoReviewUiTest : DutchRigUiTest() {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun blueJpeg(): ByteArray {

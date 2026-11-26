@@ -18,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Real native controls, ViewModel and HTTP adapter. All requests are
  * intercepted in process: no customer wallet or provider is contacted. */
 @RunWith(AndroidJUnit4::class)
-class TesterCreditUiTest {
+class TesterCreditUiTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
     private val code = "RIG-" + "AB12".repeat(8)
 

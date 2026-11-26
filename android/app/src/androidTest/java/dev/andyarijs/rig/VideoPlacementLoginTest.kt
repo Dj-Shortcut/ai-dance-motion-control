@@ -30,7 +30,7 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
-class VideoPlacementLoginTest {
+class VideoPlacementLoginTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
     private val prompt = "Behoud de scène uit mijn video."
 

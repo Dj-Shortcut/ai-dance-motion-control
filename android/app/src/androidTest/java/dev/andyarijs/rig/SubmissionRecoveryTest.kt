@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
-class SubmissionRecoveryTest {
+class SubmissionRecoveryTest : DutchRigUiTest() {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun uncertainConfirmationRecoversExistingJobFromTheSameScreen() = checkRecovery(canceled = false)
