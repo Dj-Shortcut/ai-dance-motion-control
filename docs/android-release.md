@@ -40,6 +40,17 @@ wrapper, not proof that the new native workflow has been accepted on a phone.
 Google Console, actual purchase tests and the remaining store requirements
 still apply. See [the native client contract](../android/README.md).
 
+## Cancelled purchase recovery candidate
+
+Candidate `0.2.14` (code `16`) adds only recovery of a server-confirmed cancelled
+and refunded foreign purchase in the selected isolated Play test wallet, plus
+the billing-stage diagnostics from its parent change. The native client requires
+the exact authenticated negative-decision DTO and matching SDK token hash,
+account, product and purchase state. It never turns this decision into credit,
+consumption or a refund, and a new checkout remains explicit. Version code `15`
+is reserved for the separate language-picker work and is not included here.
+Signing, Play submission and device acceptance remain separate release gates.
+
 ## Website association and login
 
 Prefer browser-backed authentication over collecting ChatGPT credentials in an app-owned form. Custom Tabs share the selected browser's cookie state; a Trusted Web Activity (TWA) is browser-rendered and additionally verifies common ownership of the app and website. The Android host does not gain access to browser cookies. This architecture does **not** establish that RIG's real login/return flow has been tested. [Custom Tabs](https://developer.chrome.com/docs/android/custom-tabs), [TWA overview](https://developer.chrome.com/docs/android/trusted-web-activity).

@@ -199,7 +199,8 @@ class RigPlayBilling internal constructor(
             licenseTest = config.licenseTest
             if (!config.recoveryReady) { mutableState.value = RigBillingState(); return@withLock }
             stage = PlayRefreshStage.STATUS
-            var intent = status(session, config)
+            var ownedStatus = status(session, config)
+            var intent = ownedStatus.intent
             walletChange = config.liveWalletChange(intent)
             val key = purchaseKey(user, licenseTest)
             if (intent != null && config.creditedOwnerTest(fundingFor(user), intent) && intent.optBoolean("consumed") && !intent.optBoolean("recoveryPending")) {
@@ -214,6 +215,7 @@ class RigPlayBilling internal constructor(
             stage = PlayRefreshStage.PURCHASES
             for (purchase in purchases()) {
                 repository.checkUser(user)
+                if (ownedStatus.ignores(purchase, config)) continue
                 if (!ownedPurchase(purchase, config)) { unmatched = true; continue }
                 val product = purchase.products.single()
                 val current = intent
@@ -224,6 +226,17 @@ class RigPlayBilling internal constructor(
                         .put("intentId", current.getString("intentId")).put("productId", product).put("purchaseToken", purchase.purchaseToken), session)
                     repository.checkUser(user)
                     walletChange = config.liveWalletChange(intent)
+                    if (config.licenseTest && intent.optString("state") in setOf("cancelled", "canceled", "refunded")) {
+                        // Confirm returns only an intent. Fetch the independently
+                        // persisted negative decision before ignoring this token.
+                        stage = PlayRefreshStage.STATUS
+                        ownedStatus = status(session, config)
+                        intent = ownedStatus.intent
+                        if (!ownedStatus.ignores(purchase, config)) unmatched = true
+                    }
+                    if (purchase.purchaseState == Purchase.PurchaseState.PENDING) unmatched = true
+                } else {
+                    unmatched = true
                 }
             }
             if (intent != null && intent.optString("state") == "credited" && intent.optBoolean("consumed") && !intent.optBoolean("recoveryPending")) {
@@ -270,10 +283,12 @@ class RigPlayBilling internal constructor(
             check(config.enabled && config.recoveryReady) { "Google Play-aankopen zijn nog niet beschikbaar." }
             check(config.matchesCheckout(user, productId, shown)) { "Controleer deze aankoop opnieuw." }
             val key = purchaseKey(user, config.licenseTest)
+            val ownedStatus = status(session, config)
+            var intent = ownedStatus.intent
             connect()
             val receipts = purchases()
-            check(receipts.isEmpty()) { "Er is nog een Google-aankoop om te controleren. Koop niet opnieuw." }
-            var intent = status(session, config)
+            repository.checkUser(user)
+            check(receipts.all { ownedStatus.ignores(it, config) }) { "Er is nog een Google-aankoop om te controleren. Koop niet opnieuw." }
             check(!config.creditedOwnerTest(fundingFor(user), intent)) { "Je testtegoed is al bijgeschreven." }
             if (intent?.optBoolean("newPurchasesBlocked") == true) {
                 // A dismissed, not-yet-paid sheet may be explicitly reopened;
@@ -328,14 +343,14 @@ class RigPlayBilling internal constructor(
     private suspend fun configuration(session: NativeAuthSession): PlayConfiguration =
         PlayConfiguration.parse(repository.api.get("/payments/google-play/config", session)).also { repository.checkUser(session.userId) }.forFunding(fundingFor(session.userId))
 
-    private suspend fun status(session: NativeAuthSession, config: PlayConfiguration): JSONObject? {
+    private suspend fun status(session: NativeAuthSession, config: PlayConfiguration): PlayOwnedStatus {
         val user = session.userId
         val local = repository.store.read(purchaseKey(user, config.licenseTest))
             ?: if (config.licenseTest) repository.store.read("play-$user")?.takeIf { it.optString("accountId") == config.accountId } else null
         val id = local?.optString("intentId")?.takeIf { Regex("^[a-f0-9-]{36}$").matches(it) }
         val value = repository.api.get("/payments/google-play/status" + (if (id == null) "" else "?intentId=$id"), session)
         repository.checkUser(user)
-        return value.optJSONObject("intent")
+        return PlayOwnedStatus.parse(value, config)
     }
 
     private fun ownedPurchase(purchase: Purchase, config: PlayConfiguration): Boolean = purchase.products.size == 1 && purchase.quantity == 1 &&
