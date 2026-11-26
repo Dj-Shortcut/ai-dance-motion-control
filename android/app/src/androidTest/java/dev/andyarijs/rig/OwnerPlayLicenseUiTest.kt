@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
-class OwnerPlayLicenseUiTest {
+class OwnerPlayLicenseUiTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
     private val accountId = "a".repeat(64)
 

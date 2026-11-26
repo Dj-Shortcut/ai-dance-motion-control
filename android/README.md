@@ -1,7 +1,7 @@
 # RIG voor Android
 
 Zelfstandige Android-app in Kotlin/Jetpack Compose, pakket `dev.andyarijs.rig`,
-versie `0.2.12` (code `14`), Android 9 of nieuwer. De schermen, bestandskeuze,
+versie `0.2.14` (code `16`), Android 9 of nieuwer. De schermen, bestandskeuze,
 fragmentkeuze, videoweergave, uitsnijden en prijsbevestiging zijn native.
 Er is geen WebView of Trusted Web Activity in de actieve app.
 iOS is een latere client van dezelfde servercontracten.
@@ -145,6 +145,19 @@ Google-producten/prijzen en het servergebonden accountkenmerk. RIG controleert
 het aankoopbewijs, schrijft atomair één keer tegoed bij en verbruikt het bewijs
 op de server. Pending aankopen blijven herstelbaar. De app kent zelf geen tegoed
 toe en opent geen Mollie-alternatief. De gewone website behoudt Mollie.
+
+De geselecteerde geïsoleerde betaaltest kan een oude, al terugbetaalde echte
+aankoop in de Play-lijst herkennen. Alleen de aangemelde serverstatus mag
+hiervoor een negatieve beslissing teruggeven: maximaal vijf records met exact
+tokenhash, product, account, beide betaalomgevingen, reden en verificatietijd.
+De app vergelijkt die met de SHA-256 van het SDK-aankoopbewijs en negeert alleen
+een passende `PURCHASED`-vermelding in de testomgeving. Pending, onbekende of
+afwijkende aankopen blijven blokkeren. Na bevestiging wordt de serverstatus
+opnieuw opgehaald; ook een nieuwe koopklik controleert die status opnieuw.
+Dit schrijft geen tegoed bij en verbruikt of restitueert niets bij Google.
+Een nieuwe Google-betaling vereist altijd een afzonderlijke klik en de gewone
+server-, prijs- en Google-controles. Hiervoor is de bijbehorende private
+serverimplementatie nodig; broncode en lokale tests bewijzen geen telefoonrelease.
 
 Nieuwe Google-aankopen blijven uit totdat Console, producten, prijzen,
 servercredentials en echte Play-tests zijn afgerond. Een sideload-APK is geen

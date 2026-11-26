@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Boots a disposable emulator; deploys only to its explicit serial.
+set -euo pipefail
+apk=${1:?Pass the RIG test APK}
+screens=${2:?Pass a directory for the captured screens}
+sdk_tools="${ANDROID_HOME:?}/cmdline-tools/latest/bin"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_AVD_HOME
+ANDROID_AVD_HOME=$(mktemp -d)
+export ANDROID_SERIAL=emulator-5572
+image='system-images;android-35;google_apis;x86_64'
+mkdir -p "$screens"
+"$sdk_tools/sdkmanager" --install 'emulator' 'platform-tools' "$image"
+printf 'no\n' | "$sdk_tools/avdmanager" create avd -n rig_language_qa -k "$image" --device pixel_2
+"$ANDROID_HOME/emulator/emulator" -avd rig_language_qa -port 5572 \
+    -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
+    >"$screens/emulator.log" 2>&1 &
+emulator_pid=$!
+trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+timeout 240 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+adb shell wm dismiss-keyguard
+adb install "$apk"
+
+python3 - "$screens" <<'PY'
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+screens = Path(sys.argv[1])
+package = "dev.andyarijs.rig"
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], timeout=20)
+
+def launch():
+    adb("shell", "am", "force-stop", package)
+    adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
+
+def find(*labels):
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        adb("shell", "uiautomator", "dump", "/data/local/tmp/rig-language.xml")
+        tree = ET.fromstring(adb("exec-out", "cat", "/data/local/tmp/rig-language.xml"))
+        for node in tree.iter("node"):
+            if node.get("text") in labels:
+                return node
+        time.sleep(0.5)
+    capture("failed")
+    raise AssertionError(f"RIG did not display any of {labels}")
+
+def tap(*labels):
+    node = find(*labels)
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+def capture(name):
+    (screens / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
+
+launch()
+tap("Language", "Taal", "Langue")
+tap("Nederlands")
+find("Maak een video")
+capture("01-dutch")
+tap("Taal")
+find("English")
+capture("02-language-picker")
+tap("English")
+find("Make a video")
+find("Sign in")
+capture("03-english")
+launch()
+find("Language")
+find("Make a video")
+capture("04-english-after-cold-start")
+tap("Make a video")
+find("Choose your image.")
+print("Passed Dutch to English, cold start persisted English, and the next screen is accessible.")
+PY

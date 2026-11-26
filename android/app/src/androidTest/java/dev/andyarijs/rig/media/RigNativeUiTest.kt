@@ -23,6 +23,7 @@ import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.andyarijs.rig.DutchRigUiTest
 import dev.andyarijs.rig.MainActivity
 import dev.andyarijs.rig.RigViewModel
 import org.junit.Assert.*
@@ -34,8 +35,18 @@ import java.io.File
 /** Runs the actual Activity, native Compose screens, media decoding and crop gestures.
  * It deliberately stops before login/quotes; no fake login or paid generation. */
 @RunWith(AndroidJUnit4::class)
-class RigNativeUiTest {
+class RigNativeUiTest : DutchRigUiTest() {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun selectingEnglishPersistsAcrossActivityRecreation() {
+        compose.onNodeWithText("Taal").performClick()
+        compose.onNodeWithText("English").performClick()
+        compose.onNodeWithText("Make a video").assertIsDisplayed()
+
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Language").assertIsDisplayed()
+        compose.onNodeWithText("Make a video").assertIsDisplayed()
+    }
 
     @Test fun pausedPreviewSeeksPreciselyAndReleasesWhenStopped() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

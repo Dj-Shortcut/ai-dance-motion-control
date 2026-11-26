@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
-class DancePhotoAdviceUiTest {
+class DancePhotoAdviceUiTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
