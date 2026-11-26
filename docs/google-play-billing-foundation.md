@@ -187,9 +187,13 @@ at most 10,000 cents. No Fal, video, media or Mollie operation is exposed.
 Only payment config/intents/confirmation/status and bounded collection are allowed.
 The fixed `.invalid` Request namespace is internal, not a website. License TEST
 receipts remain bound to the test user/SKU. Actual Google zero-value license
-orders may credit this bounded **test wallet**; their reported amounts remain
-zero and are marked license-test evidence. Missing Orders/revenue stays review;
-no payment, financial source or settlement is invented.
+orders may credit this bounded **test wallet**; their reported amounts are
+preserved and marked license-test evidence. A bound, processed license-test Order
+without any full or partial refund history may omit developer revenue; that value
+stays unknown (`null`), and only the separate test-policy budget funds its test
+credit. Missing Orders or non-processed states stay review; live Orders still
+require verified net revenue.
+No payment, financial source or settlement is invented.
 
 Local unit/D1 tests establish isolation/composition with synthetic providers.
 Real acceptance needs Console approval, signed test-track build, verified domain,

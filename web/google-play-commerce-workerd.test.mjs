@@ -19,7 +19,7 @@ async function fixture({storeTransform=store=>store}={}){
  await sql(db,'./production-schema.sql');await sql(db,'./production-migrations/0015_funding_coverage.sql');await sql(db,'./production-migrations/0018_google_play_fulfillment.sql');await sql(db,'./production-migrations/0028_google_play_issued_backing.sql');
  await db.prepare("INSERT INTO rig_payment_environment VALUES(1,'live')").run();await db.prepare("UPDATE rig_funding_policy SET enabled=1,expected_username='fixture-team' WHERE id=1").run();
  await db.prepare("INSERT INTO rig_production_tenant VALUES(1,'play-fixture','live','appgprj_6aeec13b50448191b88da670dac8aa98','https://rig-motion-studio.shortcutcomputerguy.chatgpt.site','https://rig-api.shortcut-computerguy.workers.dev','pfl_FIXTURE','https://rig-api.shortcut-computerguy.workers.dev/api/payments/webhook')").run();
- let at=Date.now(),purchasedAt=null,consumed=false,refunded=false,pending=false,orderFailure=false,consumeUncertain=false,balance=100,net='5',priceNanos=990000000,orderState='PROCESSED',purchaseUnavailable=false,purchaseMismatch=null,orderBarrier=null;
+ let at=Date.now(),purchasedAt=null,consumed=false,refunded=false,pending=false,orderFailure=false,consumeUncertain=false,balance=100,net='5',priceNanos=990000000,orderState='PROCESSED',purchaseUnavailable=false,purchaseMismatch=null,orderBarrier=null,missingRevenue=false;
  const calls=[],env={PRODUCTION_DB:db,DB:db,RIG_PRODUCTION_SITE_ID:site,RIG_PRODUCTION_BRIDGE_ORIGIN:bridge,RIG_PUBLIC_ORIGIN:origin,RIG_GOOGLE_PLAY_PROCESSING_ENABLED:'yes',RIG_GOOGLE_PLAY_SALES_ENABLED:'yes',RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY:accountKey,RIG_GOOGLE_PLAY_TOKEN_KEY_ID:'fixture1',RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON:JSON.stringify({fixture1:Buffer.alloc(32,7).toString('base64url')}),RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE:bridge+'/api/payments/google-play/rtdn',RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION:'projects/fixture-project/subscriptions/rig-play',RIG_FUNDING_COVERAGE_ENABLED:'yes',FAL_KEY:'fixture-generation-key',RIG_GOOGLE_PLAY_PRICES:JSON.stringify({version:'rig-play-prices-v1',currency:'EUR',products:[{productId,creditsCents:500,priceCents:899},{productId:'rig_credit_10',creditsCents:1000,priceCents:1799},{productId:'rig_credit_25',creditsCents:2500,priceCents:4499}]})};
  const accountId=await googlePlayAccountId({key:accountKey,userId:USER,siteId:site,mode:'live'}),money=(units,nanos=0)=>({currencyCode:'EUR',units,nanos});
  const network=async(url,init={})=>{
@@ -36,7 +36,7 @@ async function fixture({storeTransform=store=>store}={}){
    if(orderFailure){orderFailure=false;return Response.json({error:'temporary'},{status:503});}
    const state=refunded?'REFUNDED':orderState,refundDetails={total:money(state==='PARTIALLY_REFUNDED'?'1':'8',state==='PARTIALLY_REFUNDED'?0:priceNanos),tax:money('0',210000000)};
    const orderHistory=state==='REFUNDED'?{refundEvent:{eventTime:new Date(at).toISOString(),refundReason:'DEVELOPER',state:'PROCESSED',refundDetails}}:state==='PARTIALLY_REFUNDED'?{partialRefundEvents:[{createTime:new Date(at).toISOString(),processTime:new Date(at).toISOString(),state:'PROCESSED_SUCCESSFULLY',refundDetails}]}:{};
-   return Response.json({orderId,purchaseToken:token,state,createTime:new Date(purchasedAt??at).toISOString(),lastEventTime:new Date(at).toISOString(),total:money('8',priceNanos),tax:money('1',560330579),developerRevenueInBuyerCurrency:money(net,200000000),lineItems:[{productId,total:money('8',priceNanos),oneTimePurchaseDetails:{quantity:1}}],orderHistory});
+   return Response.json({orderId,purchaseToken:token,state,createTime:new Date(purchasedAt??at).toISOString(),lastEventTime:new Date(at).toISOString(),total:money('8',priceNanos),tax:money('1',560330579),...(!missingRevenue?{developerRevenueInBuyerCurrency:money(net,200000000)}:{}),lineItems:[{productId,total:money('8',priceNanos),oneTimePurchaseDetails:{quantity:1}}],orderHistory});
   }
   purchasedAt??=at;
   if(purchaseUnavailable)return Response.json({error:'temporary'},{status:503});
@@ -53,7 +53,7 @@ async function fixture({storeTransform=store=>store}={}){
  async function prepare(){const id=crypto.randomUUID(),res=await request('intents',{body:{productId,requestId:id}});assert.equal(res.status,201,await res.clone().text());return {id,intent:await res.json()};}
  const confirm=id=>request('confirm',{body:{intentId:id,productId,purchaseToken:token}});
  function blockNextOrder(){let enter,release;const entered=new Promise(resolve=>{enter=resolve}),wait=new Promise(resolve=>{release=resolve});orderBarrier={enter,wait};return {entered,release};}
- return {mf,db,env,commerce,request,prepare,confirm,calls,blockNextOrder,now:()=>at,advance:n=>{at+=n;},setPurchaseUnavailable:value=>{purchaseUnavailable=value;},dueNow:async()=>{at=Date.now();await db.prepare('UPDATE rig_google_play_receipts SET next_check_at=1').run();await db.prepare('UPDATE rig_google_play_attempts SET next_check_at=1').run();},set:opts=>{if('purchaseMismatch'in opts)purchaseMismatch=opts.purchaseMismatch;if('pending'in opts)pending=opts.pending;if('orderFailure'in opts)orderFailure=opts.orderFailure;if('consumeUncertain'in opts)consumeUncertain=opts.consumeUncertain;if('balance'in opts)balance=opts.balance;if('net'in opts)net=opts.net;if('orderState'in opts)orderState=opts.orderState;},balance:async()=> (await db.prepare('SELECT COALESCE(SUM(delta),0) n FROM rig_ledger WHERE user_id=?').bind(USER).first()).n};
+ return {mf,db,env,commerce,request,prepare,confirm,calls,blockNextOrder,now:()=>at,advance:n=>{at+=n;},setPurchaseUnavailable:value=>{purchaseUnavailable=value;},dueNow:async()=>{at=Date.now();await db.prepare('UPDATE rig_google_play_receipts SET next_check_at=1').run();await db.prepare('UPDATE rig_google_play_attempts SET next_check_at=1').run();},set:opts=>{if('purchaseMismatch'in opts)purchaseMismatch=opts.purchaseMismatch;if('pending'in opts)pending=opts.pending;if('orderFailure'in opts)orderFailure=opts.orderFailure;if('consumeUncertain'in opts)consumeUncertain=opts.consumeUncertain;if('balance'in opts)balance=opts.balance;if('net'in opts)net=opts.net;if('orderState'in opts)orderState=opts.orderState;if('missingRevenue'in opts)missingRevenue=opts.missingRevenue;},balance:async()=> (await db.prepare('SELECT COALESCE(SUM(delta),0) n FROM rig_ledger WHERE user_id=?').bind(USER).first()).n};
 }
 test('Google verified purchase credits exactly once before server consumption; recovery does not create Mollie orders',async()=>{
  const f=await fixture();try{
@@ -70,6 +70,14 @@ test('paid purchase survives a failed financial read and disabling sales, then c
   const config=await (await f.request('config')).json();assert.equal(config.enabled,false);assert.equal(config.recoveryReady,true);
   const stats=await f.commerce.collect(f.env,{limit:2});assert.equal(stats.unavailable,0);assert.equal(await f.balance(),500);assert.equal((await (await f.request('status?intentId='+id)).json()).intent.consumed,true);
   const blocked=await f.request('intents',{body:{productId,requestId:crypto.randomUUID()}});assert.equal(blocked.status,503);
+ }finally{await f.mf.dispose()}
+});
+test('a live PROCESSED Order with unknown net revenue cannot grant or consume credit',async()=>{
+ const f=await fixture();try{
+  const {id}=await f.prepare();f.set({missingRevenue:true});const res=await f.confirm(id);assert.equal(res.status,202);assert.equal((await res.json()).state,'review');
+  await f.dueNow();await f.commerce.collect(f.env,{limit:1});
+  const row=await f.db.prepare('SELECT state,finance_json FROM rig_google_play_receipts').first();assert.equal(row.state,'review');assert.equal(JSON.parse(row.finance_json).developerRevenueInBuyerCurrency,null);
+  assert.equal(await f.balance(),0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_credit_claims').first()).n,0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_issued_backing').first()).n,0);assert.ok(!f.calls.some(c=>c.url.includes(':consume')||c.url.includes(':refund?')));
  }finally{await f.mf.dispose()}
 });
 test('pending payment gives no credit, then completes automatically with exactly one ledger event',async()=>{
