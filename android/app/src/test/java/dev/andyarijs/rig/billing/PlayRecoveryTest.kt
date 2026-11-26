@@ -18,6 +18,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -175,6 +176,112 @@ class PlayRecoveryTest {
         }
     }
 
+    @Test fun onlyAnExactServerCancelledDecisionLetsAStaleOwnedTestPurchaseBeIgnored() = runBlocking {
+        Fixture().use { f ->
+            f.config.put("mode", "test"); f.intent = projection("cancelled")
+            f.ignoredCancelled = JSONArray().put(cancelledDecision()); f.gateway.receipts = listOf(purchase())
+            f.billing.refresh()
+            assertTrue(f.billing.state.value.available); assertFalse(f.billing.state.value.pending)
+            assertNull(f.billing.state.value.walletChange); assertTrue(f.gateway.launches.isEmpty())
+            assertFalse(f.calls.any { it.startsWith("POST") })
+            f.billing.purchase(null, product)
+            assertEquals(listOf(product to account), f.gateway.launches.toList())
+            assertEquals(1, f.calls.count { it == "POST /payments/google-play/intents" })
+            assertFalse(f.calls.contains("POST /payments/google-play/confirm"))
+            assertNotEquals(id, f.intent!!.getString("intentId"))
+            // The old negative decision remains usable after a new latest intent;
+            // refreshing may offer resumption, but may never launch checkout.
+            f.billing.refresh()
+            assertEquals(1, f.gateway.launches.size)
+            assertEquals(product, f.billing.state.value.resumeProductId)
+        }
+    }
+
+    @Test fun terminalConfirmationMustFetchTheSeparateServerDecisionBeforeShowingNewOffers() = runBlocking {
+        Fixture().use { f ->
+            f.config.put("mode", "test"); f.intent = projection("expired")
+            f.gateway.receipts = listOf(purchase()); f.confirmState = "cancelled"
+            f.afterConfirm = { f.ignoredCancelled = JSONArray().put(cancelledDecision()) }
+            f.billing.refresh()
+            assertEquals(1, f.calls.count { it == "POST /payments/google-play/confirm" })
+            assertEquals(2, f.calls.count { it == "GET /payments/google-play/status" })
+            assertTrue(f.billing.state.value.available); assertFalse(f.billing.state.value.pending)
+            assertTrue(f.gateway.launches.isEmpty()); assertNull(f.billing.state.value.walletChange)
+            assertFalse(f.calls.contains("POST /payments/google-play/intents"))
+        }
+        Fixture().use { f ->
+            f.config.put("mode", "test"); f.intent = projection("expired")
+            f.gateway.receipts = listOf(purchase()); f.confirmState = "cancelled"
+            f.billing.refresh()
+            assertFalse(f.billing.state.value.available); assertTrue(f.billing.state.value.pending)
+            assertTrue(f.gateway.launches.isEmpty())
+        }
+    }
+
+    @Test fun pendingUnknownForeignAndUnconfirmedReceiptsCannotUseTheCancelledException() = runBlocking {
+        for (kind in listOf("hash", "account", "product", "pending", "unknown", "live", "no-proof")) Fixture().use { f ->
+            f.config.put("mode", if (kind == "live") "live" else "test"); f.intent = projection("cancelled")
+            f.ignoredCancelled = if (kind == "no-proof") null else JSONArray().put(cancelledDecision())
+            f.gateway.receipts = listOf(when (kind) {
+                "hash" -> purchase(token = "another-fixture-purchase-token")
+                "account" -> purchase(owner = "b".repeat(64))
+                "product" -> purchase(productId = "rig_credit_10")
+                "pending" -> purchase(pending = true)
+                // Billing 8.3 maps every raw JSON state except 4 to PURCHASED.
+                // Exercise the public UNSPECIFIED_STATE contract explicitly.
+                "unknown" -> object : Purchase(purchase().originalJson, "fixture") {
+                    override fun getPurchaseState(): Int = Purchase.PurchaseState.UNSPECIFIED_STATE
+                }
+                else -> purchase()
+            })
+            f.apiFailurePath = "/payments/google-play/confirm"
+            f.billing.refresh(); f.billing.purchase(null, product)
+            assertFalse(kind, f.billing.state.value.available); assertTrue(kind, f.gateway.launches.isEmpty())
+            assertFalse(kind, f.calls.contains("POST /payments/google-play/intents"))
+            assertNull(kind, f.billing.state.value.walletChange)
+        }
+    }
+
+    @Test fun malformedRealmReasonAccountTimestampAndOversizedDecisionsFailClosed() = runBlocking {
+        for (kind in listOf("mode", "receiver", "reason", "account", "sku", "zero", "future", "duplicate", "oversize", "hash")) Fixture().use { f ->
+            f.config.put("mode", "test"); f.intent = projection("cancelled"); f.gateway.receipts = listOf(purchase())
+            val decision = cancelledDecision().apply { when (kind) {
+                "mode" -> put("purchaseMode", "test")
+                "receiver" -> put("receiverMode", "live")
+                "reason" -> put("reason", "unconfirmed")
+                "account" -> put("accountId", "b".repeat(64))
+                "sku" -> put("productId", "rig_credit_10")
+                "zero" -> put("verifiedAt", 0)
+                "future" -> put("verifiedAt", System.currentTimeMillis() + 600_000)
+                "hash" -> put("tokenHash", "not-a-hash")
+            } }
+            f.ignoredCancelled = JSONArray().put(decision).apply {
+                if (kind == "duplicate") put(JSONObject(decision.toString()))
+                if (kind == "oversize") repeat(5) { put(JSONObject(decision.toString())) }
+            }
+            f.billing.refresh(); f.billing.purchase(null, product)
+            assertFalse(kind, f.billing.state.value.available); assertTrue(kind, f.gateway.launches.isEmpty())
+            assertFalse(kind, f.calls.any { it.startsWith("POST") })
+            assertNull(kind, f.billing.state.value.walletChange)
+        }
+    }
+
+    @Test fun explicitCheckoutRechecksTheServerDecisionInsteadOfTrustingTheEarlierScreen() = runBlocking {
+        Fixture().use { f ->
+            f.config.put("mode", "test"); f.intent = projection("cancelled"); f.gateway.receipts = listOf(purchase())
+            f.ignoredCancelled = JSONArray().put(cancelledDecision()); f.billing.refresh()
+            assertTrue(f.billing.state.value.available)
+            f.ignoredCancelled = null
+            f.billing.purchase(null, product)
+            assertTrue(f.gateway.launches.isEmpty()); assertFalse(f.calls.any { it.startsWith("POST") })
+        }
+    }
+
+    private fun cancelledDecision() = JSONObject().put("tokenHash", MessageDigest.getInstance("SHA-256")
+        .digest("local-fixture-purchase-token".toByteArray()).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') })
+        .put("productId", product).put("accountId", account).put("purchaseMode", "live").put("receiverMode", "test")
+        .put("reason", "cancelled_refunded").put("verifiedAt", System.currentTimeMillis() - 1_000)
+
     private fun config() = JSONObject().put("enabled", true).put("recoveryReady", true).put("currency", "EUR").put("mode", "live")
         .put("accountId", account).put("products", JSONArray().put(JSONObject().put("productId", product).put("creditsCents", 500).put("priceCents", 899)))
     private fun projection(state: String, intentId: String = id, consumed: Boolean = false) = JSONObject()
@@ -183,9 +290,9 @@ class PlayRecoveryTest {
         .put("recoveryPending", state == "pending" || state == "credited" && !consumed)
         .put("newPurchasesBlocked", state in setOf("prepared", "pending") || state == "credited" && !consumed)
 
-    private fun purchase(owner: String = account, pending: Boolean = false) = Purchase(JSONObject()
-        .put("productIds", JSONArray().put(product)).put("quantity", 1).put("purchaseState", if (pending) 4 else 0)
-        .put("obfuscatedAccountId", owner).put("purchaseToken", "local-fixture-purchase-token").toString(), "fixture")
+    private fun purchase(owner: String = account, pending: Boolean = false, token: String = "local-fixture-purchase-token", productId: String = product) = Purchase(JSONObject()
+        .put("productIds", JSONArray().put(productId)).put("quantity", 1).put("purchaseState", if (pending) 4 else 0)
+        .put("obfuscatedAccountId", owner).put("purchaseToken", token).toString(), "fixture")
 
     private inner class FakePlay : PlayStoreGateway {
         var receipts = emptyList<Purchase>(); var unavailable = false
@@ -212,6 +319,7 @@ class PlayRecoveryTest {
             override fun write(name: String, value: JSONObject?) { if (value == null) records.remove(name) else records[name] = value.toString() }
         }
         var config = config(); var intent: JSONObject? = null; var confirmState = "credited"; var confirmConsumed = true
+        var ignoredCancelled: JSONArray? = null; var afterConfirm: () -> Unit = {}
         var apiFailurePath: String? = null
         var failPreparationResponse = false; var afterPrepare: () -> Unit = {}
         val calls = CopyOnWriteArrayList<String>(); val gateway = FakePlay()
@@ -227,10 +335,13 @@ class PlayRecoveryTest {
                     .put("error", "private-fixture-body-secret").toString().toResponseBody("application/json".toMediaType())).build()
             val response = when (path) {
                 "/payments/google-play/config" -> JSONObject(config.toString())
-                "/payments/google-play/status" -> JSONObject().put("intent", intent ?: JSONObject.NULL)
+                "/payments/google-play/status" -> JSONObject().put("intent", intent ?: JSONObject.NULL).also { value ->
+                    ignoredCancelled?.let { value.put("ignoredCancelledPurchases", JSONArray(it.toString())) }
+                }
                 "/payments/google-play/intents" -> {
                     assertEquals(setOf("productId", "requestId"), body!!.keys().asSequence().toSet())
-                    assertEquals(body.getString("requestId"), store.read("play-$user")!!.getString("intentId"))
+                    val key = if (config.optString("mode") == "test") "play-test-$user" else "play-$user"
+                    assertEquals(body.getString("requestId"), store.read(key)!!.getString("intentId"))
                     projection("prepared", body.getString("requestId")).also {
                         intent = it; afterPrepare()
                         if (failPreparationResponse) { failPreparationResponse = false; throw IOException("Local lost response") }
@@ -239,7 +350,7 @@ class PlayRecoveryTest {
                 "/payments/google-play/confirm" -> {
                     assertEquals(setOf("intentId", "productId", "purchaseToken"), body!!.keys().asSequence().toSet())
                     assertEquals(intent!!.getString("intentId"), body.getString("intentId"))
-                    projection(confirmState, body.getString("intentId"), confirmConsumed).also { intent = it }
+                    projection(confirmState, body.getString("intentId"), confirmConsumed).also { intent = it; afterConfirm() }
                 }
                 else -> error("Unexpected local request")
             }
