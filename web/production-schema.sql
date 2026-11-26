@@ -676,3 +676,33 @@ CREATE TABLE IF NOT EXISTS rig_customer_security_policy (
 INSERT OR IGNORE INTO rig_customer_security_policy(id,enabled) VALUES(1,0);
 -- Apply production-migrations/0016_customer_security.sql for the rollback guard
 -- trigger too, including when provisioning from this combined schema.
+
+-- Explicit owner-funded campaign. Installation grants no credit. Twelve fixed
+-- slots are permanent: spending, refunds and a new day never reopen a slot.
+CREATE TABLE IF NOT EXISTS rig_tester_credit_grants (
+ id TEXT PRIMARY KEY CHECK(length(id)=36),
+ idempotency_key TEXT NOT NULL UNIQUE CHECK(length(idempotency_key)=36),
+ campaign TEXT NOT NULL CHECK(campaign='play-closed-20261125'),
+ slot INTEGER NOT NULL UNIQUE CHECK(slot BETWEEN 1 AND 12),
+ site_id TEXT NOT NULL CHECK(site_id='appgprj_6aeec13b50448191b88da670dac8aa98'),
+ owner_id TEXT NOT NULL CHECK(length(owner_id)=38),
+ user_id TEXT NOT NULL CHECK(length(user_id)=38 AND user_id<>owner_id),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents=500),
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
+ security_challenge_id TEXT NOT NULL UNIQUE,
+ payload_hash TEXT NOT NULL CHECK(length(payload_hash)=64),
+ created_at INTEGER NOT NULL CHECK(created_at>=0),
+ UNIQUE(campaign,user_id)
+);
+-- Apply migration 0025 for the immutable grant/ledger guards before enabling issuance.
+
+-- Store review is disabled on installation. Provision one NEW customer identity
+-- and a zero-credit wallet separately; this migration grants nothing.
+CREATE TABLE IF NOT EXISTS rig_play_review_account (
+ id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN(0,1)),
+ user_id TEXT UNIQUE, subject_hash TEXT UNIQUE, username TEXT,
+ credential_sha256 TEXT, credential_version INTEGER NOT NULL DEFAULT 1 CHECK(credential_version>0),
+ CHECK(enabled=0 OR (length(user_id)=38 AND length(subject_hash)=64 AND length(username) BETWEEN 3 AND 80 AND length(credential_sha256)=64))
+);
+INSERT OR IGNORE INTO rig_play_review_account(id,enabled) VALUES(1,0);
+-- Apply migration 0024 for complete reviewer session and passkey protections.

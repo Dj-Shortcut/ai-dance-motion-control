@@ -21,7 +21,8 @@
  function dispose(){
   if(disposed)return;disposed=true;
   for(const state of [accounting,recovery,users,services])if(state){state.loadId++;state.actionId++;}
-  if(accounting?.verifying||recovery?.verifying)window.rigOwnerVerification?.cancel?.();
+  if(accounting?.verifying||recovery?.verifying||users?.verifying)window.rigOwnerVerification?.cancel?.();
+  if(users?.credits)users.credits.loadId++;
   for(const url of urls)URL.revokeObjectURL(url);urls.clear();for(const timer of timers)clearTimeout(timer);timers.clear();
   root?.replaceChildren();root=null;accounting=null;recovery=null;users=null;services=null;
   window.removeEventListener('pagehide',onPageHide);document.getElementById('authLogout')?.removeEventListener('click',dispose);
@@ -170,15 +171,16 @@
   return data?.profileTrackingAvailable===true&&Array.isArray(data.users)&&data.users.length<=25&&Number.isSafeInteger(data.totalCount)&&data.totalCount>=data.users.length&&(data.nextCursor===null||typeof data.nextCursor==='string'&&data.nextCursor.length>0&&data.nextCursor.length<=512)&&data.users.every(item=>item&&typeof item.id==='string'&&item.id.length>0&&item.id.length<=128&&typeof item.reference==='string'&&item.reference.length>0&&item.reference.length<=128&&(item.displayName===null||typeof item.displayName==='string'&&item.displayName.length<=200)&&(item.email===null||typeof item.email==='string'&&item.email.length<=254)&&userTimestamp(item.firstSeenAt)&&(item.lastActiveAt===null||userTimestamp(item.lastActiveAt)));
  }
  function userControls(state){
-  state.refresh.disabled=state.loading;state.previous.disabled=state.loading||!state.previousCursors.length;state.next.disabled=state.loading||!state.nextCursor;
+  const busy=state.loading||state.mutating===true;state.refresh.disabled=busy;state.previous.disabled=busy||!state.previousCursors.length;state.next.disabled=busy||!state.nextCursor;
+  if(state.search)state.search.disabled=busy;for(const button of state.details.querySelectorAll('[data-tester-credit-submit]'))button.disabled=busy||state.credits?.loading===true||state.credits?.verified!==true;
  }
  async function loadUsers({query=users?.query||'',cursor=null,previousCursors=[],page=1}={}){
-  const state=users;if(!current()||!state)return;const token=++state.loadId;state.loading=true;userControls(state);state.output.setAttribute('aria-busy','true');message(state,'Gebruikers ophalen…');
+  const state=users;if(!current()||!state||state.mutating)return;const token=++state.loadId;state.loading=true;userControls(state);state.output.setAttribute('aria-busy','true');message(state,'Gebruikers ophalen…');
   try{
    const params=new URLSearchParams({limit:'25'});if(query)params.set('q',query);if(cursor)params.set('cursor',cursor);
    const data=await request('/api/owner/users?'+params);if(token!==state.loadId)return;
    if(!validUsers(data)||data.nextCursor!==null&&data.nextCursor===cursor)throw Error('Het gebruikersoverzicht kon niet worden gecontroleerd. Probeer opnieuw.');
-   state.loaded=true;state.query=query;state.cursor=cursor;state.previousCursors=previousCursors;state.page=page;state.nextCursor=data.nextCursor;renderUsers(state,data);
+   state.loaded=true;state.data=data;state.query=query;state.cursor=cursor;state.previousCursors=previousCursors;state.page=page;state.nextCursor=data.nextCursor;renderUsers(state,data);
    message(state,'Bijgewerkt. Tijden staan in de tijdzone van Brussel.');
   }catch(error){if(token===state.loadId)message(state,(error.message||'De gebruikers konden niet worden opgehaald.')+(state.loaded?' De eerder opgehaalde gegevens blijven staan.':''),true);}
   finally{if(current()&&token===state.loadId){state.loading=false;state.output.setAttribute('aria-busy','false');userControls(state);}}
@@ -191,15 +193,57 @@
    const row=el('li',undefined,'owner-user-card'),identity=el('div',undefined,'owner-user-identity'),dates=el('dl',undefined,'owner-user-dates');row.dataset.ownerUser=item.id;
    identity.append(el('strong',item.displayName?.trim()||'Naam nog niet gedeeld'));if(item.email?.trim())identity.append(el('span',item.email));identity.append(el('small',item.reference));
    for(const [label,value]of [['Eerste bezoek',item.firstSeenAt],['Laatst actief',item.lastActiveAt]]){const pair=el('div');pair.append(el('dt',label),el('dd',userDate(value)));dates.append(pair);}
-   row.append(identity,dates);list.append(row);
+   row.append(identity,dates);renderTesterCredit(state,item,identity);list.append(row);
   }
   state.output.append(list);
+ }
+ const TESTER_CAMPAIGN='play-closed-20261125',TESTER_AMOUNT=500,TESTER_RECIPIENTS=12;
+ const testerUser=value=>typeof value==='string'&&/^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+ function validTesterCredits(data){
+  return data?.campaign===TESTER_CAMPAIGN&&data.amountCents===TESTER_AMOUNT&&data.maxRecipients===TESTER_RECIPIENTS&&data.budgetCents===6000&&Array.isArray(data.grants)&&data.grants.length<=TESTER_RECIPIENTS&&data.recipientCount===data.grants.length&&data.issuedCents===data.recipientCount*TESTER_AMOUNT&&data.remainingCents===data.budgetCents-data.issuedCents&&data.remainingRecipients===TESTER_RECIPIENTS-data.recipientCount&&new Set(data.grants.map(item=>item.userId)).size===data.grants.length&&data.grants.every(item=>UUID.test(item.id||'')&&testerUser(item.userId)&&item.amountCents===TESTER_AMOUNT&&userTimestamp(item.createdAt))&&(data.excludedUserIds===undefined||Array.isArray(data.excludedUserIds)&&data.excludedUserIds.length<=2&&data.excludedUserIds.every(testerUser));
+ }
+ async function loadTesterCredits(state){
+  const credits=state.credits;if(!current()||!credits||credits.loading||state.mutating)return false;
+  const token=++credits.loadId;credits.loading=true;credits.verified=false;credits.refresh.disabled=true;userControls(state);message(credits,'Testtegoed ophalen…');
+  try{
+   const data=await request('/api/owner/tester-credits');if(token!==credits.loadId)return false;
+   if(!validTesterCredits(data))throw Error('Het testtegoed kon niet worden gecontroleerd.');
+   credits.data=data;credits.verified=true;message(credits,`${euro(data.issuedCents)} van ${euro(data.budgetCents)} toegekend · nog ${data.remainingRecipients} ${data.remainingRecipients===1?'tester':'testers'}.`);
+   if(state.data)renderUsers(state,state.data);return true;
+  }catch(error){if(current()&&token===credits.loadId){message(credits,(error.message||'Testtegoed ophalen is niet gelukt.')+' Vernieuw dit onderdeel voordat je tegoed geeft.',true);if(state.data)renderUsers(state,state.data);}return false;
+  }finally{if(current()&&token===credits.loadId){credits.loading=false;credits.refresh.disabled=false;userControls(state);}}
+ }
+ function renderTesterCredit(state,item,identity){
+  const credits=state.credits;if(!credits?.details.open||!credits.verified||!testerUser(item.id))return;
+  const data=credits.data,grant=data.grants.find(value=>value.userId===item.id);
+  if(grant){const confirmed=el('span','€5 testtegoed toegekend · '+userDate(grant.createdAt));confirmed.dataset.testerCreditGranted=item.id;identity.append(confirmed);return;}
+  if(data.excludedUserIds?.includes(item.id))return;
+  if(!data.remainingRecipients){identity.append(el('span','Het testbudget is volledig toegekend.'));return;}
+  const form=el('form',undefined,'finance-toolbar'),button=el('button','Geef €5 testtegoed');form.dataset.testerCreditUser=item.id;button.type='submit';button.dataset.testerCreditSubmit=item.id;button.disabled=state.loading||state.mutating||credits.loading;form.append(button);identity.append(form);
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();if(!current()||state.loading||state.mutating||credits.loading||!credits.verified||!form.isConnected)return;
+   let idempotencyKey=credits.keys.get(item.id);if(!idempotencyKey){idempotencyKey=crypto.randomUUID();credits.keys.set(item.id,idempotencyKey);}
+   const payload={idempotencyKey,userId:item.id,amountCents:TESTER_AMOUNT,campaign:TESTER_CAMPAIGN};message(credits,'Bevestig €5 testtegoed voor '+(item.displayName?.trim()||item.reference)+'.');
+   const pending=protectedPost(state,form,'tester-credit',payload,'/api/owner/tester-credits',()=>item.id);userControls(state);
+   try{
+    const result=await pending;
+    if(result?.recorded!==true||result.userId!==item.id||result.amountCents!==TESTER_AMOUNT||result.currency!=='EUR'||!UUID.test(result.id||''))throw Error('De bijschrijving is nog niet bevestigd.');
+    const verified=await loadTesterCredits(state);
+    if(verified){if(!credits.data.grants.some(value=>value.userId===item.id))throw Error('De bijschrijving is nog niet teruggevonden.');message(credits,'€5 testtegoed toegekend. De tester kiest zelf hoe het wordt gebruikt.');onChanged();}
+   }catch(error){
+    if(current()){credits.verified=false;message(credits,(error.message||'De bijschrijving is niet bevestigd.')+' Vernieuw het testtegoed om de uitkomst te controleren.',true);}
+   }finally{if(current())userControls(state);}
+  });
+ }
+ function mountTesterCredits(state){
+  const details=el('details',undefined,'finance-details'),status=el('p','Open dit onderdeel om het testbudget te controleren.','finance-status'),refresh=el('button','Testtegoed vernieuwen'),bar=el('div',undefined,'finance-toolbar');details.id='ownerTesterCredits';status.setAttribute('role','status');status.setAttribute('aria-live','polite');refresh.type='button';bar.append(refresh);details.append(el('summary','Testtegoed'),el('p','Eenmalig €5 per tester, voor maximaal 12 testers (€60 totaal). Jij betaalt de verwerking. De tester ziet vóór elke video de prijs en beslist zelf.','finance-policy-note'),bar,status);state.status.after(details);state.credits={details,status,refresh,loadId:0,loading:false,verified:false,data:null,keys:new Map()};
+  details.addEventListener('toggle',()=>{if(!current())return;if(details.open&&!state.credits.verified)void loadTesterCredits(state);else if(state.data)renderUsers(state,state.data);});refresh.addEventListener('click',()=>void loadTesterCredits(state));
  }
  function mountUsers(container){
   const state=users=panel(container,'Gebruikers');state.details.id='ownerUsers';state.query='';state.cursor=null;state.previousCursors=[];state.page=1;state.nextCursor=null;state.output.classList.add('owner-users-output');
   const searchForm=el('form',undefined,'finance-toolbar owner-users-search');searchForm.setAttribute('role','search');const search=state.search=field(searchForm,'Zoek op naam, e-mail of referentie','ownerUsersSearch','search');search.maxLength=100;search.autocomplete='off';search.spellcheck=false;const submit=el('button','Zoeken');submit.type='submit';searchForm.append(submit);state.bar.before(searchForm);
   state.details.insertBefore(el('p','Bij bestaande accounts worden naam en e-mail bij het volgende bezoek aangevuld, voor zover gedeeld door ChatGPT. Laatst actief wordt bijgewerkt bij sessiecontroles; dit is geen apart aanmeldlogboek.','finance-policy-note'),searchForm);
-  state.previous=el('button','Vorige pagina');state.next=el('button','Volgende pagina');state.previous.type=state.next.type='button';state.previous.dataset.usersPrevious='true';state.next.dataset.usersNext='true';state.refresh.dataset.usersRefresh='true';state.bar.append(state.previous,state.next);userControls(state);
+  state.previous=el('button','Vorige pagina');state.next=el('button','Volgende pagina');state.previous.type=state.next.type='button';state.previous.dataset.usersPrevious='true';state.next.dataset.usersNext='true';state.refresh.dataset.usersRefresh='true';state.bar.append(state.previous,state.next);mountTesterCredits(state);userControls(state);
   state.details.addEventListener('toggle',()=>{if(current()&&users===state&&state.details.open&&!state.loaded&&!state.loading)void loadUsers();});state.refresh.addEventListener('click',()=>void loadUsers());
   searchForm.addEventListener('submit',event=>{event.preventDefault();if(!current())return;const query=search.value.trim();if(query.length>100){message(state,'Gebruik maximaal 100 tekens om te zoeken.',true);return;}void loadUsers({query});});
   state.previous.addEventListener('click',()=>{if(state.loading||!state.previousCursors.length)return;void loadUsers({query:state.query,cursor:state.previousCursors.at(-1),previousCursors:state.previousCursors.slice(0,-1),page:state.page-1});});

@@ -65,7 +65,13 @@ native Android `settings.gradle` does not include in the `:app` build. Default
 setup previously scanned those sources without compiling them.
 
 The separate `CodeQL (legacy Java)` job retains that Java-only `build-mode:
-none` scan, restricted to this legacy source root. Its `/language:java-legacy`
+none` scan, restricted to the legacy directory using the supported `paths`
+configuration. Its `source-root` stays at the repository root (`.`), matching
+the analyzer's default `checkout_path`. This preserves canonical paths such as
+`android/third_party/android-browser-helper-playbilling/src/main/java/...` in
+the file report. The first successful legacy scan used a subtree source root
+and reported `src/main/java/...` paths; a green job alone was insufficient to
+accept that path mapping. Its `/language:java-legacy`
 category and check name are distinct from the compiled Kotlin job, so its
 results cannot overwrite the native app's extraction results. Kotlin and Swift
 continue to compile under CodeQL. No sources are deleted or hidden to raise the
@@ -73,8 +79,11 @@ coverage percentage.
 
 The pinned official [CodeQL init action](https://github.com/github/codeql-action/blob/915412ff23e8b7659517e607487dbeae018f2934/init/action.yml)
 supports `source-root`, `languages` and `build-mode`; `none` analyzes Java only.
+The same pinned action's [configuration schema](https://github.com/github/codeql-action/blob/915412ff23e8b7659517e607487dbeae018f2934/src/db-config-schema.json)
+defines `paths` as an array of strings. GitHub supports these filters for
+compiled languages analyzed without a build, including Java.
 Accept this follow-up only after its Java report recovers the previously scanned
-28 paths and the existing Kotlin, Swift, Actions and JavaScript jobs remain
+28 canonical repository paths and the existing Kotlin, Swift, Actions and JavaScript jobs remain
 successful. A green workflow or a new category alone does not prove this.
 
 ## Local validation
@@ -128,6 +137,7 @@ files coverage they lacked.
 References:
 
 - [GitHub: compiled languages and build modes](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/codeql-for-compiled-languages)
+- [GitHub: path filters for analysis without a build](https://docs.github.com/en/code-security/reference/code-scanning/workflow-configuration-options#specifying-directories-to-scan)
 - [GitHub: configure advanced setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning)
 - [GitHub: use the tool-status page](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning)
 - [GitHub: default setup overrides advanced workflows](https://docs.github.com/en/code-security/reference/code-scanning/troubleshoot-analysis-errors/two-codeql-workflows)

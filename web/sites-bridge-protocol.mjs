@@ -56,6 +56,7 @@ export function sitesFinancePath(path,method){
 }
 export function sitesAdministrationPath(path,method){
  if(typeof path!=='string')return false;
+ if(path==='/api/owner/tester-credits')return method==='GET'||method==='POST';
  if(ownerAccountServicePath(path,method))return true;
  if(sitesUsersPath(path,method))return true;
  if(method==='GET'&&/^\/api\/owner\/accounting\/(?:google-play|export\/google-play\.csv)(?:\?month=20\d{2}-(?:0[1-9]|1[0-2]))?$/.test(path))return true;
