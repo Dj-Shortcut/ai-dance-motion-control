@@ -34,4 +34,9 @@
     <string name="rig_report">Signaler un contenu</string>
     <string name="rig_language">Langue</string>
     <string name="rig_system_language">Langue de l’appareil</string>
+    <string name="rig_your_image">Votre image</string>
+    <string name="rig_motion">Mouvement</string>
+    <string name="rig_your_video">Votre vidéo</string>
+    <string name="rig_reference_video">Vidéo de référence</string>
+    <string name="rig_privacy">Confidentialité</string>
 </resources>

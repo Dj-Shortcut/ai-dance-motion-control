@@ -34,4 +34,9 @@
     <string name="rig_report">Inhoud melden</string>
     <string name="rig_language">Taal</string>
     <string name="rig_system_language">Taal van je toestel</string>
+    <string name="rig_your_image">Jouw beeld</string>
+    <string name="rig_motion">Beweging</string>
+    <string name="rig_your_video">Jouw video</string>
+    <string name="rig_reference_video">Bewegingsvideo</string>
+    <string name="rig_privacy">Privacy</string>
 </resources>

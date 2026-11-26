@@ -203,16 +203,18 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         Text(rigString(R.string.rig_intro_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp)
                         Text(rigString(R.string.rig_intro_body), color = Muted, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 20.dp))
                         Row(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StartCard("01", "Jouw beeld", Modifier.weight(1f)); StartCard("02", "Beweging", Modifier.weight(1f)); StartCard("03", "Jouw video", Modifier.weight(1f))
+                            StartCard("01", rigString(R.string.rig_your_image), Modifier.weight(1f))
+                            StartCard("02", rigString(R.string.rig_motion), Modifier.weight(1f))
+                            StartCard("03", rigString(R.string.rig_your_video), Modifier.weight(1f))
                         }
                         Text(rigString(R.string.rig_price_intro), color = Accent, fontSize = 14.sp)
                         if (s.session == null) TextButton(onClick = openPrivacy,
-                            modifier = Modifier.testTag("rig-start-privacy")) { Text("Privacy", color = Muted, fontSize = 13.sp) }
+                            modifier = Modifier.testTag("rig-start-privacy")) { Text(rigString(R.string.rig_privacy), color = Muted, fontSize = 13.sp) }
                     }
                     1 -> {
                         Progress(1)
                         PageTitle(rigString(R.string.rig_choose_image), rigString(R.string.rig_image_help), { model.step(0) })
-                        MediaCard("Jouw beeld", s.subject, s.frameMs, model::frame,
+                        MediaCard(rigString(R.string.rig_your_image), s.subject, s.frameMs, model::frame,
                             { ownPicker.launch(arrayOf("image/*", "video/*")) }, s.subjectCrop,
                             if (s.subject?.isVideo == false && !s.busy) ({ crop = "subject" }) else null)
                         if (s.subject != null) DancePhotoAdvice(dancePhotoCheck)
@@ -229,7 +231,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         }
                         if (s.subject?.isVideo == true) Text("Pauzeer op het beeld dat je wilt gebruiken.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(20.dp))
-                        MediaCard("Bewegingsvideo", s.motion, s.startMs, {}, { motionPicker.launch(arrayOf("video/*")) })
+                        MediaCard(rigString(R.string.rig_reference_video), s.motion, s.startMs, {}, { motionPicker.launch(arrayOf("video/*")) })
                         s.motion?.let { motion ->
                             Text(s.fragmentIssue ?: "Fragment · ${seconds(s.startMs)} tot ${seconds(s.startMs + s.duration * 1000L)}", color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
                             val maxStart = (motion.durationMs - RigMediaLimits.exportLengthMs(s.duration)).coerceAtLeast(0)
@@ -576,7 +578,7 @@ private fun AccountOverviewDialog(
 }
 @Composable private fun Progress(step: Int) { Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { repeat(3) { n -> Box(Modifier.weight(1f).height(4.dp).background(if(n < step) Accent else Border, RoundedCornerShape(2.dp))) } } }
 @Composable private fun PageTitle(title: String, subtitle: String, onBack: (() -> Unit)?) {
-    if(onBack != null) TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹  Terug", color = Muted) }
+    if(onBack != null) TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹  " + rigString(R.string.rig_back), color = Muted) }
     Text(title, color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
     Text(subtitle, color = Muted, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 10.dp, bottom = 24.dp))
 }

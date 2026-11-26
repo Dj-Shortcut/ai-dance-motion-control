@@ -34,4 +34,9 @@
     <string name="rig_report">Report content</string>
     <string name="rig_language">Language</string>
     <string name="rig_system_language">Device language</string>
+    <string name="rig_your_image">Your image</string>
+    <string name="rig_motion">Motion</string>
+    <string name="rig_your_video">Your video</string>
+    <string name="rig_reference_video">Reference video</string>
+    <string name="rig_privacy">Privacy</string>
 </resources>
