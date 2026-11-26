@@ -19,8 +19,9 @@ coverage gap. Its diagnostics explicitly say `build-mode: none`; GitHub
 documents that this mode does not analyze Kotlin. The Swift failure is old, but
 the Swift source still exists and currently has no successful replacement scan.
 
-There is no tracked or previously removed `.github/workflows/codeql*.yml` in
-this repository's available Git history. GitHub's active workflow is generated
+Before this PR, main had no tracked or previously removed
+`.github/workflows/codeql*.yml` in its available Git history. GitHub's active
+workflow is generated
 by **default setup**, `dynamic/github-code-scanning/codeql`. Its current Actions,
 Java/Kotlin and JavaScript/TypeScript analyses completed without errors or
 warnings on main at 04:53–04:54 UTC on 26 November. The historical analyses also
@@ -54,6 +55,16 @@ It is deliberately **staged off** behind the repository variable
 the job is skipped and existing default setup continues. A skipped job is not
 proof of scanning or of a successful repair.
 
+## Local validation
+
+The staged workflow passes `actionlint`. The existing `./macos/build.sh`
+completed locally and `./macos/test.sh` passed all **58 offline tests** on
+26 November. The `macos/` tree in this PR is byte-for-byte identical to the
+already validated release source `043eae8`; this PR changes no application
+source. These checks establish that the explicit Swift commands are valid.
+They do not establish successful CodeQL extraction, which must be checked in
+the first advanced run. No paid generation or provider request was made.
+
 ## Coordinated activation and acceptance
 
 Changing the repository's scanning settings needs a separately approved
@@ -61,8 +72,12 @@ cutover; adding the file alone does not activate the repair. Do not disable
 default setup, create the enable variable or remove historical results as part
 of a normal source publication.
 
-1. Merge the reviewed workflow and preserve any newer security fixes on main.
-   Confirm default setup is still running while the staged job is skipped.
+1. Merge the reviewed workflow with its enable variable still absent or false,
+   preserving any newer security fixes on main. Verify it is present on the
+   default branch before attempting `workflow_dispatch`, which GitHub requires.
+   Confirm default setup finishes a scan of that exact main commit while the
+   staged job is skipped. Record the commit and default-run URL, and briefly
+   pause new merges/publications until the replacement scan is accepted.
 2. After approval, use GitHub's **Switch to advanced** flow, then set the single
    repository variable `RIG_CODEQL_ADVANCED_ENABLED` to `true` and immediately
    dispatch this workflow on that exact main commit. Do not enable advanced
@@ -81,8 +96,17 @@ of a normal source publication.
    setup. Confirm its replacement scan completes. Do not delete alerts or old
    configurations to make the status appear green.
 
+Default setup disables advanced CodeQL workflows and blocks their result
+uploads. Both upload pipelines therefore cannot run concurrently. The short
+switch/initial-run interval is controlled by holding main at the already scanned
+commit, retaining the existing results, and not publishing new changes until the
+replacement succeeds. This does not retroactively give the old Kotlin/Swift
+files coverage they lacked.
+
 References:
 
 - [GitHub: compiled languages and build modes](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/codeql-for-compiled-languages)
 - [GitHub: configure advanced setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning)
 - [GitHub: use the tool-status page](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/use-the-tools-status-page-for-code-scanning)
+- [GitHub: default setup overrides advanced workflows](https://docs.github.com/en/code-security/reference/code-scanning/troubleshoot-analysis-errors/two-codeql-workflows)
+- [GitHub: manually running a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
