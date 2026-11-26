@@ -15,7 +15,9 @@ import dev.andyarijs.rig.data.RigApiException
 import dev.andyarijs.rig.data.RigRepository
 import dev.andyarijs.rig.data.RigStorageUnavailable
 import dev.andyarijs.rig.data.NativeAuthSession
+import dev.andyarijs.rig.data.safeInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,8 @@ internal fun playPurchaseRequestId(previous: JSONObject?, intent: JSONObject?, p
         previous.getString("intentId")
     } else UUID.randomUUID().toString()
 }
+data class RigPlayWalletChange(val intentId: String, val state: String)
+
 data class RigBillingState(
     val loading: Boolean = false,
     val available: Boolean = false,
@@ -50,7 +54,18 @@ data class RigBillingState(
     val resumeProductId: String? = null,
     val userId: String? = null,
     val licenseTest: Boolean = false,
-)
+    val walletChange: RigPlayWalletChange? = null,
+) {
+    val creditedIntentId: String? get() = walletChange?.takeIf { it.state == "credited" }?.intentId
+}
+
+internal interface PlayStoreGateway {
+    suspend fun connect()
+    suspend fun purchases(): List<Purchase>
+    suspend fun products(config: PlayConfiguration): List<RigCreditPackage>
+    fun launch(productId: String, accountId: String): Int
+    fun close()
+}
 
 internal data class ApprovedPlayProduct(val productId: String, val creditsCents: Long, val priceCents: Long)
 internal data class PlayConfiguration(val enabled: Boolean, val recoveryReady: Boolean, val accountId: String?, val products: List<ApprovedPlayProduct>, val licenseTest: Boolean = false) {
@@ -70,17 +85,28 @@ internal data class PlayConfiguration(val enabled: Boolean, val recoveryReady: B
             shown.packages.any { it.productId == productId && it.priceCents == offer.priceCents && it.creditsCents == offer.creditsCents }
     }
 
+    fun liveWalletChange(intent: JSONObject?): RigPlayWalletChange? {
+        if (licenseTest || intent == null || intent.optString("state") !in setOf("credited", "refunded") || intent.optString("accountId") != accountId) return null
+        val product = products.singleOrNull { it.productId == intent.optString("productId") } ?: return null
+        val id = intent.optString("intentId")
+        return id.takeIf { Regex("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$").matches(it) &&
+            runCatching { intent.safeInteger("creditsCents") == product.creditsCents }.getOrDefault(false) }?.let { RigPlayWalletChange(it, intent.getString("state")) }
+    }
+
+    fun creditedLiveIntent(intent: JSONObject?): String? = liveWalletChange(intent)?.takeIf { it.state == "credited" }?.intentId
+
     companion object {
         private val credits = mapOf("rig_credit_5" to 500L, "rig_credit_10" to 1000L, "rig_credit_25" to 2500L)
         fun parse(value: JSONObject): PlayConfiguration {
-            if (!value.optBoolean("recoveryReady")) return PlayConfiguration(false, false, null, emptyList())
+            if (value.opt("recoveryReady") != true) return PlayConfiguration(false, false, null, emptyList())
+            require(value.opt("enabled") is Boolean)
             require(value.getString("currency") == "EUR" && value.getString("mode") in setOf("live", "test"))
             val account = value.getString("accountId")
             require(Regex("^[a-f0-9]{64}$").matches(account))
             val array = value.getJSONArray("products")
             val products = (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
-                ApprovedPlayProduct(item.getString("productId"), item.getLong("creditsCents"), item.getLong("priceCents")).also {
+                ApprovedPlayProduct(item.getString("productId"), item.safeInteger("creditsCents"), item.safeInteger("priceCents")).also {
                     require(credits[it.productId] == it.creditsCents && it.priceCents in 1..100_000)
                 }
             }
@@ -93,26 +119,34 @@ internal data class PlayConfiguration(val enabled: Boolean, val recoveryReady: B
 /** Native Play checkout. The app never grants credit and never consumes or
  * acknowledges purchases. RIG verifies Google proof, credits once, and then
  * consumes server-side; an interrupted response remains recoverable. */
-class RigPlayBilling(context: Context, private val repository: RigRepository, private val scope: CoroutineScope, private val fundingFor: (String) -> String?) {
+class RigPlayBilling internal constructor(
+    context: Context?, private val repository: RigRepository, private val scope: CoroutineScope,
+    private val fundingFor: (String) -> String?, private val gateway: PlayStoreGateway?,
+    private val checkoutDispatcher: CoroutineDispatcher,
+) {
+    constructor(context: Context, repository: RigRepository, scope: CoroutineScope, fundingFor: (String) -> String?) :
+        this(context, repository, scope, fundingFor, null, Dispatchers.Main.immediate)
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(RigBillingState())
     val state: StateFlow<RigBillingState> = mutableState.asStateFlow()
     private var closed = false
-    private val billing = BillingClient.newBuilder(context.applicationContext)
-        .setListener { result, _ ->
-            scope.launch {
-                if (closed) return@launch
-                if (result.responseCode == BillingClient.BillingResponseCode.USER_CANCELED) {
-                    mutableState.value = mutableState.value.copy(loading = false, message = "De Google-betaling is geannuleerd. Er is geen tegoed verondersteld.")
-                }
-                // Query the Play-owned receipt list rather than trusting a
-                // callback to update a wallet or a now-changed RIG account.
-                refresh()
-            }
-        }
+    private val billingDelegate = lazy { BillingClient.newBuilder(requireNotNull(context).applicationContext)
+        .setListener { result, _ -> purchasesUpdated(result.responseCode) }
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection()
-        .build()
+        .build() }
+    private val billing get() = billingDelegate.value
+
+    internal fun purchasesUpdated(responseCode: Int) {
+        scope.launch {
+            if (closed) return@launch
+            if (responseCode == BillingClient.BillingResponseCode.USER_CANCELED) {
+                mutableState.value = mutableState.value.copy(loading = false, message = "De Google-betaling is geannuleerd. Er is geen tegoed verondersteld.")
+            }
+            // A callback never grants credit or automatically opens checkout.
+            refresh()
+        }
+    }
 
     suspend fun refresh() = mutex.withLock {
         if (closed) return@withLock
@@ -125,11 +159,13 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
         val user = session.userId
         mutableState.value = (mutableState.value.takeIf { it.userId == user } ?: RigBillingState()).copy(loading = true, userId = user)
         var licenseTest = false
+        var walletChange: RigPlayWalletChange? = null
         try {
             val config = configuration(session)
             licenseTest = config.licenseTest
             if (!config.recoveryReady) { mutableState.value = RigBillingState(); return@withLock }
             var intent = status(session, config)
+            walletChange = config.liveWalletChange(intent)
             val key = purchaseKey(user, licenseTest)
             if (intent != null && config.creditedOwnerTest(fundingFor(user), intent) && intent.optBoolean("consumed") && !intent.optBoolean("recoveryPending")) {
                 repository.store.write(key, null)
@@ -148,6 +184,7 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
                     intent = repository.api.post("/payments/google-play/confirm", JSONObject()
                         .put("intentId", current.getString("intentId")).put("productId", product).put("purchaseToken", purchase.purchaseToken), session)
                     repository.checkUser(user)
+                    walletChange = config.liveWalletChange(intent)
                 }
             }
             if (intent != null && intent.optString("state") == "credited" && intent.optBoolean("consumed") && !intent.optBoolean("recoveryPending")) {
@@ -171,14 +208,15 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
                     display.isEmpty() -> "Deze tegoedpakketten zijn nog niet beschikbaar in Google Play."
                     licenseTest -> "Kies in Google Play de testkaart die altijd goedkeurt. Controleer of het betaalvenster een testaankoop vermeldt."
                     else -> "Je betaalt veilig via Google Play. RIG schrijft je tegoed na de betaalbevestiging bij."
-                }, resumeProductId = if (resumable) intent?.optString("productId") else null)
+                }, resumeProductId = if (resumable) intent?.optString("productId") else null,
+                walletChange = config.liveWalletChange(intent))
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
-            mutableState.value = RigBillingState(userId = user, licenseTest = licenseTest, pending = pendingAfterFailure(user, licenseTest),
+            mutableState.value = RigBillingState(userId = user, licenseTest = licenseTest, pending = pendingAfterFailure(user, licenseTest), walletChange = walletChange,
                 message = if (error is RigStorageUnavailable || error is RigApiException && error.status == 401) error.message.orEmpty() else "Je aankoopstatus kon niet worden gecontroleerd. Koop niet opnieuw als je al hebt betaald.")
         }
     }
 
-    suspend fun purchase(activity: Activity, productId: String) = mutex.withLock {
+    suspend fun purchase(activity: Activity?, productId: String) = mutex.withLock {
         if (closed) return@withLock
         val session = repository.requireSession()
         val user = session.userId
@@ -218,22 +256,22 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
                 intent.getLong("creditsCents") == offer.display.creditsCents && intent.getLong("expiresAt") > System.currentTimeMillis()) { "Deze aankoop kon niet veilig worden voorbereid." }
             repository.store.write(key, JSONObject().put("intentId", intent.getString("intentId")).put("productId", productId).put("accountId", config.accountId))
             repository.checkUser(user)
-            if (config.licenseTest) {
-                val current = configuration(session)
-                check(current.enabled && current.licenseTest && current.accountId == config.accountId &&
-                    current.products.any { it.productId == productId && it.priceCents == offer.display.priceCents }) { "De betaaltest is gewijzigd. Controleer je aankoopstatus." }
-            }
-            val productParams = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(offer.details)
-                .apply { offer.offerToken?.let(::setOfferToken) }.build()
+            val current = configuration(session)
+            check(current.accountId == config.accountId && current.licenseTest == config.licenseTest &&
+                current.matchesCheckout(user, productId, shown)) { "De Google-betaalinstellingen zijn gewijzigd. Controleer je aankoopstatus." }
             mutableState.value = RigBillingState(userId = user, licenseTest = config.licenseTest, pending = true, message =
                 if (config.licenseTest) "Bevestig alleen met de Google Play-testkaart." else "Rond je aankoop af in het beveiligde Google Play-scherm.")
-            val result = withContext(Dispatchers.Main.immediate) {
+            val result = withContext(checkoutDispatcher) {
                 repository.checkUser(user)
-                check(config.forFunding(fundingFor(user)).matchesCheckout(user, productId, shown)) { "Controleer deze aankoop opnieuw." }
-                billing.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(productParams))
-                    .setObfuscatedAccountId(config.accountId!!).build())
+                check(current.forFunding(fundingFor(user)).matchesCheckout(user, productId, shown)) { "Controleer deze aankoop opnieuw." }
+                gateway?.launch(productId, requireNotNull(config.accountId)) ?: run {
+                    val productParams = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(requireNotNull(offer.details))
+                        .apply { offer.offerToken?.let(::setOfferToken) }.build()
+                    billing.launchBillingFlow(requireNotNull(activity), BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(productParams))
+                        .setObfuscatedAccountId(config.accountId!!).build()).responseCode
+                }
             }
-            check(result.responseCode == BillingClient.BillingResponseCode.OK) { "Google Play kon het betaalscherm niet openen. Controleer je aankoopstatus voordat je opnieuw probeert." }
+            check(result == BillingClient.BillingResponseCode.OK) { "Google Play kon het betaalscherm niet openen. Controleer je aankoopstatus voordat je opnieuw probeert." }
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
             mutableState.value = RigBillingState(userId = user, licenseTest = licenseTest, pending = pendingAfterFailure(user, licenseTest),
                 message = error.message?.takeIf { it.length < 250 && !it.contains("http") } ?: "De aankoop kon niet worden gestart. Controleer eerst je aankoopstatus.")
@@ -262,8 +300,9 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
     private fun ownedPurchase(purchase: Purchase, config: PlayConfiguration): Boolean = purchase.products.size == 1 && purchase.quantity == 1 &&
         config.products.any { it.productId == purchase.products.single() } && purchase.accountIdentifiers?.obfuscatedAccountId == config.accountId
 
-    private data class Offer(val details: ProductDetails, val offerToken: String?, val display: RigCreditPackage)
+    private data class Offer(val details: ProductDetails?, val offerToken: String?, val display: RigCreditPackage)
     private suspend fun offers(config: PlayConfiguration): List<Offer> {
+        gateway?.let { return it.products(config).map { product -> Offer(null, null, product) } }
         if (config.products.isEmpty()) return emptyList()
         val query = QueryProductDetailsParams.newBuilder().setProductList(config.products.map {
             QueryProductDetailsParams.Product.newBuilder().setProductId(it.productId).setProductType(BillingClient.ProductType.INAPP).build()
@@ -284,7 +323,7 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
         }.sortedBy { it.display.creditsCents }
     }
 
-    private suspend fun purchases(): List<Purchase> = withTimeout(20_000) { suspendCancellableCoroutine { continuation ->
+    private suspend fun purchases(): List<Purchase> = gateway?.purchases() ?: withTimeout(20_000) { suspendCancellableCoroutine { continuation ->
         billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, list ->
             if (!continuation.isActive) return@queryPurchasesAsync
             if (result.responseCode == BillingClient.BillingResponseCode.OK) continuation.resume(list)
@@ -293,6 +332,7 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
     } }
 
     private suspend fun connect() {
+        gateway?.let { it.connect(); return }
         if (billing.isReady) return
         withTimeout(20_000) { suspendCancellableCoroutine<Unit> { continuation ->
             billing.startConnection(object : BillingClientStateListener {
@@ -306,5 +346,5 @@ class RigPlayBilling(context: Context, private val repository: RigRepository, pr
         } }
     }
 
-    fun close() { closed = true; billing.endConnection() }
+    fun close() { closed = true; gateway?.close(); if (billingDelegate.isInitialized()) billing.endConnection() }
 }

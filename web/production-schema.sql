@@ -757,4 +757,16 @@ CREATE TABLE IF NOT EXISTS rig_tester_credit_code_redemptions (
  created_at INTEGER NOT NULL CHECK(created_at>=0),
  UNIQUE(campaign,user_id)
 );
+
+-- Empty compatibility table; migration 0028 supplies the exact live Google
+-- issuance guards. A wallet entry alone never creates resource backing.
+CREATE TABLE IF NOT EXISTS rig_google_play_issued_backing (
+ token_hash TEXT PRIMARY KEY NOT NULL REFERENCES rig_google_play_credit_claims(token_hash)
+  CHECK(length(token_hash)=64 AND token_hash NOT GLOB '*[^0-9a-f]*'),
+ intent_id TEXT NOT NULL UNIQUE REFERENCES rig_google_play_credit_claims(intent_id) CHECK(length(intent_id)=36),
+ user_id TEXT NOT NULL CHECK(length(user_id)=38),
+ credit_cents INTEGER NOT NULL CHECK(typeof(credit_cents)='integer' AND credit_cents IN (500,1000,2500)),
+ created_at INTEGER NOT NULL CHECK(typeof(created_at)='integer' AND created_at>=0)
+);
+
 -- Apply migration 0027 for voucher proof, ledger, immutability and shared campaign guards.

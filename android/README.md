@@ -1,7 +1,7 @@
 # RIG voor Android
 
 Zelfstandige Android-app in Kotlin/Jetpack Compose, pakket `dev.andyarijs.rig`,
-versie `0.2.11` (code `13`), Android 9 of nieuwer. De schermen, bestandskeuze,
+versie `0.2.12` (code `14`), Android 9 of nieuwer. De schermen, bestandskeuze,
 fragmentkeuze, videoweergave, uitsnijden en prijsbevestiging zijn native.
 Er is geen WebView of Trusted Web Activity in de actieve app.
 iOS is een latere client van dezelfde servercontracten.
@@ -11,7 +11,7 @@ iOS is een latere client van dezelfde servercontracten.
 Gebruik JDK 17, Android SDK 36 en de opgenomen Gradle-wrapper:
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintRelease :app:bundleRelease
+./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug :app:lintRelease :app:bundleRelease
 ./gradlew :app:assembleDebugAndroidTest
 ```
 
@@ -19,6 +19,49 @@ Het test-APK staat in `app/build/outputs/apk/debug/`. De releasebundel is zonder
 externe ondertekening ongetekend en niet geschikt als bewijs van Play-publicatie.
 Sleutels en lokale SDK-instellingen horen buiten Git. De oude vendored
 browser-helpermodule is historische bron en wordt niet meer gebouwd of gebruikt.
+
+## Release-optimalisatie
+
+De release gebruikt R8 met code-optimalisatie, verkorte namen en het verwijderen
+van ongebruikte code en resources. AGP is vastgezet op `8.11.1`; de standaard
+`proguard-android-optimize.txt` en de regels van de gebruikte libraries blijven
+actief. RIG voegt geen algemene keep-regels toe en schakelt de drie
+optimalisaties niet uit.
+Debug-builds blijven leesbaar en ongeoptimaliseerd.
+
+Bewaar bij elke uitgebrachte bundel ook `app/build/outputs/mapping/release/`,
+met name `mapping.txt`: het bestand hoort bij precies die build en maakt
+crashmeldingen leesbaar. De AAB bevat de mapping en R8-metadata voor Play.
+`ndk.debugSymbolLevel` is `SYMBOL_TABLE`; beschikbare native symbolen worden
+meegenomen. Sommige libraries leveren al gestripte `.so`-bestanden; ontbrekende
+symbolen daarvan kan RIG niet terugmaken.
+
+Controleer de gebouwde bundel en de bijbehorende mapping met:
+
+```sh
+python3 -m unittest discover -s scripts -p 'test_release_optimization.py'
+python3 scripts/check-release-optimization.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release
+```
+
+De controle vergelijkt de ingebedde mapping byte voor byte, vereist R8-metadata,
+werkelijk verkorte RIG-klassen en verwijderde code, weigert uitgeschakelde
+optimalisaties en controleert beschikbare native symbolen. CI bewaart de
+bijbehorende diagnostiek samen met de ongetekende bundel. DEX-bytes zijn direct
+gemeten; officiële Play-percentages kun je afzonderlijk meten met
+`android --no-metrics analyze --analysis=optimization app-release.aab`.
+De metingen van de lokale kandidaat staan in
+[het optimalisatieverslag](../docs/android-dex-optimization.md).
+
+Een geslaagde build en unit-tests bewijzen nog geen werkende geoptimaliseerde
+telefoonrelease. Controleer op de uiteindelijke Play-build apart: starten,
+ChatGPT-aanmelding/terugkeer, sessieherstel, passkey, Google-aankoop/herstel,
+foto-/4K-fragmentvoorbereiding en video afspelen/bewaren. Een echte aankoop of
+Fal-generatie vereist een afzonderlijk goedgekeurde proef.
+
+Bronnen (gecontroleerd op 26 november 2026):
+[R8 inschakelen](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization),
+[DEX-metingen](https://developer.android.com/google/play/vitals/code-optimization),
+[native symbolen](https://developer.android.com/build/include-native-symbols).
 
 In `0.2.5` kun je bij ‘Waar gebeurt het?’ al vóór het aanmelden ‘In de video’
 kiezen. Bij het aanmelden controleert de app welke videobewerking je account

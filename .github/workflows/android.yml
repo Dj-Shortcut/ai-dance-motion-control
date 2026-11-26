@@ -39,8 +39,23 @@ jobs:
         run: |
           test -f "${ANDROID_HOME:?}/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+      - name: Install AGP-pinned NDK for native crash symbols
+        # AGP 8.11.1 defaults to this NDK; match the verified local release.
+        # Hosted images need not include it. Without its tools Gradle can still
+        # build successfully while silently omitting available native symbols.
+        env:
+          RIG_NDK_VERSION: '27.0.12077973'
+        run: |
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$RIG_NDK_VERSION"
+          rig_ndk_bin="$ANDROID_HOME/ndk/$RIG_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for rig_ndk_tool in llvm-strip llvm-objcopy llvm-nm; do
+            test -x "$rig_ndk_bin/$rig_ndk_tool"
+            "$rig_ndk_bin/$rig_ndk_tool" --version
+          done
       - name: Check public certificate document generation
         run: node --test scripts/assetlinks.test.mjs
+      - name: Check release artifact verifier regressions
+        run: python3 -m unittest discover -s scripts -p 'test_release_optimization.py'
       - name: Prepare synthetic instrumentation media tooling
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
@@ -48,12 +63,18 @@ jobs:
             sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
           fi
       - name: Build test APK and unsigned release bundle; run release lint
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease :app:lintRelease testDebugUnitTest
-      - name: Save the verified unsigned release bundle
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease :app:lintRelease :app:testDebugUnitTest :app:testReleaseUnitTest
+      - name: Verify the actual optimized release and matching crash diagnostics
+        run: python3 scripts/check-release-optimization.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release > app/build/outputs/release-optimization.json
+      - name: Save the unsigned release and matching crash diagnostics
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rig-android-unsigned-${{ github.sha }}
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/mapping/release/
+            android/app/build/outputs/native-debug-symbols/release/
+            android/app/build/outputs/release-optimization.json
           if-no-files-found: error
           retention-days: 7
 

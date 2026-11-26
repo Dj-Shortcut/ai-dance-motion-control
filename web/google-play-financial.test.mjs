@@ -30,3 +30,15 @@ test('missing or pending money is reviewed; unexpected offer prices or impossibl
 test('financial JSON copies and browser amounts are not Google authority',()=>{
  assert.throws(()=>googlePlayFinancialDecision({order:{total:money('99999')}},{policy}));
 });
+
+test('approved 7.49/14.49/35.99 offers require actual net to cover 5/10/25 wallet credit',async()=>{
+ const {createGooglePlayPublisherClient}=await import('./google-play-publisher.mjs');
+ const approved=googlePlaySalePolicy(JSON.stringify({version:'rig-play-prices-v1',currency:'EUR',products:[{productId:'rig_credit_5',creditsCents:500,priceCents:749},{productId:'rig_credit_10',creditsCents:1000,priceCents:1449},{productId:'rig_credit_25',creditsCents:2500,priceCents:3599}]}));
+ const fromNanos=value=>({currencyCode:'EUR',units:String(value/1000000000n),nanos:Number(value%1000000000n)}),at=Date.parse('2026-11-26T10:00:00Z');
+ for(const product of approved.products)for(const [retained,state]of [[85n,'credit'],[70n,'refund']]){
+  const gross=BigInt(product.priceCents)*10000000n,total=fromNanos(gross),net=fromNanos(gross*retained/121n);
+  const client=createGooglePlayPublisherClient({enabled:true,mode:'live',now:()=>at,getAccessToken:async()=> 'fixture_access_token_123456789',network:async()=>Response.json({orderId,purchaseToken:token,state:'PROCESSED',createTime:new Date(at-1000).toISOString(),lastEventTime:new Date(at).toISOString(),total,developerRevenueInBuyerCurrency:net,lineItems:[{productId:product.productId,total,oneTimePurchaseDetails:{quantity:1}}]})});
+  const proof=await client.getOrder({orderId}),{orderForGooglePlayProof}=await import('./google-play-publisher.mjs');
+  const result=googlePlayFinancialDecision(proof,{tokenHash:orderForGooglePlayProof(proof).tokenHash,productId:product.productId,mode:'live',policy:approved});assert.equal(result.state,state,product.productId+' '+retained);assert.equal(result.record.settlementVerified,false);
+ }
+});
