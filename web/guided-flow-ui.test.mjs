@@ -559,3 +559,26 @@ for(const edited of [false,true])test(`automatic startup checks ${edited?'preser
   assert.equal(f.prepared.length,0);assert.deepEqual(writePaths(f),[]);
  }finally{f.close();}
 });
+
+
+test('a local recording failure keeps the PC make step and allows retry with the same media and choices',async()=>{
+ const f=fixture({withGeneration:true});try{
+  const files=f.make();f.change('duration',3);f.change('start',2);f.change('editPrompt','Behoud mijn eigen foto en volg de beweging.','input');
+  const original=f.w.rigMedia.prepareVideo;let attempts=0;
+  f.w.rigMedia.prepareVideo=async(...args)=>{if(++attempts===1)throw Error('De browser kon je fragment niet opnemen (EncodingError). Je keuzes zijn bewaard. Probeer opnieuw.');return original(...args);};
+  f.el('chooseFullVideo').click();f.el('confirmBrief').click();
+  await settle(()=>f.el('briefDialog').getAttribute('aria-busy')==='false');
+  assert.equal(f.el('briefDialog').open,true);assert.equal(f.d.body.dataset.flowView,'make');
+  assert.equal(f.el('confirmBrief').hidden,false);assert.equal(f.el('confirmBrief').disabled,false);
+  assert.equal(f.el('confirmBrief').textContent,'Opnieuw voorbereiden');
+  assert.match(f.el('briefError').textContent,/EncodingError.*keuzes zijn bewaard/);assert.equal(f.el('briefError').hidden,false);
+  assert.equal(f.el('personInput').files[0],files.person);assert.equal(f.el('motionInput').files[0],files.motion);
+  assert.equal(f.el('duration').value,'3');assert.equal(f.el('start').value,'2');assert.equal(f.el('editPrompt').value,'Behoud mijn eigen foto en volg de beweging.');
+  assert.deepEqual(writePaths(f),[]);
+  f.el('confirmBrief').click();await settle(()=>f.el('uploadDialog').open);
+  assert.equal(attempts,2);assert.equal(f.w.rigPreparedMedia().selectedSeconds,3);
+  assert.equal(f.prepared[0].start,2);assert.equal(f.prepared[0].keepSound,true);
+  assert.equal(f.w.rigPreparedMedia().prompt,'Behoud mijn eigen foto en volg de beweging.');
+  assert.deepEqual(writePaths(f),[],'retry reaches the existing price consent, without uploads or a paid generation');
+ }finally{f.close();}
+});

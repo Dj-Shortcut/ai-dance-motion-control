@@ -5,6 +5,7 @@ let imageSource = null;
 let personFile = null;
 let motionFile = null, motionLoadingFile = null;
 let busy = false;
+let preparationFailed = false;
 let prepared = null;
 const hasStartPhotoSource=()=>Boolean(personFile?.type.startsWith('image/')&&imageSource);
 window.rigStartPhotoSelection={
@@ -161,7 +162,7 @@ function refreshButton(){
  $('prepare').disabled=continuing?continuationBlocked():!ready||continuationBlocked()||missingAngleCloseup()||!imageSource||!motionFile;
  $('prepare').textContent=continuationAvailable()?'Maak volledige video':resultRecoveryAvailable()?'Verder met deze video':enabled?(prepared?'Verder':'Maak video'):'Nog niet beschikbaar';
  $('confirmBrief').disabled=!ready||busy||cleanupWork||referencesBusy()||missingAngleCloseup()||!promptReady;
- $('confirmBrief').textContent=cleanupReview?(cleanupReview.mask?'Gebruik masker en bekijk prijs':'Zoek tekst en toon masker'):cleanupAvailable()&&$('cleanupEnabled').checked?'Controleer tekst en overlays':prepared?'Verder':'Bekijk de prijs';
+ $('confirmBrief').textContent=busy?'Fragment voorbereiden…':preparationFailed?'Opnieuw voorbereiden':cleanupReview?(cleanupReview.mask?'Gebruik masker en bekijk prijs':'Zoek tekst en toon masker'):cleanupAvailable()&&$('cleanupEnabled').checked?'Controleer tekst en overlays':prepared?'Verder':'Bekijk de prijs';
  $('cleanupOption').hidden=!cleanupAvailable();$('cleanupEnabled').disabled=busy||cleanupWork||!cleanupAvailable();$('briefCrop').disabled=busy||cleanupWork||!motionFile;
  const start=Number($('start').value),remaining=$('motionVideo').duration-start,hasTrial=!!motionFile&&Number.isFinite(start)&&start>=0&&Number.isFinite(remaining)&&remaining>=trialSeconds()-1e-7;
  $('tryShortVideo').hidden=reviewingFull||!!invitationLimits()&&invitationLimits().remainingAttempts<2;$('tryShortVideo').disabled=!ready||!!invitationLimits()&&invitationLimits().remainingAttempts<2||!localPreparationCapability().supported||busy||cleanupWork||!!cleanupReview||referencesBusy()||missingAngleCloseup()||!imageSource||!promptReady||!hasTrial;$('shortTrialHint').hidden=reviewingFull||!motionFile||hasTrial;$('recastTrialNote').hidden=reviewingFull||!recasting();
@@ -287,6 +288,7 @@ $('motionVideo').addEventListener('timeupdate',updateMotionPreview);
 $('motionVideo').addEventListener('play',()=>{updateMotionPreview();animateMotionPreview()});
 $('applyCrop').addEventListener('click',()=>{cancelAutoCrop();try{window.rigMedia.bounds(cropValues());crops[cropTarget]=cropValues();$('cropDialog').close();invalidate();if(cropTarget==='person'&&imageSource)drawImage(imageSource);else if(cropTarget==='motion')updateMotionPreview();showError(cropTarget==='person'&&mainReferenceBlob?'Uitsnede gekozen. Zet het hoofdbeeld opnieuw vast als je deze uitsnede wilt gebruiken.':'Uitsnede gekozen. Bereid de beelden opnieuw voor.')}catch(e){$('cropError').textContent=e.message}});
 function clearBriefFeedback(){
+ preparationFailed=false;
  $('briefError').textContent='';$('briefError').hidden=true;$('correctBriefDuration').hidden=true;
 }
 function briefFeedback(message){if($('briefError').textContent!==message)$('briefError').textContent=message;$('briefError').hidden=false;showError(message);}
@@ -346,6 +348,7 @@ async function prepareWithPrompt({trial=false}={}){
  const savedPrepared=savedSource&&useCleanup?savedSource:null;
  const savedVideo=!trial&&reusableSavedVideo()?savedVideoSource.media:null;
  const trialToken=trial?startTrialContinuation():null;
+ preparationFailed=false;
  busy=true;$('briefDialog').setAttribute('aria-busy','true');const disabledBefore=new Map();for(const el of document.querySelectorAll('button,input,textarea')){disabledBefore.set(el,el.disabled);el.disabled=true;}
  refreshButton();invalidate();const revision=draftRevision;if(trialToken&&trialContinuation?.token===trialToken)trialContinuation.revision=revision;let complete=false;
  try{
@@ -365,7 +368,7 @@ async function prepareWithPrompt({trial=false}={}){
   if(fullVideo)prepared.fullDraft={...prepared,video:fullVideo,selectedSeconds:fullSeconds,originalStartSeconds:start,cleanupWanted:useCleanup};
   if(useCleanup){const base=prepared;prepared=null;await beginCleanupReview(base,revision,start);}
   else{setURL('prepared',video.blob);$('previewPrepared').hidden=false;showError('Beelden lokaal voorbereid.');complete=true;}
- }catch(e){briefFeedback(e.message||'Voorbereiden is mislukt.');}
+ }catch(e){preparationFailed=true;briefFeedback(e.message||'Je fragment kon niet worden voorbereid. Je keuzes zijn bewaard. Probeer opnieuw.');}
  finally{for(const [el,wasDisabled] of disabledBefore)el.disabled=wasDisabled;busy=false;$('briefDialog').setAttribute('aria-busy','false');updateCapabilities();}
  if(complete){clearBriefFeedback();$('briefDialog').close();document.dispatchEvent(new Event('rig-prepared-ready'));}
 }
