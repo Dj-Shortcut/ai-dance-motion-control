@@ -60,6 +60,22 @@ files captured before the final build and verified unchanged afterward),
 `release-validation.json`. These sidecars bind this build's source inputs,
 artifact hashes and checks. They exclude ignored SDK and signing files.
 
+## Linux CI native toolchain
+
+The first Linux CI run built and linted the app and passed both unit variants,
+but Gradle reported that it could not strip either native library. The strict
+artifact check then rejected the AAB because it contained no native symbols.
+The successful local build had NDK `27.0.12077973` installed, the documented
+default for the pinned AGP 8.11.1. CI now explicitly installs that same official
+SDK package and checks its `llvm-strip`, `llvm-objcopy` and `llvm-nm` before
+building. It does not depend on whichever NDKs a hosted runner image includes.
+
+The artifact check remains unchanged and must validate the rebuilt AAB and its
+matching diagnostics. This does not manufacture unavailable symbols for the
+already stripped `libandroidx.graphics.path.so`, or establish device acceptance.
+See [AGP compatibility](https://developer.android.com/build/releases/agp-8-11-0-release-notes)
+and [NDK installation](https://developer.android.com/studio/projects/install-ndk).
+
 ## Remaining acceptance
 
 Use the final Play-signed optimized build to check startup, ChatGPT sign-in and

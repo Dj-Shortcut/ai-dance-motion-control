@@ -39,6 +39,19 @@ jobs:
         run: |
           test -f "${ANDROID_HOME:?}/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+      - name: Install AGP-pinned NDK for native crash symbols
+        # AGP 8.11.1 defaults to this NDK; match the verified local release.
+        # Hosted images need not include it. Without its tools Gradle can still
+        # build successfully while silently omitting available native symbols.
+        env:
+          RIG_NDK_VERSION: '27.0.12077973'
+        run: |
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$RIG_NDK_VERSION"
+          rig_ndk_bin="$ANDROID_HOME/ndk/$RIG_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for rig_ndk_tool in llvm-strip llvm-objcopy llvm-nm; do
+            test -x "$rig_ndk_bin/$rig_ndk_tool"
+            "$rig_ndk_bin/$rig_ndk_tool" --version
+          done
       - name: Check public certificate document generation
         run: node --test scripts/assetlinks.test.mjs
       - name: Check release artifact verifier regressions
