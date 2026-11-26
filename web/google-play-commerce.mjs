@@ -63,6 +63,9 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   const workId='token:'+tokenHash,leaseToken=await c.store.acquireLease({workId,now:clock(),ttlMs:120000});
   if(!leaseToken)return status(false);
   try{
+   const settled=await c.store.getReceipt(tokenHash);
+   if(settled&&(settled.user_id!==userId||settled.intent_id!==intentId||settled.product_id!==productId))throw Error('purchase_binding_changed');
+   if(settled?.consumed===1&&await c.store.getEntitlement(tokenHash))return await inspectSettled(c,settled,{leaseHeld:true});
    let proof;
    try{const owned=await c.store.getIntent(intentId,userId);if(!owned||owned.product_id!==productId)throw Error('intent');proof=await c.verifier.inspectOwned({userId,productId,purchaseToken},{accountId:owned.account_id});}
    catch(error){await c.store.verificationFailed({intentId,tokenHash,definitive:invalidCodes.has(error?.code),code:invalidCodes.get(error?.code)??'provider_unavailable',now:clock()});return status(false);}
@@ -110,12 +113,31 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
      }
     }
    }
-   await c.store.schedule({tokenHash,nextCheckAt:clock()+60000,now:clock()});
+   const complete=await c.store.getReceipt(tokenHash);
+   await c.store.schedule({tokenHash,nextCheckAt:clock()+(complete?.state==='credited'&&complete.consumed===1?86400000:60000),now:clock()});
    return status(true);
   }finally{await c.store.releaseLease({workId,leaseToken});}
  }
  const envForFunding=c=>({...c.env,PRODUCTION_DB:c.mapped.DB});
+ async function inspectSettled(c,row,{leaseHeld=false}={}){
+  const workId='token:'+row.token_hash,leaseToken=leaseHeld?null:await c.store.acquireLease({workId,now:clock(),ttlMs:120000});
+  const status=async providerChecked=>({...await c.store.ownedStatus({userId:row.user_id,intentId:row.intent_id}),providerChecked});
+  if(!leaseHeld&&!leaseToken)return status(false);
+  try{
+   const current=await c.store.getReceipt(row.token_hash);
+   if(['reversed','refunded','cancelled'].includes(current?.state))return status(true);
+   try{
+    const proof=await c.publisher.getOrder({orderId:current?.google_order_id});
+    const result=await c.store.reconcileSettledOrder({tokenHash:row.token_hash,proof,now:clock()});
+    return status(result.providerChecked);
+   }catch{
+    await c.store.schedule({tokenHash:row.token_hash,nextCheckAt:clock()+300000,now:clock()});
+    return status(false);
+   }
+  }finally{if(!leaseHeld)await c.store.releaseLease({workId,leaseToken});}
+ }
  async function recoverRow(c,row){
+  if(row.consumed===1&&await c.store.getEntitlement(row.token_hash))return inspectSettled(c,row);
   const purchaseToken=await c.vault.open({sealedToken:row.sealed_token,tokenHash:row.token_hash,mode:c.mode});
   return finishReceipt(c,{intentId:row.intent_id,userId:row.user_id,productId:row.product_id,purchaseToken,sealedToken:row.sealed_token,tokenHash:row.token_hash});
  }

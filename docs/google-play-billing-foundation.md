@@ -102,6 +102,24 @@ support only the one-unit contract. Google documents no refund idempotency key:
 record attempts durably, reread and reconcile uncertain writes before retrying.
 Pausing new sales must leave processing/recovery enabled.
 
+Consumed, credited receipts also remain in the bounded recovery queue. Once a
+day, recovery reads their stored Google Order under the same per-token lease;
+it does not reopen checkout, recalculate the original price, grant credit,
+consume again or initiate another refund. This catches non-revoking cash refunds
+and partial refunds even when RTDN is absent and the voided-purchases feed is
+empty. A temporary Orders failure retries after five minutes. A full verified
+refund reverses the original wallet event once; a partial or ambiguous refund
+keeps the original grant and freezes the account for review. Later successful
+reads do not clear an existing security review or freeze.
+
+The latest verified Orders snapshot is preserved alongside the immutable
+credit-grant snapshot. A receipt already reversed by another recovery path is
+not reopened by a delayed processed-order response. If that earlier reversal
+had no updated Orders money evidence, its cash-refund amount remains unknown
+in the accounting export; wallet reversal alone is never bank-refund evidence.
+The sweep shares the collector's bounded limit and requires processing and the
+existing recovery schedule to remain enabled.
+
 ## Configuration: default off
 
 | Setting | Purpose |
