@@ -5,7 +5,7 @@ import {createGooglePlayTokenVault} from './google-play-token-vault.mjs';
 import {createGooglePlayPushAuthenticator} from './google-play-push-auth.mjs';
 import {decodeGooglePlayRtdn,tokenForGooglePlayNotification} from './google-play-rtdn.mjs';
 import {createGooglePlayPublisherClient,orderForGooglePlayProof} from './google-play-publisher.mjs';
-import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,testNotificationForGooglePlayProof,GOOGLE_PLAY_PACKAGE} from './google-play-purchases.mjs';
+import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,testNotificationForGooglePlayProof,cancelledForeignPurchaseForGooglePlayProof,GOOGLE_PLAY_PACKAGE} from './google-play-purchases.mjs';
 import {createGooglePlayFulfillmentStore} from './google-play-fulfillment-store.mjs';
 import {googlePlaySalePolicy,googlePlayFinancialDecision} from './google-play-financial.mjs';
 import {preparePurchaseFundingSnapshot} from './funding-coverage.mjs';
@@ -30,8 +30,8 @@ const keys=(o,expected)=>Object.keys(o).sort().join(',')===expected.slice().sort
 
 // Separate processing/sales switches: disabling new sales never disables
 // recovery, consumption, refunds or chargeback reconciliation of old purchases.
-export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=validateProductionTenant,funding=preparePurchaseFundingSnapshot,limiter=d1Limit,adapters,mode='live',receiveNotifications=true,financialDecision=googlePlayFinancialDecision}={}){
- if(!['test','live'].includes(mode)||(!receiveNotifications&&mode!=='test'))throw Error('Invalid Google payment realm');
+export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=validateProductionTenant,funding=preparePurchaseFundingSnapshot,limiter=d1Limit,adapters,mode='live',receiveNotifications=true,financialDecision=googlePlayFinancialDecision,cancelledForeignRecovery=false}={}){
+ if(!['test','live'].includes(mode)||(!receiveNotifications&&mode!=='test')||typeof cancelledForeignRecovery!=='boolean'||cancelledForeignRecovery&&mode!=='test')throw Error('Invalid Google payment realm');
  const cache=new WeakMap();
  async function context(env){
   if(env?.RIG_GOOGLE_PLAY_PROCESSING_ENABLED!=='yes')return null;
@@ -53,7 +53,7 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
     push=adapters?.push??createGooglePlayPushAuthenticator({enabled:true,audience,email:env.RIG_GOOGLE_PLAY_PUBSUB_EMAIL,network,now:clock});
    }
    const store=adapters?.store??createGooglePlayFulfillmentStore(mapped.DB,{mode,clock});
-   saved={signature,db:mapped.DB,verifier,vault,publisher,push,store};cache.set(env,saved);
+   saved={signature,db:mapped.DB,verifier,vault,publisher,push,store,...(cancelledForeignRecovery?{foreignPublisher:()=>createGooglePlayPublisherClient({enabled:true,mode:'live',network,getAccessToken:oauth.getAccessToken,now:clock})}:{})};cache.set(env,saved);
   }
   if(!await saved.store.schemaReady())return null;
   return {...saved,env,mapped,policy,mode};
@@ -141,6 +141,23 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   const purchaseToken=await c.vault.open({sealedToken:row.sealed_token,tokenHash:row.token_hash,mode:c.mode});
   return finishReceipt(c,{intentId:row.intent_id,userId:row.user_id,productId:row.product_id,purchaseToken,sealedToken:row.sealed_token,tokenHash:row.token_hash});
  }
+ async function recoverForeignCancellation(c,{userId,intent,purchaseToken,tokenHash}){
+  const workId='token:'+tokenHash,leaseToken=await c.store.acquireLease({workId,now:clock(),ttlMs:120000});if(!leaseToken)throw Error('purchase_busy');
+  try{
+   const known=await c.store.ownedStatus({userId,intentId:intent.id});
+   if(known.ignoredCancelledPurchases?.some(p=>p.tokenHash===tokenHash&&p.productId===intent.product_id&&p.accountId===intent.account_id))return known;
+   const inspection=await c.store.reserveForeignCancellationInspection({userId,intentId:intent.id,productId:intent.product_id,tokenHash,now:clock()});if(!inspection)throw Error('cancellation_unavailable');
+   try{
+    const purchaseProof=await c.verifier.inspectCancelledForeignOwned({userId,productId:intent.product_id,purchaseToken},{accountId:intent.account_id});
+    const p=cancelledForeignPurchaseForGooglePlayProof(purchaseProof),orderProof=await c.foreignPublisher().getOrder({orderId:p.orderId});
+    await c.store.recordForeignCancellation({inspection,purchaseProof,orderProof,now:clock()});
+   }catch(error){
+    const code=invalidCodes.get(error?.code)??(error?.code==='play_foreign_cancellation'?'state_mismatch':'provider_unavailable');
+    await c.store.foreignCancellationInspectionFailed({inspection,code:code==='purchase_invalid'?'state_mismatch':code,now:clock()});throw Error('cancellation_unavailable');
+   }
+   return c.store.ownedStatus({userId,intentId:intent.id});
+  }finally{await c.store.releaseLease({workId,leaseToken});}
+ }
  async function handleUser(req,env,{userId}={}){
   const u=new URL(req.url),path=u.pathname+u.search;
   if(!USER.test(userId||''))return json({error:'Meld je aan bij RIG.'},401);
@@ -169,7 +186,9 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
    const intent=await c.store.getIntent(body.intentId,userId);
    if(!intent||intent.product_id!==body.productId)return json({error:'Deze aankoop hoort niet bij je account.'},404);
    const tokenHash=await sha(body.purchaseToken),sealedToken=await c.vault.seal({purchaseToken:body.purchaseToken,tokenHash,mode:c.mode});
-   try{await c.store.queueVerification({userId,intentId:body.intentId,productId:body.productId,tokenHash,sealedToken,now:clock()});
+   try{
+    try{await c.store.queueVerification({userId,intentId:body.intentId,productId:body.productId,tokenHash,sealedToken,now:clock()});}
+    catch(error){if(!cancelledForeignRecovery||c.mode!=='test')throw error;const recovered=await recoverForeignCancellation(c,{userId,intent,purchaseToken:body.purchaseToken,tokenHash});return json(recovered.intent,200);}
     const result=await finishReceipt(c,{intentId:body.intentId,userId,productId:body.productId,purchaseToken:body.purchaseToken,tokenHash,sealedToken});return json(result.intent??{state:'review'},result.intent?.state==='credited'?200:202);
    }catch{return json({code:'play_verification_pending',error:'Je aankoop wordt gecontroleerd. Koop niet opnieuw; je bestaande aankoop wordt automatisch hersteld.'},503);}
   }

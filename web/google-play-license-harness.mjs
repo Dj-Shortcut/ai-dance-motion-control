@@ -37,7 +37,7 @@ export function createGooglePlayLicenseTestHarness({testDB,testDatabaseId,produc
  // public website is created. Credentials are consulted only after isolation.
  let env;
  function environment(){return env??={...providerEnv,RIG_PRODUCTION_BRIDGE_ORIGIN:ORIGIN};}
- const commerce=createGooglePlayCommerce({mode:'test',receiveNotifications:false,network,clock,adapters,...(limiter?{limiter}:{}),financialDecision:googlePlayLicenseFinancialDecision,
+ const commerce=createGooglePlayCommerce({mode:'test',receiveNotifications:false,cancelledForeignRecovery:true,network,clock,adapters,...(limiter?{limiter}:{}),financialDecision:googlePlayLicenseFinancialDecision,
   tenant:async()=>{await guard();return {DB:testDB,RIG_PUBLIC_ORIGIN:ORIGIN};},
   funding:async()=>{await guard();return prepareGooglePlayLicenseTestFunding({DB:testDB,now:clock()});}});
  async function request({userId,path,method='GET',body}={}){
