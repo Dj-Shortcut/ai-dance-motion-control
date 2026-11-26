@@ -69,6 +69,13 @@ internal fun euro(cents: Long) = NumberFormat.getCurrencyInstance(Locale.forLang
 
 @Composable
 fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRegister: () -> Unit, onPurchase: (String) -> Unit) {
+    RigLanguageScope {
+        RigLocalizedApp(model, onLogin, onConfirm, onRegister, onPurchase)
+    }
+}
+
+@Composable
+private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRegister: () -> Unit, onPurchase: (String) -> Unit) {
     // Drawing callbacks can outlive this composition. Keep its state snapshot
     // instead of rereading the delegate after progress has been cleared.
     val s = model.state.collectAsStateWithLifecycle().value
@@ -118,14 +125,15 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
             Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("RIG.", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                    RigLanguageMenu()
                     if (s.session?.funding == "owner-provider") {
                         RigOwnerBalance(s.providerBalance, s.providerBalanceLoading)
                     } else if (s.session != null) TextButton(onClick = { model.credits(true) }) {
                         Text(euro(s.session!!.balanceCents))
                     }
-                    TextButton(onClick = { if (s.session == null) onLogin() else account = AccountPage.OVERVIEW }) { Text(if (s.session == null) "Aanmelden" else "Account") }
+                    TextButton(onClick = { if (s.session == null) onLogin() else account = AccountPage.OVERVIEW }) { Text(if (s.session == null) rigString(R.string.rig_sign_in) else rigString(R.string.rig_account)) }
                 }
-                if (s.session != null) TextButton(onClick = { model.history(true) }, modifier = Modifier.align(Alignment.End).height(32.dp), contentPadding = PaddingValues(0.dp)) { Text("Mijn video’s", color = Muted, fontSize = 13.sp) }
+                if (s.session != null) TextButton(onClick = { model.history(true) }, modifier = Modifier.align(Alignment.End).height(32.dp), contentPadding = PaddingValues(0.dp)) { Text(rigString(R.string.rig_history), color = Muted, fontSize = 13.sp) }
             }
         }, bottomBar = {
             if (!s.showHistory && !s.showCredits) Surface(color = Background, modifier = Modifier.navigationBarsPadding().imePadding()) {
@@ -135,11 +143,11 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                         if (s.progress == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp))
                         else LinearProgressIndicator(progress = { s.progress!! / 100f }, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
                     }
-                    val label = if (s.pendingSubmission) "Controleer status" else when (s.step) {
-                        0 -> "Maak een video"
-                        1, 2 -> "Verder"
-                        3 -> if (s.session == null) "Aanmelden en prijs bekijken" else "Bekijk de prijs"
-                        else -> if (s.job?.terminal == false) "Controleer status" else "Nog eentje"
+                    val label = if (s.pendingSubmission) rigString(R.string.rig_check_status) else when (s.step) {
+                        0 -> rigString(R.string.rig_make_video)
+                        1, 2 -> rigString(R.string.rig_continue_flow)
+                        3 -> if (s.session == null) rigString(R.string.rig_sign_in_quote) else rigString(R.string.rig_view_price)
+                        else -> if (s.job?.terminal == false) rigString(R.string.rig_check_status) else rigString(R.string.rig_another_video)
                     }
                     val enabled = !s.busy && (s.pendingSubmission || when (s.step) {
                         1 -> s.subject != null && s.motion != null
@@ -164,14 +172,14 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
             val screenScroll = key(s.step, s.showHistory, s.showCredits) { rememberScrollState() }
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(screenScroll).padding(horizontal = 20.dp)) {
                 if (s.error != null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    Column(Modifier.padding(16.dp)) { Text(s.error!!, color = Ink); TextButton(onClick = model::clearError) { Text("Sluiten") } }
+                    Column(Modifier.padding(16.dp)) { Text(s.error!!, color = Ink); TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) } }
                 }
                 if (s.showHistory) {
-                    PageTitle("Mijn video’s", "Je laatste opdracht bij RIG.", onBack = { model.history(false) })
+                    PageTitle(rigString(R.string.rig_history), "Je laatste opdracht bij RIG.", onBack = { model.history(false) })
                     if (s.history.isEmpty() && !s.busy) Text("Je hebt nog geen video om te bekijken.", color = Muted)
                     s.history.forEach { job -> ChoiceCard("Video · ${jobLabel(job)}", job.raw.optString("createdAt").takeIf { it.isNotBlank() } ?: "Open je opdracht", null, { model.open(job) }) }
                 } else if (s.showCredits) {
-                    PageTitle(if (billing.licenseTest) "Google Play-betaaltest" else "RIG-tegoed", when {
+                    PageTitle(if (billing.licenseTest) "Google Play-betaaltest" else rigString(R.string.rig_wallet), when {
                         billing.licenseTest -> "Deze aankoop zet testtegoed op je testaccount. Je Fal-saldo en je gewone RIG-tegoed blijven apart."
                         s.session?.funding == "owner-provider" -> "Je video’s gebruiken je eigen Fal-account."
                         else -> "Je ziet de prijs vóór je een video bevestigt."
@@ -186,24 +194,24 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                     }
                     s.session?.takeIf { it.funding != "owner-provider" }?.let { current ->
                         TextButton(onClick = { model.testerCredits.open(current) }, modifier = Modifier.testTag("rig-credits-test-code")) {
-                            Text("Testcode gebruiken")
+                            Text(rigString(R.string.rig_use_test_code))
                         }
                     }
                 } else when(s.step) {
                     0 -> {
                         Spacer(Modifier.height(30.dp))
-                        Text("Zet je foto\nin beweging.", color = Ink, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp)
-                        Text("Kies je beeld en een voorbeeldvideo. Jij bepaalt wat er gebeurt.", color = Muted, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 20.dp))
+                        Text(rigString(R.string.rig_intro_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp)
+                        Text(rigString(R.string.rig_intro_body), color = Muted, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 20.dp))
                         Row(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             StartCard("01", "Jouw beeld", Modifier.weight(1f)); StartCard("02", "Beweging", Modifier.weight(1f)); StartCard("03", "Jouw video", Modifier.weight(1f))
                         }
-                        Text("De prijs staat vast vóór je bevestigt.", color = Accent, fontSize = 14.sp)
+                        Text(rigString(R.string.rig_price_intro), color = Accent, fontSize = 14.sp)
                         if (s.session == null) TextButton(onClick = openPrivacy,
                             modifier = Modifier.testTag("rig-start-privacy")) { Text("Privacy", color = Muted, fontSize = 13.sp) }
                     }
                     1 -> {
                         Progress(1)
-                        PageTitle("Kies je beeld.", "Een foto of het beste moment uit je eigen video.", { model.step(0) })
+                        PageTitle(rigString(R.string.rig_choose_image), rigString(R.string.rig_image_help), { model.step(0) })
                         MediaCard("Jouw beeld", s.subject, s.frameMs, model::frame,
                             { ownPicker.launch(arrayOf("image/*", "video/*")) }, s.subjectCrop,
                             if (s.subject?.isVideo == false && !s.busy) ({ crop = "subject" }) else null)
@@ -290,13 +298,13 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                         s.result?.let { file ->
                             NativeVideo(Uri.fromFile(file), 0, {}, Modifier.fillMaxWidth().height(360.dp))
                             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedButton(onClick = { save.launch("RIG-${job?.id ?: "video"}.mp4") }, modifier = Modifier.weight(1f)) { Text("Bewaren") }
+                                OutlinedButton(onClick = { save.launch("RIG-${job?.id ?: "video"}.mp4") }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.rig_save)) }
                                 OutlinedButton(onClick = {
                                     runCatching {
                                         val uri = FileProvider.getUriForFile(context, "dev.andyarijs.rig.files", file)
                                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Video delen"))
                                     }.onFailure(model::showError)
-                                }, modifier = Modifier.weight(1f)) { Text("Delen") }
+                                }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.rig_share)) }
                             }
                         }
                         if (job?.terminal == false) {
@@ -311,7 +319,7 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                         }
                         if (job?.completed == true) TextButton(onClick = model::openVideoReport,
                             enabled = !s.busy, modifier = Modifier.testTag("rig-report-video")) {
-                            Text("Inhoud melden", color = Muted, fontSize = 13.sp)
+                            Text(rigString(R.string.rig_report), color = Muted, fontSize = 13.sp)
                         }
                     }
                 }
@@ -334,7 +342,7 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
         }
         if (account == AccountPage.PRIVACY && session != null) AlertDialog(
             onDismissRequest = { account = AccountPage.OVERVIEW },
-            title = { Text("Privacy en gegevens") },
+            title = { Text(rigString(R.string.rig_privacy_settings)) },
             text = {
                 Column {
                     TextButton(onClick = openPrivacy, modifier = Modifier.testTag("rig-privacy")) {
@@ -347,7 +355,7 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                 }
             },
             confirmButton = {
-                TextButton(onClick = { account = AccountPage.OVERVIEW }) { Text("Terug") }
+                TextButton(onClick = { account = AccountPage.OVERVIEW }) { Text(rigString(R.string.rig_back)) }
             },
         )
         s.accountRequest?.let { request ->
@@ -396,20 +404,20 @@ internal fun TesterCreditDialog(
 ) {
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Testtegoed") },
+        title = { Text(rigString(R.string.rig_test_credit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (state.receipt == null) {
-                    Text("Heb je een RIG-testcode gekregen? Plak die hier voor eenmalig €5 testtegoed.")
+                    Text(rigString(R.string.rig_test_instructions))
                     OutlinedTextField(value = state.code, onValueChange = changeCode,
-                        label = { Text("RIG-testcode") }, singleLine = true, enabled = !state.busy,
+                        label = { Text(rigString(R.string.rig_test_code)) }, singleLine = true, enabled = !state.busy,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth().testTag("rig-test-code-input"))
-                    Text("Je ziet de prijs vóór elke video en kiest zelf hoe je je tegoed besteedt.", color = Muted)
+                    Text(rigString(R.string.rig_price_notice), color = Muted)
                 } else if (state.balanceConfirmed) {
-                    Text("Je testtegoed is verwerkt. Je actuele saldo staat bovenaan.", modifier = Modifier.testTag("rig-test-code-receipt"))
-                    Text("Je ziet de prijs vóór elke video en kiest zelf hoe je je tegoed besteedt.", color = Muted)
+                    Text(rigString(R.string.rig_test_success), modifier = Modifier.testTag("rig-test-code-receipt"))
+                    Text(rigString(R.string.rig_price_notice), color = Muted)
                 }
                 state.error?.let { Text(it, modifier = Modifier.testTag("rig-test-code-error")) }
                 if (state.busy) CircularProgressIndicator(Modifier.size(24.dp))
@@ -419,11 +427,11 @@ internal fun TesterCreditDialog(
             TextButton(onClick = if (state.balanceConfirmed) close else submit,
                 enabled = !state.busy && (state.receipt != null || state.code.isNotBlank()),
                 modifier = Modifier.testTag("rig-test-code-confirm")) {
-                Text(if (state.balanceConfirmed) "Sluiten" else if (state.receipt != null) "Saldo controleren" else "Testtegoed activeren")
+                Text(if (state.balanceConfirmed) rigString(R.string.rig_close) else if (state.receipt != null) rigString(R.string.rig_check_balance) else rigString(R.string.rig_redeem_credit))
             }
         },
         dismissButton = {
-            if (!state.balanceConfirmed) TextButton(onClick = close, enabled = !state.busy) { Text("Annuleren") }
+            if (!state.balanceConfirmed) TextButton(onClick = close, enabled = !state.busy) { Text(rigString(R.string.rig_cancel)) }
         },
     )
 }
@@ -441,12 +449,13 @@ private fun AccountOverviewDialog(
     openPrivacySettings: () -> Unit,
     logout: () -> Unit,
 ) {
+    val closeLabel = rigString(R.string.rig_close)
     AlertDialog(
         onDismissRequest = close,
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Je RIG-account", Modifier.weight(1f))
-                IconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Accountvenster sluiten" }) {
+                Text(rigString(R.string.rig_account_title), Modifier.weight(1f))
+                IconButton(onClick = close, modifier = Modifier.semantics { contentDescription = closeLabel }) {
                     Text("×", fontSize = 26.sp, modifier = Modifier.clearAndSetSemantics {})
                 }
             }
@@ -454,7 +463,7 @@ private fun AccountOverviewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
-                    Text(if (creditsCents == null) "Fal-saldo" else "RIG-tegoed", color = Muted)
+                    Text(if (creditsCents == null) "Fal-saldo" else rigString(R.string.rig_wallet), color = Muted)
                     if (creditsCents == null) {
                         RigOwnerBalance(providerBalance, loading, modifier = Modifier.testTag("rig-account-fal-balance"))
                         if (licenseTest) TextButton(onClick = openCredits, modifier = Modifier.testTag("rig-account-play-test")) {
@@ -469,15 +478,15 @@ private fun AccountOverviewDialog(
                 }
                 HorizontalDivider(color = Border)
                 TextButton(onClick = openPrivacySettings, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                    Text("Privacy en gegevens", color = Ink)
+                    Text(rigString(R.string.rig_privacy_settings), color = Ink)
                 }
                 if (creditsCents != null) TextButton(onClick = openTestCode, enabled = !busy,
                     modifier = Modifier.testTag("rig-account-test-code"), contentPadding = PaddingValues(horizontal = 0.dp)) {
-                    Text("Testcode gebruiken", color = Ink)
+                    Text(rigString(R.string.rig_use_test_code), color = Ink)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = logout, enabled = !busy) { Text("Afmelden") } },
+        confirmButton = { TextButton(onClick = logout, enabled = !busy) { Text(rigString(R.string.rig_sign_out)) } },
     )
 }
 
@@ -486,7 +495,7 @@ private fun AccountOverviewDialog(
     val deletion = request.type == ACCOUNT_DELETION_REQUEST
     var reasonsExpanded by remember(request.requestId) { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!request.busy) close() },
-        title = { Text(if (deletion) "Account verwijderen" else "Inhoud melden") },
+        title = { Text(if (deletion) "Account verwijderen" else rigString(R.string.rig_report)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val receipt = request.receipt
@@ -527,13 +536,13 @@ private fun AccountOverviewDialog(
             }
         },
         confirmButton = {
-            if (request.receipt != null) TextButton(onClick = close, enabled = !request.busy) { Text("Sluiten") }
+            if (request.receipt != null) TextButton(onClick = close, enabled = !request.busy) { Text(rigString(R.string.rig_close)) }
             else TextButton(onClick = submit,
                 enabled = !request.busy && (deletion || request.reason != null)) {
                 Text(if (deletion) "Verwijderverzoek sturen" else "Melding versturen")
             }
         },
-        dismissButton = { if (request.receipt == null) TextButton(onClick = close, enabled = !request.busy) { Text("Annuleren") } })
+        dismissButton = { if (request.receipt == null) TextButton(onClick = close, enabled = !request.busy) { Text(rigString(R.string.rig_cancel)) } })
 }
 
 @Composable internal fun RigOwnerBalance(
@@ -605,7 +614,7 @@ internal fun StartPhotoReviewDialog(
         confirmButton = {
             TextButton(onClick = use, enabled = bitmap != null && !busy) { Text("Gebruik deze foto") }
         },
-        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text("Sluiten") } },
+        dismissButton = { TextButton(onClick = close, enabled = !busy) { Text(rigString(R.string.rig_close)) } },
     )
 }
 
@@ -745,7 +754,7 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
             if(quote.transferPolicy!=null) Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(consent,{consent=it},enabled=!busy); Text("Akkoord met tijdelijke Fal-links voor mijn beelden en resultaat (24 uur). Iedereen met die link kan ze openen.",fontSize=13.sp) }
             if(registration) Text("Stel eerst je apparaatbevestiging in. Daarmee bescherm je je tegoed.",modifier=Modifier.padding(top=12.dp),fontSize=13.sp)
         }
-    },confirmButton={TextButton(onClick=if(registration)register else confirm,enabled=!busy&&(quote.transferPolicy==null||consent)) { Text(if(registration)"Apparaat instellen" else "Bevestig en genereer") }},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text("Terug")}})
+    },confirmButton={TextButton(onClick=if(registration)register else confirm,enabled=!busy&&(quote.transferPolicy==null||consent)) { Text(if(registration)"Apparaat instellen" else "Bevestig en genereer") }},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text(rigString(R.string.rig_back))}})
 }
 private fun seconds(ms: Long) = "%d:%02d".format(ms/60000,(ms/1000)%60)
 private fun jobLabel(job: RigJob) = when(job.state) { "completed" -> "Klaar"; "failed" -> "Mislukt"; "canceled" -> "Geannuleerd"; "queued" -> "In de wachtrij"; "processing","running" -> "Wordt gemaakt"; else -> "Status controleren" }

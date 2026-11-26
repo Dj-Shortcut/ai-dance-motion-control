@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rig_sign_in">Aanmelden</string>
+    <string name="rig_account">Account</string>
+    <string name="rig_sign_out">Afmelden</string>
+    <string name="rig_close">Sluiten</string>
+    <string name="rig_cancel">Annuleren</string>
+    <string name="rig_back">Terug</string>
+    <string name="rig_history">Mijn video’s</string>
+    <string name="rig_use_test_code">Testcode gebruiken</string>
+    <string name="rig_test_credit">Testtegoed</string>
+    <string name="rig_test_code">RIG-testcode</string>
+    <string name="rig_test_instructions">Heb je een RIG-testcode gekregen? Plak die hier voor eenmalig €5 testtegoed.</string>
+    <string name="rig_price_notice">Je ziet de prijs vóór elke video en kiest zelf hoe je je tegoed besteedt.</string>
+    <string name="rig_test_success">Je testtegoed is verwerkt. Je actuele saldo staat bovenaan.</string>
+    <string name="rig_check_balance">Saldo controleren</string>
+    <string name="rig_redeem_credit">Testtegoed activeren</string>
+    <string name="rig_wallet">RIG-tegoed</string>
+    <string name="rig_account_title">Je RIG-account</string>
+    <string name="rig_privacy_settings">Privacy en gegevens</string>
+    <string name="rig_make_video">Maak een video</string>
+    <string name="rig_continue_flow">Verder</string>
+    <string name="rig_check_status">Controleer status</string>
+    <string name="rig_sign_in_quote">Aanmelden en prijs bekijken</string>
+    <string name="rig_view_price">Bekijk de prijs</string>
+    <string name="rig_another_video">Nog eentje</string>
+    <string name="rig_intro_title">Zet je foto\nin beweging.</string>
+    <string name="rig_intro_body">Kies je beeld en een voorbeeldvideo. Jij bepaalt wat er gebeurt.</string>
+    <string name="rig_price_intro">De prijs staat vast vóór je bevestigt.</string>
+    <string name="rig_choose_image">Kies je beeld.</string>
+    <string name="rig_image_help">Een foto of het beste moment uit je eigen video.</string>
+    <string name="rig_save">Bewaren</string>
+    <string name="rig_share">Delen</string>
+    <string name="rig_report">Inhoud melden</string>
+    <string name="rig_language">Taal</string>
+    <string name="rig_system_language">Taal van je toestel</string>
+</resources>
