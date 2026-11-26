@@ -116,6 +116,39 @@ internal data class PlayConfiguration(val enabled: Boolean, val recoveryReady: B
     }
 }
 
+// Fixed diagnostic labels identify the failed check without exposing a server
+// body, purchase token, account identifier, exception text or Play debug message.
+internal enum class PlayRefreshStage(val action: String) {
+    CONFIG("De RIG-betaalinstellingen konden niet worden geladen."),
+    STATUS("RIG kon je aankoopstatus niet ophalen."),
+    CONNECT("Google Play kon niet verbinden. Controleer of de Play Store werkt."),
+    PURCHASES("Google Play kon je bestaande aankopen niet ophalen."),
+    CONFIRM("RIG kon je bestaande aankoop niet bevestigen."),
+    PRODUCTS("Google Play kon de pakketprijzen niet ophalen."),
+    LOCAL("RIG kon je aankoopgegevens niet bewaren."),
+}
+
+internal class PlayStoreFailure(val responseCode: Int, message: String) : Exception(message)
+
+internal fun playRefreshFailure(stage: PlayRefreshStage, error: Exception): String {
+    val serverCodes = mapOf("native_session_required" to "LOGIN", "login_required" to "LOGIN",
+        "google_play_not_configured" to "UNAVAILABLE", "play_verification_pending" to "VERIFY_PENDING",
+        "play_purchase_not_admitted" to "NOT_ADMITTED")
+    val detail = when (error) {
+        is RigApiException -> "-HTTP" + error.status.takeIf { it in 100..599 }?.toString().orEmpty() +
+            (serverCodes[error.code]?.let { "-$it" } ?: "")
+        is PlayStoreFailure -> "-PLAY" + error.responseCode.takeIf { it in setOf(-3, -2, -1, 1, 2, 3, 4, 5, 6, 7, 8, 12) }?.toString().orEmpty()
+        is RigStorageUnavailable -> "-STORAGE"
+        else -> ""
+    }
+    val action = when {
+        error is RigStorageUnavailable -> "RIG kon je aankoopgegevens niet veilig lezen of bewaren."
+        error is RigApiException && error.status == 401 -> "Meld je opnieuw aan in RIG."
+        else -> stage.action + " Probeer de status later opnieuw."
+    }
+    return "$action Koop niet opnieuw als je al hebt betaald. [RIG-PLAY-${stage.name}$detail]"
+}
+
 /** Native Play checkout. The app never grants credit and never consumes or
  * acknowledges purchases. RIG verifies Google proof, credits once, and then
  * consumes server-side; an interrupted response remains recoverable. */
@@ -160,20 +193,25 @@ class RigPlayBilling internal constructor(
         mutableState.value = (mutableState.value.takeIf { it.userId == user } ?: RigBillingState()).copy(loading = true, userId = user)
         var licenseTest = false
         var walletChange: RigPlayWalletChange? = null
+        var stage = PlayRefreshStage.CONFIG
         try {
             val config = configuration(session)
             licenseTest = config.licenseTest
             if (!config.recoveryReady) { mutableState.value = RigBillingState(); return@withLock }
+            stage = PlayRefreshStage.STATUS
             var intent = status(session, config)
             walletChange = config.liveWalletChange(intent)
             val key = purchaseKey(user, licenseTest)
             if (intent != null && config.creditedOwnerTest(fundingFor(user), intent) && intent.optBoolean("consumed") && !intent.optBoolean("recoveryPending")) {
+                stage = PlayRefreshStage.LOCAL
                 repository.store.write(key, null)
                 mutableState.value = RigBillingState(userId = user, licenseTest = true, message = "€ 5,00 testtegoed is bijgeschreven. Je test is afgerond.")
                 return@withLock
             }
+            stage = PlayRefreshStage.CONNECT
             connect()
             var unmatched = false
+            stage = PlayRefreshStage.PURCHASES
             for (purchase in purchases()) {
                 repository.checkUser(user)
                 if (!ownedPurchase(purchase, config)) { unmatched = true; continue }
@@ -181,6 +219,7 @@ class RigPlayBilling internal constructor(
                 val current = intent
                 if (current == null || current.optString("productId") != product || current.optString("accountId") != config.accountId) { unmatched = true; continue }
                 if (purchase.purchaseState in setOf(Purchase.PurchaseState.PURCHASED, Purchase.PurchaseState.PENDING)) {
+                    stage = PlayRefreshStage.CONFIRM
                     intent = repository.api.post("/payments/google-play/confirm", JSONObject()
                         .put("intentId", current.getString("intentId")).put("productId", product).put("purchaseToken", purchase.purchaseToken), session)
                     repository.checkUser(user)
@@ -188,11 +227,13 @@ class RigPlayBilling internal constructor(
                 }
             }
             if (intent != null && intent.optString("state") == "credited" && intent.optBoolean("consumed") && !intent.optBoolean("recoveryPending")) {
+                stage = PlayRefreshStage.LOCAL
                 repository.store.write(key, null)
             }
             val blocked = unmatched || intent?.optBoolean("newPurchasesBlocked") == true
             val resumable = !unmatched && intent?.optString("state") == "prepared" && intent.optLong("expiresAt") > System.currentTimeMillis()
             val ownerCredited = config.creditedOwnerTest(fundingFor(user), intent)
+            stage = PlayRefreshStage.PRODUCTS
             val display = if (config.enabled && !ownerCredited && (!blocked || resumable)) offers(config).map { it.display }
                 .filter { !resumable || it.productId == intent?.optString("productId") } else emptyList()
             repository.checkUser(user)
@@ -212,7 +253,7 @@ class RigPlayBilling internal constructor(
                 walletChange = config.liveWalletChange(intent))
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
             mutableState.value = RigBillingState(userId = user, licenseTest = licenseTest, pending = pendingAfterFailure(user, licenseTest), walletChange = walletChange,
-                message = if (error is RigStorageUnavailable || error is RigApiException && error.status == 401) error.message.orEmpty() else "Je aankoopstatus kon niet worden gecontroleerd. Koop niet opnieuw als je al hebt betaald.")
+                message = playRefreshFailure(stage, error))
         }
     }
 
@@ -311,7 +352,7 @@ class RigPlayBilling internal constructor(
             billing.queryProductDetailsAsync(query) { result, response ->
                 if (!continuation.isActive) return@queryProductDetailsAsync
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) continuation.resume(response.productDetailsList)
-                else continuation.resumeWithException(IllegalStateException("Google Play kon de prijzen niet controleren."))
+                else continuation.resumeWithException(PlayStoreFailure(result.responseCode, "Google Play kon de prijzen niet controleren."))
             }
         } }
         return details.mapNotNull { detail ->
@@ -327,7 +368,7 @@ class RigPlayBilling internal constructor(
         billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, list ->
             if (!continuation.isActive) return@queryPurchasesAsync
             if (result.responseCode == BillingClient.BillingResponseCode.OK) continuation.resume(list)
-            else continuation.resumeWithException(IllegalStateException("Je Google-aankopen konden niet worden gecontroleerd."))
+            else continuation.resumeWithException(PlayStoreFailure(result.responseCode, "Je Google-aankopen konden niet worden gecontroleerd."))
         }
     } }
 
@@ -339,7 +380,7 @@ class RigPlayBilling internal constructor(
                 override fun onBillingSetupFinished(result: BillingResult) {
                     if (!continuation.isActive) return
                     if (result.responseCode == BillingClient.BillingResponseCode.OK) continuation.resume(Unit)
-                    else continuation.resumeWithException(IllegalStateException("Google Play is niet beschikbaar op dit apparaat."))
+                    else continuation.resumeWithException(PlayStoreFailure(result.responseCode, "Google Play is niet beschikbaar op dit apparaat."))
                 }
                 override fun onBillingServiceDisconnected() { /* automatic reconnect; never retry a purchase */ }
             })

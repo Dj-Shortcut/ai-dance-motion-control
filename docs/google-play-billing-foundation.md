@@ -92,6 +92,17 @@ they are not entitlement proof. Unsupported/test messages receive durable audit
 records, and failed processing retries. Scheduled recovery also handles queued
 confirmations and receipts.
 
+The shared Play topic can deliver license-test purchases to the live inbox.
+Only a successful Google lookup that validates the TEST context can mint the
+private ignore capability; notification fields and error codes cannot do so.
+The bound inbox row then completes as `ignored_google_test_purchase`, without
+creating a live receipt, credit, refund or consumption. An atomic check refuses
+to ignore a token that acquired a live receipt or claim concurrently. Duplicate
+delivery does not repeat that Google lookup. Malformed or unavailable lookups
+remain retryable, and owned live purchase verification still rejects TEST.
+This does not forward notifications to the isolated test wallet; its own
+collector remains responsible for test recovery and refund reconciliation.
+
 Voided Purchases uses a durable page cursor and overlapping completed windows.
 A page advances after committed reversals. Google exposes a 30-day seen-time
 window: monitor collector failures; this is not unlimited accounting history.
@@ -187,9 +198,13 @@ at most 10,000 cents. No Fal, video, media or Mollie operation is exposed.
 Only payment config/intents/confirmation/status and bounded collection are allowed.
 The fixed `.invalid` Request namespace is internal, not a website. License TEST
 receipts remain bound to the test user/SKU. Actual Google zero-value license
-orders may credit this bounded **test wallet**; their reported amounts remain
-zero and are marked license-test evidence. Missing Orders/revenue stays review;
-no payment, financial source or settlement is invented.
+orders may credit this bounded **test wallet**; their reported amounts are
+preserved and marked license-test evidence. A bound, processed license-test Order
+without any full or partial refund history may omit developer revenue; that value
+stays unknown (`null`), and only the separate test-policy budget funds its test
+credit. Missing Orders or non-processed states stay review; live Orders still
+require verified net revenue.
+No payment, financial source or settlement is invented.
 
 Local unit/D1 tests establish isolation/composition with synthetic providers.
 Real acceptance needs Console approval, signed test-track build, verified domain,
@@ -259,3 +274,23 @@ separately. Account deletion, AI reporting and reviewer access remain store gate
 - [Orders](https://developers.google.com/android-publisher/api-ref/rest/v3/orders) and [refund](https://developers.google.com/android-publisher/api-ref/rest/v3/orders/refund): Money, revenue and refund states; no documented refund idempotency key.
 - [Voided list](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases/list) and [resource](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases): window, pagination and quantity refunds.
 - [RTDN](https://developer.android.com/google/play/billing/rtdn-reference), [Pub/Sub push authentication](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions), [service-account OAuth](https://developers.google.com/identity/protocols/oauth2/service-account): notifications, identity and token exchange.
+
+
+### Oude terugbetaalde aankoop in de afgeschermde betaaltest
+
+Een vóór 26 november 2026 opgeslagen, generiek afgekeurde testpoging kan een
+oude echte aankoop bevatten die Google al heeft terugbetaald. Alleen de private
+licentietest mag die begrensd opnieuw lezen: maximaal vijf totale pogingen met
+backoff, dezelfde gebruiker, intent, SKU, accountbinding en tokenhash. Twee verse
+private Google-bewijzen moeten overeenkomen: een echte `CANCELLED` aankoop met
+restitueerbare hoeveelheid nul, en de bijbehorende `REFUNDED` bestelling.
+Daarna schrijft één bewaakte transactie uitsluitend een negatieve markering en
+`cancelled` op de oude intent. Er komt geen testreceipt, tegoed, consume- of
+refundverzoek. De gewone live- en testcreditcontroles blijven gelden.
+
+Alleen de eigen geauthenticeerde teststatus geeft `ignoredCancelledPurchases`
+terug (maximaal vijf). Iedere vermelding bindt tokenhash, product en account aan
+`purchaseMode: live`, `receiverMode: test`, `reason: cancelled_refunded` en het
+verificatietijdstip. Een client mag uitsluitend de exact bijbehorende oude
+`PURCHASED` SDK-vermelding overslaan; pending, onbekende en andere aankopen
+blijven blokkeren. Een statuscontrole start nooit zelfstandig een nieuwe aankoop.

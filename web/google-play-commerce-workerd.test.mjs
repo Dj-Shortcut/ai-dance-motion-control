@@ -19,7 +19,7 @@ async function fixture({storeTransform=store=>store}={}){
  await sql(db,'./production-schema.sql');await sql(db,'./production-migrations/0015_funding_coverage.sql');await sql(db,'./production-migrations/0018_google_play_fulfillment.sql');await sql(db,'./production-migrations/0028_google_play_issued_backing.sql');
  await db.prepare("INSERT INTO rig_payment_environment VALUES(1,'live')").run();await db.prepare("UPDATE rig_funding_policy SET enabled=1,expected_username='fixture-team' WHERE id=1").run();
  await db.prepare("INSERT INTO rig_production_tenant VALUES(1,'play-fixture','live','appgprj_6aeec13b50448191b88da670dac8aa98','https://rig-motion-studio.shortcutcomputerguy.chatgpt.site','https://rig-api.shortcut-computerguy.workers.dev','pfl_FIXTURE','https://rig-api.shortcut-computerguy.workers.dev/api/payments/webhook')").run();
- let at=Date.now(),purchasedAt=null,consumed=false,refunded=false,pending=false,orderFailure=false,consumeUncertain=false,balance=100,net='5',priceNanos=990000000,orderState='PROCESSED',purchaseUnavailable=false,purchaseMismatch=null,orderBarrier=null;
+ let at=Date.now(),purchasedAt=null,consumed=false,refunded=false,pending=false,orderFailure=false,consumeUncertain=false,balance=100,net='5',priceNanos=990000000,orderState='PROCESSED',purchaseUnavailable=false,purchaseMismatch=null,orderBarrier=null,missingRevenue=false,testPurchase=false;
  const calls=[],env={PRODUCTION_DB:db,DB:db,RIG_PRODUCTION_SITE_ID:site,RIG_PRODUCTION_BRIDGE_ORIGIN:bridge,RIG_PUBLIC_ORIGIN:origin,RIG_GOOGLE_PLAY_PROCESSING_ENABLED:'yes',RIG_GOOGLE_PLAY_SALES_ENABLED:'yes',RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY:accountKey,RIG_GOOGLE_PLAY_TOKEN_KEY_ID:'fixture1',RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON:JSON.stringify({fixture1:Buffer.alloc(32,7).toString('base64url')}),RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE:bridge+'/api/payments/google-play/rtdn',RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION:'projects/fixture-project/subscriptions/rig-play',RIG_FUNDING_COVERAGE_ENABLED:'yes',FAL_KEY:'fixture-generation-key',RIG_GOOGLE_PLAY_PRICES:JSON.stringify({version:'rig-play-prices-v1',currency:'EUR',products:[{productId,creditsCents:500,priceCents:899},{productId:'rig_credit_10',creditsCents:1000,priceCents:1799},{productId:'rig_credit_25',creditsCents:2500,priceCents:4499}]})};
  const accountId=await googlePlayAccountId({key:accountKey,userId:USER,siteId:site,mode:'live'}),money=(units,nanos=0)=>({currencyCode:'EUR',units,nanos});
  const network=async(url,init={})=>{
@@ -36,13 +36,16 @@ async function fixture({storeTransform=store=>store}={}){
    if(orderFailure){orderFailure=false;return Response.json({error:'temporary'},{status:503});}
    const state=refunded?'REFUNDED':orderState,refundDetails={total:money(state==='PARTIALLY_REFUNDED'?'1':'8',state==='PARTIALLY_REFUNDED'?0:priceNanos),tax:money('0',210000000)};
    const orderHistory=state==='REFUNDED'?{refundEvent:{eventTime:new Date(at).toISOString(),refundReason:'DEVELOPER',state:'PROCESSED',refundDetails}}:state==='PARTIALLY_REFUNDED'?{partialRefundEvents:[{createTime:new Date(at).toISOString(),processTime:new Date(at).toISOString(),state:'PROCESSED_SUCCESSFULLY',refundDetails}]}:{};
-   return Response.json({orderId,purchaseToken:token,state,createTime:new Date(purchasedAt??at).toISOString(),lastEventTime:new Date(at).toISOString(),total:money('8',priceNanos),tax:money('1',560330579),developerRevenueInBuyerCurrency:money(net,200000000),lineItems:[{productId,total:money('8',priceNanos),oneTimePurchaseDetails:{quantity:1}}],orderHistory});
+   return Response.json({orderId,purchaseToken:token,state,createTime:new Date(purchasedAt??at).toISOString(),lastEventTime:new Date(at).toISOString(),total:money('8',priceNanos),tax:money('1',560330579),...(!missingRevenue?{developerRevenueInBuyerCurrency:money(net,200000000)}:{}),lineItems:[{productId,total:money('8',priceNanos),oneTimePurchaseDetails:{quantity:1}}],orderHistory});
   }
   purchasedAt??=at;
   if(purchaseUnavailable)return Response.json({error:'temporary'},{status:503});
   if(purchaseMismatch==='rejected')return Response.json({error:'untrusted-provider-detail'},{status:404});
   const resource={kind:'androidpublisher#productPurchaseV2',obfuscatedExternalAccountId:accountId,purchaseStateContext:{purchaseState:pending?'PENDING':'PURCHASED'},productLineItem:[{productId,productOfferDetails:{quantity:1,refundableQuantity:refunded?0:1,consumptionState:consumed?'CONSUMPTION_STATE_CONSUMED':'CONSUMPTION_STATE_YET_TO_BE_CONSUMED'}}],...(pending?{}:{purchaseCompletionTime:new Date(purchasedAt).toISOString()}),acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING',orderId};
+  if(testPurchase)resource.testPurchaseContext={fopType:'TEST'};
   if(purchaseMismatch==='account')resource.obfuscatedExternalAccountId='f'.repeat(64);
+  if(purchaseMismatch==='account-missing')delete resource.obfuscatedExternalAccountId;
+  if(purchaseMismatch==='test-malformed')resource.testPurchaseContext={fopType:'FOP_TYPE_UNSPECIFIED'};
   if(purchaseMismatch==='environment')resource.testPurchaseContext={fopType:'TEST'};
   if(purchaseMismatch==='product')resource.productLineItem[0].productOfferDetails.quantity=2;
   return Response.json(resource);
@@ -53,7 +56,7 @@ async function fixture({storeTransform=store=>store}={}){
  async function prepare(){const id=crypto.randomUUID(),res=await request('intents',{body:{productId,requestId:id}});assert.equal(res.status,201,await res.clone().text());return {id,intent:await res.json()};}
  const confirm=id=>request('confirm',{body:{intentId:id,productId,purchaseToken:token}});
  function blockNextOrder(){let enter,release;const entered=new Promise(resolve=>{enter=resolve}),wait=new Promise(resolve=>{release=resolve});orderBarrier={enter,wait};return {entered,release};}
- return {mf,db,env,commerce,request,prepare,confirm,calls,blockNextOrder,now:()=>at,advance:n=>{at+=n;},setPurchaseUnavailable:value=>{purchaseUnavailable=value;},dueNow:async()=>{at=Date.now();await db.prepare('UPDATE rig_google_play_receipts SET next_check_at=1').run();await db.prepare('UPDATE rig_google_play_attempts SET next_check_at=1').run();},set:opts=>{if('purchaseMismatch'in opts)purchaseMismatch=opts.purchaseMismatch;if('pending'in opts)pending=opts.pending;if('orderFailure'in opts)orderFailure=opts.orderFailure;if('consumeUncertain'in opts)consumeUncertain=opts.consumeUncertain;if('balance'in opts)balance=opts.balance;if('net'in opts)net=opts.net;if('orderState'in opts)orderState=opts.orderState;},balance:async()=> (await db.prepare('SELECT COALESCE(SUM(delta),0) n FROM rig_ledger WHERE user_id=?').bind(USER).first()).n};
+ return {mf,db,env,commerce,request,prepare,confirm,calls,blockNextOrder,now:()=>at,advance:n=>{at+=n;},setPurchaseUnavailable:value=>{purchaseUnavailable=value;},dueNow:async()=>{at=Date.now();await db.prepare('UPDATE rig_google_play_receipts SET next_check_at=1').run();await db.prepare('UPDATE rig_google_play_attempts SET next_check_at=1').run();},set:opts=>{if('purchaseMismatch'in opts)purchaseMismatch=opts.purchaseMismatch;if('pending'in opts)pending=opts.pending;if('orderFailure'in opts)orderFailure=opts.orderFailure;if('consumeUncertain'in opts)consumeUncertain=opts.consumeUncertain;if('balance'in opts)balance=opts.balance;if('net'in opts)net=opts.net;if('orderState'in opts)orderState=opts.orderState;if('missingRevenue'in opts)missingRevenue=opts.missingRevenue;if('testPurchase'in opts)testPurchase=opts.testPurchase;},balance:async()=> (await db.prepare('SELECT COALESCE(SUM(delta),0) n FROM rig_ledger WHERE user_id=?').bind(USER).first()).n};
 }
 test('Google verified purchase credits exactly once before server consumption; recovery does not create Mollie orders',async()=>{
  const f=await fixture();try{
@@ -72,6 +75,14 @@ test('paid purchase survives a failed financial read and disabling sales, then c
   const blocked=await f.request('intents',{body:{productId,requestId:crypto.randomUUID()}});assert.equal(blocked.status,503);
  }finally{await f.mf.dispose()}
 });
+test('a live PROCESSED Order with unknown net revenue cannot grant or consume credit',async()=>{
+ const f=await fixture();try{
+  const {id}=await f.prepare();f.set({missingRevenue:true});const res=await f.confirm(id);assert.equal(res.status,202);assert.equal((await res.json()).state,'review');
+  await f.dueNow();await f.commerce.collect(f.env,{limit:1});
+  const row=await f.db.prepare('SELECT state,finance_json FROM rig_google_play_receipts').first();assert.equal(row.state,'review');assert.equal(JSON.parse(row.finance_json).developerRevenueInBuyerCurrency,null);
+  assert.equal(await f.balance(),0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_credit_claims').first()).n,0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_issued_backing').first()).n,0);assert.ok(!f.calls.some(c=>c.url.includes(':consume')||c.url.includes(':refund?')));
+ }finally{await f.mf.dispose()}
+});
 test('pending payment gives no credit, then completes automatically with exactly one ledger event',async()=>{
  const f=await fixture();try{
   f.set({pending:true});const {id}=await f.prepare();const res=await f.confirm(id);assert.equal((await res.json()).state,'pending');assert.equal(await f.balance(),0);assert.equal(f.calls.some(c=>c.method==='POST'),false);
@@ -88,13 +99,66 @@ test('a valid paid offer that does not cover issued credit is explicitly refunde
   f.set({net:'4'});const {id}=await f.prepare();const res=await f.confirm(id);assert.equal(res.status,202,await res.clone().text());assert.equal((await res.json()).state,'refunded');assert.equal(await f.balance(),0);assert.equal(f.calls.filter(c=>c.url.includes(':refund?')).length,1);assert.equal(f.calls.some(c=>c.url.includes(':consume')),false);assert.equal((await f.confirm(id)).status,202);assert.equal(f.calls.filter(c=>c.url.includes(':refund?')).length,1);
  }finally{await f.mf.dispose()}
 });
-test('only an authenticated Google notification is durably queued; its body alone never credits',async()=>{
+test('only a Google lookup controls live fulfillment; an RTDN body cannot declare a TEST purchase',async()=>{
  const f=await fixture();try{
-  const {id}=await f.prepare(),envelope={subscription:f.env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,message:{messageId:'fixture-message-1',data:Buffer.from(JSON.stringify({version:'1.0',packageName:'dev.andyarijs.rig',eventTimeMillis:String(Date.now()),oneTimeProductNotification:{version:'1.0',notificationType:1,sku:productId,purchaseToken:token}})).toString('base64')}};
+  const {id}=await f.prepare(),envelope={subscription:f.env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,message:{messageId:'fixture-message-1',data:Buffer.from(JSON.stringify({version:'1.0',packageName:'dev.andyarijs.rig',eventTimeMillis:String(Date.now()),testPurchaseContext:{fopType:'TEST'},oneTimeProductNotification:{version:'1.0',notificationType:1,sku:productId,purchaseToken:token}})).toString('base64')}};
   const req=auth=>new Request(bridge+'/api/payments/google-play/rtdn',{method:'POST',headers:{'content-type':'application/json',authorization:auth},body:JSON.stringify(envelope)});
   assert.equal((await f.commerce.handleNotification(req('Bearer attacker'),f.env)).status,401);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_notifications').first()).n,0);
   assert.equal((await f.commerce.handleNotification(req('Bearer fixture-signed'),f.env)).status,200);assert.equal(await f.balance(),0);const row=await f.db.prepare('SELECT * FROM rig_google_play_notifications').first();assert.doesNotMatch(JSON.stringify(row),new RegExp(token));assert.equal(row.state,'queued');
   const stats=await f.commerce.collect(f.env,{limit:2});assert.equal(stats.unavailable,0);assert.equal(await f.balance(),500);assert.equal((await (await f.request('status?intentId='+id)).json()).intent.state,'credited');
+  assert.equal((await f.db.prepare('SELECT last_error FROM rig_google_play_notifications').first()).last_error,null);
+ }finally{await f.mf.dispose()}
+});
+
+for(const kind of ['product','voided'])test(`Google-verified TEST ${kind} notification is terminal in the live inbox without any live financial action`,async()=>{
+ let checkedForgery=false;
+ const f=await fixture({storeTransform:store=>({...store,completeTestNotification:async args=>{
+  await assert.rejects(store.completeTestNotification({...args,proof:JSON.parse(JSON.stringify(args.proof))}),{code:'play_test_notification_proof'});
+  await assert.rejects(store.completeTestNotification({...args,messageId:'different-message'}),{code:'play_test_notification_binding'});
+  checkedForgery=true;return store.completeTestNotification(args);
+ }})});try{
+  f.set({testPurchase:true});f.env.RIG_GOOGLE_PLAY_SALES_ENABLED='no';
+  const payload={version:'1.0',packageName:'dev.andyarijs.rig',eventTimeMillis:String(f.now()),...(kind==='product'?{oneTimeProductNotification:{version:'1.0',notificationType:1,sku:productId,purchaseToken:token}}:{voidedPurchaseNotification:{productType:2,refundType:1,orderId,purchaseToken:token}})};
+  const envelope={subscription:f.env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,message:{messageId:'fixture-test-'+kind,data:Buffer.from(JSON.stringify(payload)).toString('base64')}};
+  const notify=()=>f.commerce.handleNotification(new Request(bridge+'/api/payments/google-play/rtdn',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer fixture-signed'},body:JSON.stringify(envelope)}),f.env);
+  assert.equal((await notify()).status,200);assert.equal((await f.db.prepare('SELECT state FROM rig_google_play_notifications').first()).state,'queued');
+  const first=await f.commerce.collect(f.env);assert.equal(first.notifications,1);assert.equal(first.unavailable,0);assert.equal(checkedForgery,true);
+  assert.deepEqual(await f.db.prepare('SELECT kind,mode,state,last_error,attempts FROM rig_google_play_notifications').first(),{kind,mode:'live',state:'complete',last_error:'ignored_google_test_purchase',attempts:0});
+  const lookups=f.calls.filter(c=>c.url.includes('/purchases/productsv2/')).length;assert.equal(lookups,1);assert.equal((await notify()).status,200);f.advance(60001);await f.commerce.collect(f.env);
+  assert.equal(f.calls.filter(c=>c.url.includes('/purchases/productsv2/')).length,lookups,'a duplicate/collector must not reread a terminal test notification');
+  for(const table of ['rig_google_play_intents','rig_google_play_attempts','rig_google_play_receipts','rig_google_play_credit_claims','rig_google_play_reversals','rig_google_play_issued_backing','rig_ledger'])assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM '+table).first()).n,0,table);
+  assert.ok(!f.calls.some(c=>c.method==='POST'||c.url.includes('/orders/')||c.url.includes('api.fal.ai')));
+ }finally{await f.mf.dispose()}
+});
+
+test('unavailable or malformed TEST notification lookups remain queued instead of being ignored',async()=>{
+ for(const mismatch of ['test-malformed','account-missing','product','network']){
+  const f=await fixture();try{
+   f.set({testPurchase:true,...(mismatch==='network'?{}:{purchaseMismatch:mismatch})});if(mismatch==='network')f.setPurchaseUnavailable(true);
+   const envelope={subscription:f.env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,message:{messageId:'fixture-unverified-'+mismatch,data:Buffer.from(JSON.stringify({version:'1.0',packageName:'dev.andyarijs.rig',eventTimeMillis:String(f.now()),oneTimeProductNotification:{version:'1.0',notificationType:1,sku:productId,purchaseToken:token}})).toString('base64')}};
+   assert.equal((await f.commerce.handleNotification(new Request(bridge+'/api/payments/google-play/rtdn',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer fixture-signed'},body:JSON.stringify(envelope)}),f.env)).status,200);
+   assert.equal((await f.commerce.collect(f.env)).unavailable,1);assert.deepEqual(await f.db.prepare('SELECT state,attempts,last_error FROM rig_google_play_notifications').first(),{state:'queued',attempts:1,last_error:'provider_unavailable'});
+   assert.equal(await f.balance(),0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_receipts').first()).n,0);assert.ok(!f.calls.some(c=>c.method==='POST'));
+  }finally{await f.mf.dispose()}
+ }
+});
+test('a live entitlement appearing after a TEST lookup prevents terminal-ignore and keeps its money intact',async()=>{
+ let f;
+ f=await fixture({storeTransform:store=>({...store,completeTestNotification:async args=>{
+  // Interleave a legitimate live fulfillment before the notification's D1
+  // batch. The old TEST inspection must not hide that new obligation.
+  f.set({testPurchase:false});const {id}=await f.prepare();f.advance(1);assert.equal((await f.confirm(id)).status,200);
+  return store.completeTestNotification(args);
+ }})});try{
+  f.set({testPurchase:true});
+  const envelope={subscription:f.env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,message:{messageId:'fixture-test-live-race',data:Buffer.from(JSON.stringify({version:'1.0',packageName:'dev.andyarijs.rig',eventTimeMillis:String(f.now()),oneTimeProductNotification:{version:'1.0',notificationType:1,sku:productId,purchaseToken:token}})).toString('base64')}};
+  assert.equal((await f.commerce.handleNotification(new Request(bridge+'/api/payments/google-play/rtdn',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer fixture-signed'},body:JSON.stringify(envelope)}),f.env)).status,200);
+  assert.equal((await f.commerce.collect(f.env)).unavailable,1);
+  assert.deepEqual(await f.db.prepare('SELECT state,attempts,last_error FROM rig_google_play_notifications').first(),{state:'queued',attempts:1,last_error:'provider_unavailable'});
+  assert.equal(await f.balance(),500);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_credit_claims').first()).n,1);
+  f.advance(60001);assert.equal((await f.commerce.collect(f.env)).notifications,1);
+  const row=await f.db.prepare('SELECT state,last_error FROM rig_google_play_notifications').first();assert.equal(row.state,'complete');assert.notEqual(row.last_error,'ignored_google_test_purchase');
+  assert.equal(await f.balance(),500);assert.equal(f.calls.filter(c=>c.url.includes(':consume')).length,1);assert.equal(f.calls.filter(c=>c.url.includes(':refund?')).length,0);
  }finally{await f.mf.dispose()}
 });
 test('Google-proven notification recovers a purchase after five transient verification failures',async()=>{
