@@ -706,3 +706,23 @@ CREATE TABLE IF NOT EXISTS rig_play_review_account (
 );
 INSERT OR IGNORE INTO rig_play_review_account(id,enabled) VALUES(1,0);
 -- Apply migration 0024 for complete reviewer session and passkey protections.
+
+-- One additional, explicit owner-funded slot for Ad plus twelve Fiverr testers.
+-- The original twelve immutable grants and their ledger guards stay unchanged.
+-- This migration grants no credit and never enlarges an existing gift.
+CREATE TABLE IF NOT EXISTS rig_tester_credit_extra_grants (
+ id TEXT PRIMARY KEY CHECK(length(id)=36),
+ idempotency_key TEXT NOT NULL UNIQUE CHECK(length(idempotency_key)=36),
+ campaign TEXT NOT NULL CHECK(campaign='play-closed-20261125'),
+ slot INTEGER NOT NULL UNIQUE CHECK(slot=13),
+ site_id TEXT NOT NULL CHECK(site_id='appgprj_6aeec13b50448191b88da670dac8aa98'),
+ owner_id TEXT NOT NULL CHECK(length(owner_id)=38),
+ user_id TEXT NOT NULL CHECK(length(user_id)=38 AND user_id<>owner_id),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents=500),
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
+ security_challenge_id TEXT NOT NULL UNIQUE,
+ payload_hash TEXT NOT NULL CHECK(length(payload_hash)=64),
+ created_at INTEGER NOT NULL CHECK(created_at>=0),
+ UNIQUE(campaign,user_id)
+);
+-- Apply migration 0026 for the additional-slot grant and ledger guards.

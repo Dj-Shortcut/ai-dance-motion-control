@@ -105,10 +105,24 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   if(env.RIG_PRODUCTION_PAYMENTS_ENABLED==='yes'&&(session.mode!=='live'||session.currency!=='EUR'||typeof session.purchasesEnabled!=='boolean'||!Number.isSafeInteger(session.balanceCents)))throw Error('Invalid production session');
   return {userId:session.userId,request,session};
  }
+ async function recordAccountActivity(req,env,ctx,execution){
+  if(env.RIG_PRODUCTION_PAYMENTS_ENABLED!=='yes'||!ctx)return;
+  // Display metadata comes only from this platform-authenticated request.
+  // Keep it separate from identity, login-code issuance and wallet authority.
+  const activity=(async()=>{try{
+   const response=await ctx.request('/api/internal/account-activity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(accountProfile(req))});
+   if(response.body)void response.body.cancel().catch(()=>{});
+  }catch{}})();
+  // Profile reporting is optional. A missing store or background-task hook
+  // must never break an otherwise verified web/native sign-in.
+  try{if(typeof execution?.waitUntil==='function')execution.waitUntil(activity);else await activity}catch{}
+ }
  return {async fetch(req,env,execution){
   let url;try{url=new URL(req.url)}catch{return reject()}
   if(url.origin!==env.RIG_SITES_PRODUCER_ORIGIN)return reject();
-  if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl})??reject(404);
+  if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context:async(request,environment)=>{
+   const ctx=await context(request,environment);await recordAccountActivity(request,environment,ctx,execution);return ctx;
+  },readBytes,fetchImpl})??reject(404);
   const androidDocument=androidPublicDocument(url.pathname,env);
   if(androidDocument){
    if(!['GET','HEAD'].includes(req.method)||url.search)return reject(404);
@@ -165,15 +179,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    if(!production&&googleConfig)return json({enabled:false});
    if(!production&&googleConfirm)return json({code:'google_play_not_configured',error:'Aankopen via Google Play zijn nog niet beschikbaar.'},503);
    if(req.method==='GET'&&url.pathname==='/api/session'&&!url.search){
-    if(production){
-     // Recording activity is independent of sign-in availability. An unavailable
-     // optional profile store must never sign someone out or hide their balance.
-     const activity=(async()=>{try{
-      const response=await ctx.request('/api/internal/account-activity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(accountProfile(req))});
-      if(response.body)void response.body.cancel().catch(()=>{});
-     }catch{}})();
-     if(typeof execution?.waitUntil==='function')execution.waitUntil(activity);else await activity;
-    }
+    await recordAccountActivity(req,env,ctx,execution);
     return json(ctx.session);
    }
    if(paymentRead&&!production){

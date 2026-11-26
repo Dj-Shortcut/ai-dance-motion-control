@@ -11,6 +11,7 @@ const headers={'oai-authenticated-user-id':'native-subject','oai-authenticated-u
 function fixture({activity=async()=>new Response(null,{status:204})}={}){
  const calls=[];const app=createRigSitesApp({fetchImpl:async req=>{
   const path=new URL(req.url).pathname,body=new Uint8Array(await req.clone().arrayBuffer());
+  if(path==='/api/native/auth/play-review')return Response.json({enabled:false});
   calls.push({path,method:req.method,body,headers:req.headers});
   for(const name of ['authorization','cookie','oai-authenticated-user-id','oai-authenticated-user-email','oai-authenticated-user-full-name'])assert.equal(req.headers.get(name),null);
   const digest=await sitesDigest(body);assert.equal(req.headers.get('x-rig-sites-body-sha256'),digest);
@@ -19,6 +20,7 @@ function fixture({activity=async()=>new Response(null,{status:204})}={}){
   if(path==='/api/session')return Response.json(session);
   if(path==='/api/internal/account-activity')return activity(req);
   if(path==='/api/owner/users')return Response.json({users:[],nextCursor:null,totalCount:0,profileTrackingAvailable:true});
+  if(path==='/api/internal/native-auth/authorize')return Response.json({code:'c'.repeat(43),expiresAt:Date.now()+300000},{status:201});
   throw Error('Unexpected route '+path);
  }});return {app,calls};
 }
@@ -31,6 +33,47 @@ test('platform profile decoding is bounded and display-only, including missing o
  for(const email of ['not-an-email','x'.repeat(255),'a@b@c.test'])assert.equal(rigSitesTesting.accountProfile(req('/api/session',{headers:{'oai-authenticated-user-email':email}})).email,null);
  assert.deepEqual(rigSitesTesting.accountProfile(new Request(origin)),{displayName:null,email:null});
  assert.equal(rigSitesTesting.accountProfile(req('/api/session',{headers:{'oai-authenticated-user-email':'a\u0085b@example.test'}})).email,null);
+});
+
+const nativeFlow=()=>new URLSearchParams({flow:'app-link-v1',challenge:'c'.repeat(43),state:'s'.repeat(43)});
+const nativeSignin=()=>req('/native/signin?'+nativeFlow());
+const nativeAuthorize=(extra={})=>req('/native/authorize',{method:'POST',headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/x-www-form-urlencoded',...extra.headers},body:extra.body??String(nativeFlow())});
+
+test('native ChatGPT sign-in and authorization each report only their fresh authenticated platform profile once',async()=>{
+ for(const request of [nativeSignin(),nativeAuthorize()]){
+  const f=fixture(),response=await f.app.fetch(request,env);assert.equal(response.status,200,await response.clone().text());
+  const activity=f.calls.filter(call=>call.path==='/api/internal/account-activity');assert.equal(activity.length,1);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(activity[0].body)),{displayName:'Zoë De Vriend',email:'visitor@example.test'});
+  const session=f.calls.find(call=>call.path==='/api/session');assert.ok(session);assert.equal(activity[0].headers.get('x-rig-sites-subject'),session.headers.get('x-rig-sites-subject'));
+  assert.equal(f.calls.some(call=>/payment|generation|tester-credit/.test(call.path)),false,'reporting is not a credit grant or provider action');
+  if(request.method==='POST'){assert.equal(f.calls.filter(call=>call.path==='/api/internal/native-auth/authorize').length,1);assert.match(await response.text(),/Open RIG/)}
+ }
+});
+
+test('missing or malformed native display metadata cannot invent an address, grant credit or alter the authenticated identity',async()=>{
+ const f=fixture(),response=await f.app.fetch(nativeAuthorize({headers:{'oai-authenticated-user-email':'invalid','oai-authenticated-user-full-name':'%E0%A4%A'}}),env);assert.equal(response.status,200);
+ const activity=f.calls.find(call=>call.path==='/api/internal/account-activity');assert.deepEqual(JSON.parse(new TextDecoder().decode(activity.body)),{displayName:null,email:null});
+ assert.equal(activity.headers.get('x-rig-sites-subject'),f.calls.find(call=>call.path==='/api/session').headers.get('x-rig-sites-subject'));
+});
+
+test('anonymous and invalid native login requests cannot send profile data or issue an authorization',async()=>{
+ const f=fixture();assert.equal((await f.app.fetch(new Request(origin+'/native/signin?'+nativeFlow()),env)).status,200);assert.equal(f.calls.length,0);
+ for(const request of [nativeAuthorize({headers:{origin:'https://attacker.invalid'}}),nativeAuthorize({body:String(nativeFlow())+'&email=someone-else@example.test'}),nativeAuthorize({body:String(nativeFlow())+'&userId='+user})]){
+  assert.equal((await f.app.fetch(request,env)).status,400);assert.equal(f.calls.length,0);
+ }
+});
+
+test('native sign-in and return-to-app remain available when the optional profile service fails',async()=>{
+ for(const activity of [async()=>{throw Error('Offline optional store')},async()=>new Response('Unavailable',{status:503})]){
+  for(const request of [nativeSignin(),nativeAuthorize()]){const f=fixture({activity}),response=await f.app.fetch(request,env);assert.equal(response.status,200);assert.equal(f.calls.filter(call=>call.path==='/api/internal/account-activity').length,1);if(request.method==='POST')assert.match(await response.text(),/Open RIG/)}
+ }
+});
+
+test('native profile background work cannot delay the return-to-app code', {timeout:3000},async t=>{
+ let finish;const held=new Promise(resolve=>{finish=resolve}),pending=[];t.after(()=>finish(new Response(null,{status:204})));
+ const f=fixture({activity:()=>held}),response=await f.app.fetch(nativeAuthorize(),env,{waitUntil:promise=>pending.push(promise)});
+ assert.equal(response.status,200);assert.match(await response.text(),/Open RIG/);assert.equal(pending.length,1);finish(new Response(null,{status:204}));await Promise.all(pending);
+ assert.equal(f.calls.filter(call=>call.path==='/api/internal/account-activity').length,1);
 });
 
 test('a verified production session signs only native profile fields into a separate internal request',async()=>{

@@ -16,5 +16,5 @@ test('tester credit confirmation binds exact recipient and fixed one-time campai
  assert.doesNotThrow(()=>validateAdministrationPayload('tester-credit',tester));
  for(const field of Object.keys(tester)){const changed={...tester};delete changed[field];assert.throws(()=>validateAdministrationPayload('tester-credit',changed));}
  for(const patch of [{amountCents:1000},{amountCents:'500'},{campaign:'daily'},{userId:'owner'},{userId:tester.userId.toUpperCase()},{email:'person@example.invalid'},{repeat:'daily'}])assert.throws(()=>validateAdministrationPayload('tester-credit',{...tester,...patch}));
- assert.match(administrationSummary('tester-credit',tester),/Eenmalig €5/);assert.match(administrationSummary('tester-credit',tester),/€60 totaal/);assert.match(administrationSummary('tester-credit',tester),new RegExp(tester.userId));
+ assert.match(administrationSummary('tester-credit',tester),/Eenmalig €5/);assert.match(administrationSummary('tester-credit',tester),/€65 totaal/);assert.match(administrationSummary('tester-credit',tester),new RegExp(tester.userId));
 });
