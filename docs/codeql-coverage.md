@@ -55,6 +55,28 @@ It is deliberately **staged off** behind the repository variable
 the job is skipped and existing default setup continues. A skipped job is not
 proof of scanning or of a successful repair.
 
+### Preserve retained Java coverage
+
+The first advanced scan on main `67e2e82` successfully scanned **43/43 Kotlin
+files**. Its downloaded file report also revealed **0/28 Java files**: these are
+retained Android Browser Helper Play Billing sources and their tests under
+`android/third_party/android-browser-helper-playbilling`, which the current
+native Android `settings.gradle` does not include in the `:app` build. Default
+setup previously scanned those sources without compiling them.
+
+The separate `CodeQL (legacy Java)` job retains that Java-only `build-mode:
+none` scan, restricted to this legacy source root. Its `/language:java-legacy`
+category and check name are distinct from the compiled Kotlin job, so its
+results cannot overwrite the native app's extraction results. Kotlin and Swift
+continue to compile under CodeQL. No sources are deleted or hidden to raise the
+coverage percentage.
+
+The pinned official [CodeQL init action](https://github.com/github/codeql-action/blob/915412ff23e8b7659517e607487dbeae018f2934/init/action.yml)
+supports `source-root`, `languages` and `build-mode`; `none` analyzes Java only.
+Accept this follow-up only after its Java report recovers the previously scanned
+28 paths and the existing Kotlin, Swift, Actions and JavaScript jobs remain
+successful. A green workflow or a new category alone does not prove this.
+
 ## Local validation
 
 The staged workflow passes `actionlint`. The existing `./macos/build.sh`
