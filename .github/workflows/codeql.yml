@@ -59,12 +59,19 @@ jobs:
         with:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
-          # Reuse downloads only; no task outputs, transforms or compiled scripts.
+          # Save downloaded modules only. Older restored manifests can include
+          # compiler state; the mandatory scrub below removes it before use.
           gradle-home-cache-includes: |
             caches/modules-2
-          # Experimental upstream input, supported by this pinned action version.
-          # Never restore a broader cache from another job.
-          gradle-home-cache-strict-match: true
+          # Bootstrap from the repository's warm main/Android cache. PRs remain
+          # read-only. Scrub every compiler cache below before CodeQL or Gradle.
+          gradle-home-cache-strict-match: false
+      - name: Check dependency-only cache bootstrap guards
+        if: matrix.language == 'java-kotlin'
+        run: python3 -B -m unittest discover -s .github/scripts -p test_codeql_dependency_cache.py
+      - name: Discard restored compiler state before CodeQL
+        if: matrix.language == 'java-kotlin'
+        run: python3 -B .github/scripts/prepare-codeql-dependencies.py
       - name: Check the installed Android SDK
         if: matrix.language == 'java-kotlin'
         run: |
