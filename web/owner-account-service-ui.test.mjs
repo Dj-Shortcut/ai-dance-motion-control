@@ -32,7 +32,7 @@ async function settled(f,count){await waitFor(()=>f.calls.length===count&&refres
 
 test('account and video requests load only when their owner disclosure opens and expose receipt-only follow-up',async()=>{
  const f=fixture();try{
-  assert.equal(details(f).open,false);await pause();assert.equal(f.calls.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,4);
+  assert.equal(details(f).open,false);await pause();assert.equal(f.calls.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,5);
   open(f);await loaded(f);assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/account-service-requests']);assert.equal(f.calls[0][1].cache,'no-store');
   const row=f.d.querySelector('[data-account-service-request]');assert.equal(row.dataset.accountServiceRequest,ID);assert.match(row.textContent,/Accountverwijdering aangevraagd/);assert.match(row.textContent,/Testgebruiker/);assert.match(row.textContent,/test@example.invalid/);assert.match(row.textContent,new RegExp(USER));assert.match(row.textContent,/nog geen gegevens verwijderd, terugbetaling uitgevoerd of account afgesloten/);
   assert.equal(previous(f).disabled,true);assert.equal(next(f).disabled,true);assert.equal(row.querySelectorAll('button,form,a[href]').length,0);assert.equal(f.verifications.length,0);

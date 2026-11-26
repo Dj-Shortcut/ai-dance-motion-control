@@ -43,7 +43,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
             return plain in setOf("/session", "/start-photo", "/video-config", "/provider-balance", "/assets", "/generation-quotes", "/generations", "/generations/recent", "/video-drafts", "/auth/exchange", "/auth/logout", "/security", "/security/registration/options", "/security/registration/verify", "/security/verification/options", "/owner/security", "/owner/security/verification/options", "/payments/google-play/config", "/payments/google-play/intents", "/payments/google-play/confirm", "/payments/google-play/status") ||
                 Regex("^/generations/[A-Za-z0-9_-]{1,100}(/video|/draft)?$").matches(plain) ||
                 Regex("^/generation-intents/[A-Za-z0-9_-]{1,100}/reconcile$").matches(plain) ||
-                plain == "/account-deletion-requests" ||
+                plain in setOf("/account-deletion-requests", "/tester-credit-codes/redeem") ||
                 Regex("^/generations/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/reports$").matches(plain) ||
                 Regex("^/video-drafts/[A-Za-z0-9_-]{1,100}/assets/[A-Za-z0-9_-]{1,100}$").matches(plain)
         }
@@ -56,9 +56,10 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
     private suspend fun json(method: String, path: String, data: JSONObject? = null, authenticated: Boolean = true, session: NativeAuthSession? = null): JSONObject = withContext(Dispatchers.IO) {
         require(path != "/provider-balance" || method == "GET") { "Het Fal-saldo kan alleen worden gelezen." }
         require(path != "/account-deletion-requests" || method in setOf("GET", "POST"))
+        require(path != "/tester-credit-codes/redeem" || method == "POST")
         require(!path.endsWith("/reports") || method == "POST") { "Een videomelding kan alleen worden verstuurd." }
         val body = data?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())?.let {
-            if (path == "/auth/exchange") OneShotBody(it) else it
+            if (path in setOf("/auth/exchange", "/tester-credit-codes/redeem")) OneShotBody(it) else it
         }
         val request = builder(path, authenticated, session).method(method, body).build()
         var headersStarted = false

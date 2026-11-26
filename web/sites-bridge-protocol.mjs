@@ -24,7 +24,8 @@ export function sitesWorkflowPath(path,method){
 // exact path and the digest covers the complete upload body.
 export function sitesPreparationWrite(path,method){return method==='POST'&&(path==='/api/assets'||path==='/api/workflow-inputs/source'||workflowMask.test(path)||workflowClient.test(path)&&path.endsWith('/output'));}
 export function sitesStartPhotoPath(path,method){return path==='/api/start-photo'&&['GET','POST'].includes(method);}
-export function sitesRequestBodyLimit(path,method){return method==='GET'?0:sitesStartPhotoPath(path,method)?START_PHOTO_BODY_MAX:sitesInternalAccountActivityPath(path,method)?2048:workflowMask.test(path)?2*1024*1024:sitesPreparationWrite(path,method)?SITES_BODY_MAX:8192;}
+export function sitesTesterCodePath(path,method){return path==='/api/tester-credit-codes/redeem'&&method==='POST';}
+export function sitesRequestBodyLimit(path,method){return method==='GET'?0:sitesTesterCodePath(path,method)?256:sitesStartPhotoPath(path,method)?START_PHOTO_BODY_MAX:sitesInternalAccountActivityPath(path,method)?2048:workflowMask.test(path)?2*1024*1024:sitesPreparationWrite(path,method)?SITES_BODY_MAX:8192;}
 // This path is for a server-derived platform profile. Sites' public browser API
 // must explicitly refuse it even though its server producer can sign it.
 export function sitesInternalAccountActivityPath(path,method){return method==='POST'&&path==='/api/internal/account-activity'}
@@ -56,7 +57,7 @@ export function sitesFinancePath(path,method){
 }
 export function sitesAdministrationPath(path,method){
  if(typeof path!=='string')return false;
- if(path==='/api/owner/tester-credits')return method==='GET'||method==='POST';
+ if(['/api/owner/tester-credits','/api/owner/tester-credit-codes'].includes(path))return method==='GET'||method==='POST';
  if(ownerAccountServicePath(path,method))return true;
  if(sitesUsersPath(path,method))return true;
  if(method==='GET'&&/^\/api\/owner\/accounting\/(?:google-play|export\/google-play\.csv)(?:\?month=20\d{2}-(?:0[1-9]|1[0-2]))?$/.test(path))return true;
@@ -85,6 +86,7 @@ export function sitesPath(path,method){
  if(sitesCustomerSecurityPath(path,method))return true;
  if(sitesAccountServicePath(path,method))return true;
  if(sitesStartPhotoPath(path,method))return true;
+ if(sitesTesterCodePath(path,method))return true;
  if(sitesWorkflowPath(path,method))return true;
  if(sitesVideoDraftPath(path,method))return true;
  if(sitesInternalAccountActivityPath(path,method))return true;

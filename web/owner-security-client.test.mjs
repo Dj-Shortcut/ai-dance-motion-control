@@ -74,6 +74,12 @@ test('a fresh assertion requires the action summary and explicit confirmation fo
  }finally{f.close();}
 });
 
+test('a tester-code reservation waits for explicit device confirmation with the exact slot and code hash',async()=>{
+ const payload={idempotencyKey:'11111111-1111-4111-8111-111111111111',codeId:'22222222-2222-4222-8222-222222222222',codeHash:'a'.repeat(64),amountCents:500,campaign:'play-closed-20261125'},f=fixture({handler:()=>Response.json({...options(),summary:'Een testcode van €5 reserveren. Maximaal €65 totaal.'})});try{
+  const pending=f.client.prepare('tester-code-issue',payload);await waitFor(()=>f.d.querySelector('dialog')?.open);assert.equal(f.authCalls.length,0);assert.deepEqual(f.calls[0].body,{operation:'tester-code-issue',payload});assert.match(f.d.querySelector('dialog').textContent,/€5/);approve(f);assert.equal((await pending).credential.id,'test-only-assertion-1');assert.equal(f.authCalls.length,1);assert.equal(f.win.sessionStorage.length,0);assert.equal(f.win.localStorage.length,0);
+ }finally{f.close();}
+});
+
 test('workflow output approval shows the exact hash-bound private preview before authentication',async()=>{
  const bytes=new TextEncoder().encode('approved private video bytes'.repeat(4)),outputHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),value=>value.toString(16).padStart(2,'0')).join(''),payload={jobId:'job-owned',stageId:'compose',planHash:'a'.repeat(64),outputHash,sourceHash:'b'.repeat(64),maskHash:'c'.repeat(64),cleanHash:'d'.repeat(64),model:'minimax/h3-max/recast',providerEstimateUsdMicros:2700000,transferConsent:'fal-temporary-links-v1'},previewPath='/api/generations/job-owned/client/output';
  const f=fixture({handler:call=>call.path.endsWith('/verification/options')?Response.json({...options(),summary:'Controleer de samengestelde video.',previewPath}):call.path===previewPath?new Response(bytes,{headers:{'content-type':'video/mp4','content-length':String(bytes.length)}}):Response.json({error:'unexpected'},{status:404})});try{

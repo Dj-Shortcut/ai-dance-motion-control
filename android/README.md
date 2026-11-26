@@ -1,7 +1,7 @@
 # RIG voor Android
 
 Zelfstandige Android-app in Kotlin/Jetpack Compose, pakket `dev.andyarijs.rig`,
-versie `0.2.6` (code `8`), Android 9 of nieuwer. De schermen, bestandskeuze,
+versie `0.2.11` (code `13`), Android 9 of nieuwer. De schermen, bestandskeuze,
 fragmentkeuze, videoweergave, uitsnijden en prijsbevestiging zijn native.
 Er is geen WebView of Trusted Web Activity in de actieve app.
 iOS is een latere client van dezelfde servercontracten.
@@ -106,6 +106,21 @@ toe en opent geen Mollie-alternatief. De gewone website behoudt Mollie.
 Nieuwe Google-aankopen blijven uit totdat Console, producten, prijzen,
 servercredentials en echte Play-tests zijn afgerond. Een sideload-APK is geen
 werkende Play-winkel. Zie de afzonderlijke release- en betalingsdocumenten.
+
+## Eenmalig testtegoed
+
+Aangemelde testers kunnen via **Account → Testcode gebruiken** of het
+tegoedscherm hun ontvangen code expliciet inwisselen. De server bepaalt de
+eenmalige gift van €5; de app controleert het ontvangstbewijs en haalt daarna
+het actuele RIG-saldo op. Het is geen dagelijkse aanvulling. Video's behouden
+hun normale prijs vóór bevestiging. Er wordt geen Google-aankoop of generatie
+gestart door een testcode in te wisselen.
+
+De code blijft alleen in het geopende venster en wordt niet lokaal bewaard.
+Bij een onzeker antwoord kan de tester dezelfde code zelf opnieuw proberen;
+de server schrijft dezelfde gift maximaal één keer bij. Na een bevestigd
+ontvangstbewijs herhaalt **Saldo controleren** uitsluitend de saldocontrole.
+Afmelden of van account veranderen wist het venster en verwerpt oude antwoorden.
 
 ## Accountverzoeken en videomeldingen
 

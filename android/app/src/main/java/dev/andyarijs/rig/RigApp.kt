@@ -26,6 +26,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,6 +73,7 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
     // instead of rereading the delegate after progress has been cleared.
     val s = model.state.collectAsStateWithLifecycle().value
     val checkedPhoto by model.dancePhotoCheck.collectAsStateWithLifecycle()
+    val testerCreditState by model.testerCredits.state.collectAsStateWithLifecycle()
     val dancePhotoCheck = checkedPhoto?.takeIf { it.selection == s.dancePhotoSelection() }
     val billingState by model.billing.state.collectAsStateWithLifecycle()
     val billing = billingState.takeIf { it.userId == s.session?.userId } ?: dev.andyarijs.rig.billing.RigBillingState()
@@ -179,6 +183,11 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
                             pack.formattedPrice + " via Google Play", false, { onPurchase(pack.productId) }, enabled = billing.available && !billing.loading) }
                         TextButton(onClick = { model.credits(true) }, enabled = !billing.loading) { Text("Aankoopstatus controleren") }
                         if (billing.loading) CircularProgressIndicator(Modifier.size(24.dp))
+                    }
+                    s.session?.takeIf { it.funding != "owner-provider" }?.let { current ->
+                        TextButton(onClick = { model.testerCredits.open(current) }, modifier = Modifier.testTag("rig-credits-test-code")) {
+                            Text("Testcode gebruiken")
+                        }
                     }
                 } else when(s.step) {
                     0 -> {
@@ -316,9 +325,13 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
             s.providerBalance, s.providerBalanceLoading, s.busy, billing.licenseTest,
             close = { account = null },
             openCredits = { account = null; model.credits(true) },
+            openTestCode = { account = null; model.testerCredits.open(session) },
             openPrivacySettings = { account = AccountPage.PRIVACY },
             logout = { account = null; model.logout() },
         )
+        testerCreditState?.takeIf { it.userId == session?.userId }?.let { dialog ->
+            TesterCreditDialog(dialog, model.testerCredits::code, model.testerCredits::submit, model.testerCredits::close)
+        }
         if (account == AccountPage.PRIVACY && session != null) AlertDialog(
             onDismissRequest = { account = AccountPage.OVERVIEW },
             title = { Text("Privacy en gegevens") },
@@ -375,6 +388,47 @@ fun RigApp(model: RigViewModel, onLogin: () -> Unit, onConfirm: () -> Unit, onRe
 }
 
 @Composable
+internal fun TesterCreditDialog(
+    state: dev.andyarijs.rig.data.RigTesterCreditDialog,
+    changeCode: (String) -> Unit,
+    submit: () -> Unit,
+    close: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Testtegoed") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (state.receipt == null) {
+                    Text("Heb je een RIG-testcode gekregen? Plak die hier voor eenmalig €5 testtegoed.")
+                    OutlinedTextField(value = state.code, onValueChange = changeCode,
+                        label = { Text("RIG-testcode") }, singleLine = true, enabled = !state.busy,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("rig-test-code-input"))
+                    Text("Je ziet de prijs vóór elke video en kiest zelf hoe je je tegoed besteedt.", color = Muted)
+                } else if (state.balanceConfirmed) {
+                    Text("Je testtegoed is verwerkt. Je actuele saldo staat bovenaan.", modifier = Modifier.testTag("rig-test-code-receipt"))
+                    Text("Je ziet de prijs vóór elke video en kiest zelf hoe je je tegoed besteedt.", color = Muted)
+                }
+                state.error?.let { Text(it, modifier = Modifier.testTag("rig-test-code-error")) }
+                if (state.busy) CircularProgressIndicator(Modifier.size(24.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = if (state.balanceConfirmed) close else submit,
+                enabled = !state.busy && (state.receipt != null || state.code.isNotBlank()),
+                modifier = Modifier.testTag("rig-test-code-confirm")) {
+                Text(if (state.balanceConfirmed) "Sluiten" else if (state.receipt != null) "Saldo controleren" else "Testtegoed activeren")
+            }
+        },
+        dismissButton = {
+            if (!state.balanceConfirmed) TextButton(onClick = close, enabled = !state.busy) { Text("Annuleren") }
+        },
+    )
+}
+
+@Composable
 private fun AccountOverviewDialog(
     creditsCents: Long?,
     providerBalance: dev.andyarijs.rig.data.RigProviderBalance?,
@@ -383,6 +437,7 @@ private fun AccountOverviewDialog(
     licenseTest: Boolean,
     close: () -> Unit,
     openCredits: () -> Unit,
+    openTestCode: () -> Unit,
     openPrivacySettings: () -> Unit,
     logout: () -> Unit,
 ) {
@@ -415,6 +470,10 @@ private fun AccountOverviewDialog(
                 HorizontalDivider(color = Border)
                 TextButton(onClick = openPrivacySettings, contentPadding = PaddingValues(horizontal = 0.dp)) {
                     Text("Privacy en gegevens", color = Ink)
+                }
+                if (creditsCents != null) TextButton(onClick = openTestCode, enabled = !busy,
+                    modifier = Modifier.testTag("rig-account-test-code"), contentPadding = PaddingValues(horizontal = 0.dp)) {
+                    Text("Testcode gebruiken", color = Ink)
                 }
             }
         },

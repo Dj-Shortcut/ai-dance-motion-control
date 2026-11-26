@@ -168,6 +168,19 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         }
     }
 
+    suspend fun redeemTesterCredit(code: String, session: NativeAuthSession): RigTesterCreditReceipt {
+        val response = api.post("/tester-credit-codes/redeem", JSONObject().put("code", normalizedTesterCode(code)), session)
+        api.checkSession(session)
+        return RigTesterCreditReceipt.fromJson(response)
+    }
+
+    suspend fun testerCreditBalance(session: NativeAuthSession): RigSession {
+        val balance = RigSession.fromJson(api.get("/session", session))
+        api.checkSession(session)
+        check(balance.userId == session.userId) { "Je account is gewijzigd. Open je tegoed opnieuw." }
+        return balance
+    }
+
     suspend fun requestAccountDeletion(requestId: String, session: NativeAuthSession = requireSession()): RigAccountRequestReceipt {
         val body = deletionRequestBody(requestId)
         val response = api.post("/account-deletion-requests", body, session)

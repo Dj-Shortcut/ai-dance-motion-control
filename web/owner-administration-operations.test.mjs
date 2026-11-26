@@ -18,3 +18,11 @@ test('tester credit confirmation binds exact recipient and fixed one-time campai
  for(const patch of [{amountCents:1000},{amountCents:'500'},{campaign:'daily'},{userId:'owner'},{userId:tester.userId.toUpperCase()},{email:'person@example.invalid'},{repeat:'daily'}])assert.throws(()=>validateAdministrationPayload('tester-credit',{...tester,...patch}));
  assert.match(administrationSummary('tester-credit',tester),/Eenmalig €5/);assert.match(administrationSummary('tester-credit',tester),/€65 totaal/);assert.match(administrationSummary('tester-credit',tester),new RegExp(tester.userId));
 });
+
+test('tester code approval binds one slot, exact hash and EUR5 without granting arbitrary recipients or raw code storage',()=>{
+ const payload={idempotencyKey:'11111111-1111-4111-8111-111111111111',codeId:'22222222-2222-4222-8222-222222222222',codeHash:'a'.repeat(64),amountCents:500,campaign:'play-closed-20261125'};
+ assert.doesNotThrow(()=>validateAdministrationPayload('tester-code-issue',payload));
+ for(const patch of [{codeHash:'A'.repeat(64)},{codeHash:'raw-code'},{amountCents:1000},{campaign:'daily'},{code:'RIG-'+'A'.repeat(32)},{userId:'u-11111111-1111-4111-8111-111111111111'}])assert.throws(()=>validateAdministrationPayload('tester-code-issue',{...payload,...patch}));
+ for(const field of Object.keys(payload)){const changed={...payload};delete changed[field];assert.throws(()=>validateAdministrationPayload('tester-code-issue',changed));}
+ assert.match(administrationSummary('tester-code-issue',payload),/€5/);assert.match(administrationSummary('tester-code-issue',payload),/€65/);assert.match(administrationSummary('tester-code-issue',payload),/vervangen/);assert.doesNotMatch(administrationSummary('tester-code-issue',payload),new RegExp(payload.codeHash));
+});

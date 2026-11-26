@@ -726,3 +726,35 @@ CREATE TABLE IF NOT EXISTS rig_tester_credit_extra_grants (
  UNIQUE(campaign,user_id)
 );
 -- Apply migration 0026 for the additional-slot grant and ledger guards.
+
+-- Twelve owner-approved voucher identities, sharing the existing EUR65 campaign.
+-- Hash rotations retain immutable evidence and never reserve a second slot.
+-- Installation creates no voucher, credit or provider request.
+CREATE TABLE IF NOT EXISTS rig_tester_credit_code_issues (
+ id TEXT PRIMARY KEY CHECK(length(id)=36),
+ idempotency_key TEXT NOT NULL UNIQUE CHECK(length(idempotency_key)=36),
+ code_id TEXT NOT NULL CHECK(length(code_id)=36),
+ version INTEGER NOT NULL CHECK(version>=1),
+ code_hash TEXT NOT NULL UNIQUE CHECK(length(code_hash)=64 AND code_hash NOT GLOB '*[^0-9a-f]*'),
+ campaign TEXT NOT NULL CHECK(campaign='play-closed-20261125'),
+ site_id TEXT NOT NULL CHECK(site_id='appgprj_6aeec13b50448191b88da670dac8aa98'),
+ owner_id TEXT NOT NULL CHECK(length(owner_id)=38),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents=500),
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
+ security_challenge_id TEXT NOT NULL UNIQUE,
+ payload_hash TEXT NOT NULL CHECK(length(payload_hash)=64),
+ created_at INTEGER NOT NULL CHECK(created_at>=0),
+ UNIQUE(code_id,version)
+);
+CREATE TABLE IF NOT EXISTS rig_tester_credit_code_redemptions (
+ id TEXT PRIMARY KEY CHECK(length(id)=36),
+ code_id TEXT NOT NULL UNIQUE CHECK(length(code_id)=36),
+ issue_id TEXT NOT NULL UNIQUE REFERENCES rig_tester_credit_code_issues(id),
+ campaign TEXT NOT NULL CHECK(campaign='play-closed-20261125'),
+ site_id TEXT NOT NULL CHECK(site_id='appgprj_6aeec13b50448191b88da670dac8aa98'),
+ user_id TEXT NOT NULL CHECK(length(user_id)=38),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents=500),
+ created_at INTEGER NOT NULL CHECK(created_at>=0),
+ UNIQUE(campaign,user_id)
+);
+-- Apply migration 0027 for voucher proof, ledger, immutability and shared campaign guards.
