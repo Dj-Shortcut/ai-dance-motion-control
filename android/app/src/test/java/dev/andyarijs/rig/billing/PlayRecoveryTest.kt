@@ -118,6 +118,63 @@ class PlayRecoveryTest {
         }
     }
 
+    @Test fun refreshFailuresNameTheFailedCheckWithoutOpeningAnotherCheckout() = runBlocking {
+        for (stage in listOf(PlayRefreshStage.CONFIG, PlayRefreshStage.STATUS, PlayRefreshStage.CONFIRM,
+            PlayRefreshStage.CONNECT, PlayRefreshStage.PURCHASES, PlayRefreshStage.PRODUCTS)) Fixture().use { f ->
+            when (stage) {
+                PlayRefreshStage.CONFIG -> f.apiFailurePath = "/payments/google-play/config"
+                PlayRefreshStage.STATUS -> f.apiFailurePath = "/payments/google-play/status"
+                PlayRefreshStage.CONFIRM -> {
+                    f.intent = projection("prepared"); f.gateway.receipts = listOf(purchase())
+                    f.apiFailurePath = "/payments/google-play/confirm"
+                }
+                else -> f.gateway.failureAt = stage
+            }
+            f.billing.refresh()
+            val shown = f.billing.state.value
+            val suffix = if (f.apiFailurePath != null) "HTTP503-VERIFY_PENDING" else "PLAY3"
+            assertTrue(shown.message, shown.message.contains("[RIG-PLAY-${stage.name}-$suffix]"))
+            assertTrue(shown.message.contains("Koop niet opnieuw als je al hebt betaald."))
+            assertFalse(shown.message.contains("private-fixture"))
+            assertFalse(shown.available); assertFalse(shown.loading)
+            assertTrue(f.gateway.launches.isEmpty())
+            assertFalse(f.calls.contains("POST /payments/google-play/intents"))
+        }
+    }
+
+    @Test fun oldExpiredReceiptFailureIsIdentifiedAsConfirmationAndDoesNotBecomeANewIntent() = runBlocking {
+        Fixture().use { f ->
+            f.intent = projection("expired").put("expiresAt", System.currentTimeMillis() - 60_000)
+            f.gateway.receipts = listOf(purchase()); f.apiFailurePath = "/payments/google-play/confirm"
+            f.billing.refresh()
+            assertTrue(f.billing.state.value.message.contains("RIG-PLAY-CONFIRM-HTTP503"))
+            assertEquals(1, f.calls.count { it == "POST /payments/google-play/confirm" })
+            assertFalse(f.calls.contains("POST /payments/google-play/intents"))
+            assertTrue(f.gateway.launches.isEmpty())
+        }
+    }
+
+    @Test fun unknownServerCodesAndExceptionMessagesAreNeverDiagnosticContent() {
+        val marker = "private-fixture-token-user-body"
+        for (error in listOf(RigApiException(500, marker, marker), IOException(marker), PlayStoreFailure(987654, marker))) {
+            val shown = playRefreshFailure(PlayRefreshStage.STATUS, error)
+            assertFalse(shown.contains(marker)); assertFalse(shown.contains("987654"))
+            assertTrue(shown.contains("RIG-PLAY-STATUS")); assertTrue(shown.contains("Koop niet opnieuw"))
+        }
+        assertTrue(playRefreshFailure(PlayRefreshStage.STATUS, RigApiException(401, "native_session_required", marker))
+            .contains("Meld je opnieuw aan in RIG."))
+    }
+
+    @Test fun refreshCancellationStillPropagatesInsteadOfBecomingAPaymentFailure() = runBlocking {
+        Fixture().use { f ->
+            f.gateway.cancellationAt = PlayRefreshStage.PURCHASES
+            try { f.billing.refresh(); fail("Cancellation must propagate") }
+            catch (_: CancellationException) { /* The caller owns lifecycle cancellation. */ }
+            assertTrue(f.gateway.launches.isEmpty())
+            assertFalse(f.billing.state.value.message.contains("RIG-PLAY-PURCHASES"))
+        }
+    }
+
     private fun config() = JSONObject().put("enabled", true).put("recoveryReady", true).put("currency", "EUR").put("mode", "live")
         .put("accountId", account).put("products", JSONArray().put(JSONObject().put("productId", product).put("creditsCents", 500).put("priceCents", 899)))
     private fun projection(state: String, intentId: String = id, consumed: Boolean = false) = JSONObject()
@@ -132,10 +189,18 @@ class PlayRecoveryTest {
 
     private inner class FakePlay : PlayStoreGateway {
         var receipts = emptyList<Purchase>(); var unavailable = false
+        var failureAt: PlayRefreshStage? = null; var cancellationAt: PlayRefreshStage? = null
+        private fun checkStage(stage: PlayRefreshStage) {
+            if (cancellationAt == stage) throw CancellationException("fixture lifecycle cancellation")
+            if (failureAt == stage) throw PlayStoreFailure(3, "private-fixture-provider-details")
+        }
         val launches = CopyOnWriteArrayList<Pair<String, String>>()
-        override suspend fun connect() { if (unavailable) throw IOException("Local Play unavailable") }
-        override suspend fun purchases() = receipts
-        override suspend fun products(config: PlayConfiguration) = config.products.map { RigCreditPackage(it.productId, it.creditsCents, it.priceCents, "€ 8,99") }
+        override suspend fun connect() { checkStage(PlayRefreshStage.CONNECT); if (unavailable) throw IOException("Local Play unavailable") }
+        override suspend fun purchases(): List<Purchase> { checkStage(PlayRefreshStage.PURCHASES); return receipts }
+        override suspend fun products(config: PlayConfiguration): List<RigCreditPackage> {
+            checkStage(PlayRefreshStage.PRODUCTS)
+            return config.products.map { RigCreditPackage(it.productId, it.creditsCents, it.priceCents, "€ 8,99") }
+        }
         override fun launch(productId: String, accountId: String): Int { launches += productId to accountId; return BillingClient.BillingResponseCode.OK }
         override fun close() {}
     }
@@ -147,6 +212,7 @@ class PlayRecoveryTest {
             override fun write(name: String, value: JSONObject?) { if (value == null) records.remove(name) else records[name] = value.toString() }
         }
         var config = config(); var intent: JSONObject? = null; var confirmState = "credited"; var confirmConsumed = true
+        var apiFailurePath: String? = null
         var failPreparationResponse = false; var afterPrepare: () -> Unit = {}
         val calls = CopyOnWriteArrayList<String>(); val gateway = FakePlay()
         private val directory = Files.createTempDirectory("rig-play-recovery").toFile()
@@ -156,6 +222,9 @@ class PlayRecoveryTest {
             calls += request.method + " " + path
             assertEquals("Bearer rig_native_" + "s".repeat(43), request.header("Authorization"))
             val body = if (request.method == "POST") JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8()) else null
+            if (path == apiFailurePath) return@addInterceptor Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(503).message("Fixture unavailable").body(JSONObject().put("code", "play_verification_pending")
+                    .put("error", "private-fixture-body-secret").toString().toResponseBody("application/json".toMediaType())).build()
             val response = when (path) {
                 "/payments/google-play/config" -> JSONObject(config.toString())
                 "/payments/google-play/status" -> JSONObject().put("intent", intent ?: JSONObject.NULL)
