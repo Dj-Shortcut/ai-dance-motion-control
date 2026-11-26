@@ -18,6 +18,7 @@
     "@simplewebauthn/server": "14.1.0",
     "@supabase/supabase-js": "2.119.0",
     "fflate": "0.8.3",
+    "jpeg-js": "0.4.4",
     "mediabunny": "1.65.2",
     "pdf-lib": "1.17.1",
     "tesseract.js": "7.0.0",
