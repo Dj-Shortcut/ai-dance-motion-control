@@ -1,3 +1,5 @@
+import decodeJpeg from 'jpeg-js/lib/decoder.js';
+
 const MAX_INPUT = 3 * 1024 * 1024;
 export const START_PHOTO_BODY_MAX = MAX_INPUT + 8192;
 const MAX_OUTPUT = 4 * 1024 * 1024;
@@ -67,7 +69,8 @@ function isJpeg(bytes) {
 }
 
 // Both clients flatten the selected photo into a JPEG before submitting it.
-// Check the actual frame dimensions here, before claiming the global spend slot.
+// Reject oversized frames before allocating pixels. Finish decoding before reserving
+// budget so a damaged photo can be rejected locally. The original JPEG is sent.
 function normalizedPhoto(bytes) {
  if (!isJpeg(bytes)) return false;
  let position=2,foundFrame=false;
@@ -75,7 +78,14 @@ function normalizedPhoto(bytes) {
   if (bytes[position++]!==255) return false;
   while (bytes[position]===255) position++;
   const marker=bytes[position++];
-  if (marker===0xda) return foundFrame;
+  if (marker===0xda) {
+   if (!foundFrame) return false;
+   decodeJpeg(bytes,{
+    useTArray:true,formatAsRGBA:false,tolerantDecoding:false,
+    maxResolutionInMP:2048*2048/1_000_000,maxMemoryUsageInMB:96,
+   });
+   return true;
+  }
   if (marker===0xd8 || marker===0xd9 || marker===0x00) return false;
   const length=bytes[position]*256+bytes[position+1];
   if (length<2 || position+length>bytes.length) return false;
@@ -125,18 +135,43 @@ async function claimEdit(db,userId,requestId,now,identity) {
 // USD per million tokens equals microdollars per token. Use the published standard
 // tariff for the fixed Sunburst model without subtracting cache discounts. For this
 // USD credit grant the campaign counts US$1 as €1 and rounds each edit up to a cent.
-function accountedUsage(result) {
+function accountedUsage(result,{rejected=false}={}) {
  const usage=result.usage;
  if (!usage || result.svg_usage!=null || (result.model!=null && result.model!==MODEL)) return null;
  const text=usage.input_tokens_details?.text_tokens,image=usage.input_tokens_details?.image_tokens;
  const output=usage.output_tokens,details=usage.output_tokens_details;
  if (![text,image,output,usage.input_tokens,usage.total_tokens].every(n=>Number.isSafeInteger(n)&&n>=0) ||
      text+image!==usage.input_tokens || usage.input_tokens+output!==usage.total_tokens ||
-     text===0 || image===0 || output===0) return null;
+     (!rejected && (text===0 || image===0 || output===0))) return null;
  if (details!=null && (details.text_tokens!==0 || details.image_tokens!==output)) return null;
  const micros=5*text+8*image+30*output;
  if (!Number.isSafeInteger(micros)) return null;
  return {text,image,output,micros,cents:Math.ceil(micros/10000)};
+}
+
+async function settleEdit(db,requestId,usage) {
+ const updated=await db.prepare(`UPDATE rig_start_photo_edits SET
+  text_input_tokens=?,image_input_tokens=?,output_tokens=?,cost_usd_micros=?,cost_eur_cents=?
+  WHERE request_id=? AND cost_eur_cents IS NULL`)
+  .bind(usage.text,usage.image,usage.output,usage.micros,usage.cents,requestId).run();
+ if (updated.meta?.changes!==1) throw Error('settlement');
+}
+
+const invalidImageCodes=new Set(['invalid_image','invalid_image_format','invalid_base64_image',
+ 'image_parse_error','unsupported_image_media_type','image_too_large','image_too_small']);
+const quotaCodes=new Set(['credit_balance_exhausted','insufficient_quota','rate_limit_exceeded',
+ 'organization_usage_limit_exceeded','organization_spend_limit_exceeded','project_spend_limit_exceeded']);
+
+function rejectedUsage(status,result) {
+ const error=result?.error;
+ if (!error || typeof error!=='object' || result.data!=null || result.svg_usage!=null ||
+     (result.model!=null && result.model!==MODEL) || error.usage!=null) return null;
+ if (Object.hasOwn(result,'usage')) return accountedUsage(result,{rejected:true});
+ // Invalid image input and quota rejections precede generation. A moderation
+ // rejection can follow generation, so it needs reported usage to release the slot.
+ const inputRejected=(status===400 || status===422) && invalidImageCodes.has(error.code);
+ if (!inputRejected && !(status===429 && quotaCodes.has(error.code))) return null;
+ return {text:0,image:0,output:0,micros:0,cents:0};
 }
 
 async function editPhoto(input,env,session,network,db) {
@@ -154,10 +189,12 @@ async function editPhoto(input,env,session,network,db) {
    .bind(providerId,input.requestId).run();
  }
  if (!response.ok) {
-  if (response.status===429) {
-   const error=await bounded(response.body,8192,signal)
+  if ([400,403,422,429].includes(response.status)) {
+   const result=await bounded(response.body,8192,signal)
     .then(bytes=>JSON.parse(new TextDecoder().decode(bytes))).catch(()=>null);
-   if (error?.error?.code==='credit_balance_exhausted') throw new SponsorshipExhausted();
+   const usage=rejectedUsage(response.status,result);
+   if (usage) await settleEdit(db,input.requestId,usage);
+   if (response.status===429 && result?.error?.code==='credit_balance_exhausted') throw new SponsorshipExhausted();
   } else {
    void response.body?.cancel().catch(()=>{});
   }
@@ -166,13 +203,7 @@ async function editPhoto(input,env,session,network,db) {
  const bytes=await bounded(response.body,Math.ceil(MAX_OUTPUT/3)*4+16384,signal);
  const result=JSON.parse(new TextDecoder().decode(bytes));
  const usage=accountedUsage(result);
- if (usage) {
-  const updated=await db.prepare(`UPDATE rig_start_photo_edits SET
-   text_input_tokens=?,image_input_tokens=?,output_tokens=?,cost_usd_micros=?,cost_eur_cents=?
-   WHERE request_id=? AND cost_eur_cents IS NULL`)
-   .bind(usage.text,usage.image,usage.output,usage.micros,usage.cents,input.requestId).run();
-  if (updated.meta?.changes!==1) throw Error('settlement');
- }
+ if (usage) await settleEdit(db,input.requestId,usage);
  // A delivered image can still be used if OpenAI omitted usage. The unpriced row
  // retains the sole slot until actual charges can be reconciled.
  const b64=result.data?.[0]?.b64_json;
