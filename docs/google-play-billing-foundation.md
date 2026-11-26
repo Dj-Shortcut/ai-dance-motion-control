@@ -274,3 +274,23 @@ separately. Account deletion, AI reporting and reviewer access remain store gate
 - [Orders](https://developers.google.com/android-publisher/api-ref/rest/v3/orders) and [refund](https://developers.google.com/android-publisher/api-ref/rest/v3/orders/refund): Money, revenue and refund states; no documented refund idempotency key.
 - [Voided list](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases/list) and [resource](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases): window, pagination and quantity refunds.
 - [RTDN](https://developer.android.com/google/play/billing/rtdn-reference), [Pub/Sub push authentication](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions), [service-account OAuth](https://developers.google.com/identity/protocols/oauth2/service-account): notifications, identity and token exchange.
+
+
+### Oude terugbetaalde aankoop in de afgeschermde betaaltest
+
+Een vóór 26 november 2026 opgeslagen, generiek afgekeurde testpoging kan een
+oude echte aankoop bevatten die Google al heeft terugbetaald. Alleen de private
+licentietest mag die begrensd opnieuw lezen: maximaal vijf totale pogingen met
+backoff, dezelfde gebruiker, intent, SKU, accountbinding en tokenhash. Twee verse
+private Google-bewijzen moeten overeenkomen: een echte `CANCELLED` aankoop met
+restitueerbare hoeveelheid nul, en de bijbehorende `REFUNDED` bestelling.
+Daarna schrijft één bewaakte transactie uitsluitend een negatieve markering en
+`cancelled` op de oude intent. Er komt geen testreceipt, tegoed, consume- of
+refundverzoek. De gewone live- en testcreditcontroles blijven gelden.
+
+Alleen de eigen geauthenticeerde teststatus geeft `ignoredCancelledPurchases`
+terug (maximaal vijf). Iedere vermelding bindt tokenhash, product en account aan
+`purchaseMode: live`, `receiverMode: test`, `reason: cancelled_refunded` en het
+verificatietijdstip. Een client mag uitsluitend de exact bijbehorende oude
+`PURCHASED` SDK-vermelding overslaan; pending, onbekende en andere aankopen
+blijven blokkeren. Een statuscontrole start nooit zelfstandig een nieuwe aankoop.

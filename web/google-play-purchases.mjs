@@ -59,6 +59,11 @@ export function notificationPurchaseForGooglePlayProof(proof){
  const data=object(proof)&&proofData.get(proof);if(!data?.notificationPurchase)throw failure('play_proof');return data.notificationPurchase;
 }
 
+// Negative-only authority: never usable as a TEST purchase or credit proof.
+export function cancelledForeignPurchaseForGooglePlayProof(proof){
+ const data=object(proof)&&proofData.get(proof);if(!data?.cancelledForeignPurchase)throw failure('play_proof');return data.cancelledForeignPurchase;
+}
+
 // Only a successful fixed Google lookup can brand a foreign TEST notification.
 // This capability cannot be used as an owned purchase or a credit receipt.
 export function testNotificationForGooglePlayProof(proof){
@@ -66,7 +71,7 @@ export function testNotificationForGooglePlayProof(proof){
 }
 
 export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',accountKey,siteId,catalog,network,getAccessToken,now=Date.now}={}){
- if(enabled!==true)return Object.freeze({enabled:false,async verify(){throw failure('play_setup')},async inspect(){throw failure('play_setup')},async inspectOwned(){throw failure('play_setup')},async inspectForNotification(){throw failure('play_setup')},async accountId(){throw failure('play_setup')},async consume(){throw failure('play_setup')}});
+ if(enabled!==true)return Object.freeze({enabled:false,async verify(){throw failure('play_setup')},async inspect(){throw failure('play_setup')},async inspectOwned(){throw failure('play_setup')},async inspectCancelledForeignOwned(){throw failure('play_setup')},async inspectForNotification(){throw failure('play_setup')},async accountId(){throw failure('play_setup')},async consume(){throw failure('play_setup')}});
  const products=googlePlayCatalog(catalog);
  if(!['test','live'].includes(mode)||typeof network!=='function'||typeof getAccessToken!=='function'||typeof now!=='function')throw failure('play_setup');
  const byId=new Map(products.map(item=>[item.productId,item]));
@@ -96,13 +101,13 @@ export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',acco
   }
   const proof=Object.freeze({state:'notification_lookup',notificationPurchase});proofData.set(proof,{notificationPurchase,issuer});return proof;
  }
- async function inspectWithBinding(input,savedAccountId=null){
+ async function inspectWithBinding(input,savedAccountId=null,foreignCancellation=false){
   if(!object(input)||Object.keys(input).sort().join(',')!=='productId,purchaseToken,userId'||!USER.test(input.userId||'')||!byId.has(input.productId)||!tokenOk(input.purchaseToken))throw failure('play_input');
   const {userId,productId,purchaseToken}=input,expected=savedAccountId??await accountId(userId);
   const resource=await boundedJson(await request('/purchases/productsv2/tokens/'+encodeURIComponent(purchaseToken)));
   if(resource.kind!=='androidpublisher#productPurchaseV2'||resource.obfuscatedExternalAccountId!==expected)throw failure('play_account');
   const test=Object.hasOwn(resource,'testPurchaseContext');
-  if(mode==='live'&&test||mode==='test'&&(!test||resource.testPurchaseContext?.fopType!=='TEST'))throw failure('play_environment');
+  if(foreignCancellation?(mode!=='test'||test):(mode==='live'&&test||mode==='test'&&(!test||resource.testPurchaseContext?.fopType!=='TEST')))throw failure('play_environment');
   const items=resource.productLineItem;
   if(!Array.isArray(items)||items.length!==1||items[0]?.productId!==productId||!object(items[0].productOfferDetails))throw failure('play_product');
   const offer=items[0].productOfferDetails;
@@ -119,6 +124,11 @@ export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',acco
   const tokenHash=await sha256(purchaseToken),creditsCents=byId.get(productId).creditsCents,inspectionId=crypto.randomUUID();
   const purchase=Object.freeze({state,tokenHash,userId,productId,creditsCents,mode,packageName:GOOGLE_PLAY_PACKAGE,accountId:expected,purchasedAt,orderId:resource.orderId??null,quantity:1,refundableQuantity,consumed,acknowledgementState,inspectionId,verifiedAt});
   const receipt=state==='PURCHASED'&&refundableQuantity===1?Object.freeze({tokenHash,userId,productId,creditsCents,mode,packageName:GOOGLE_PLAY_PACKAGE,accountId:expected,purchasedAt,orderId:resource.orderId??null,consumed,inspectionId,verifiedAt}):null;
+  if(foreignCancellation){
+   if(state!=='CANCELLED'||refundableQuantity!==0||!purchase.orderId)throw failure('play_foreign_cancellation');
+   const cancelledForeignPurchase=Object.freeze({...purchase,mode:'live',receiverMode:'test'});
+   const proof=Object.freeze({state:'cancelled_foreign_purchase'});proofData.set(proof,{cancelledForeignPurchase,issuer});return proof;
+  }
   const proof=Object.freeze({state:'inspected',purchase});proofData.set(proof,{purchase,receipt,purchaseToken,issuer});return proof;
  }
  // Only server-owned immutable intents may provide a historical binding.
@@ -127,6 +137,10 @@ export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',acco
  async function inspectOwned(input,options){
   if(!object(options)||Object.keys(options).join(',')!=='accountId'||!HEX.test(options.accountId??''))throw failure('play_binding');
   return inspectWithBinding(input,options.accountId);
+ }
+ async function inspectCancelledForeignOwned(input,options){
+  if(mode!=='test'||!object(options)||Object.keys(options).join(',')!=='accountId'||!HEX.test(options.accountId??''))throw failure('play_binding');
+  return inspectWithBinding(input,options.accountId,true);
  }
  async function verify(input){
   const inspected=await inspect(input),data=proofData.get(inspected),purchase=data.purchase;
@@ -148,5 +162,5 @@ export function createGooglePlayPurchaseVerifier({enabled=false,mode='test',acco
   data.consumeState='consumed';
   return {state:'consumed'};
  }
- return Object.freeze({enabled:true,mode,products,accountId,inspect,inspectOwned,inspectForNotification,verify,consume});
+ return Object.freeze({enabled:true,mode,products,accountId,inspect,inspectOwned,inspectCancelledForeignOwned,inspectForNotification,verify,consume});
 }
