@@ -22,7 +22,7 @@ async function fixture({extraMigration=true}={}){
  await migrate(db,'./production-schema.sql');
  await db.prepare('CREATE TABLE IF NOT EXISTS rig_play_review_account(id INTEGER PRIMARY KEY,enabled INTEGER,user_id TEXT,subject_hash TEXT,username TEXT,credential_sha256 TEXT,credential_version INTEGER)').run();
  await migrate(db,'./production-migrations/0025_tester_credit_grants.sql');
- if(extraMigration)await migrate(db,'./production-migrations/0026_tester_credit_extra_slot.sql');
+ if(extraMigration){await migrate(db,'./production-migrations/0026_tester_credit_extra_slot.sql');await migrate(db,'./production-migrations/0027_tester_credit_codes.sql');}
  await db.prepare("INSERT INTO rig_payment_environment VALUES(1,'live')").run();
  await db.prepare('INSERT INTO rig_production_tenant VALUES(1,?,?,?,?,?,?,?)').bind('tester-credit-fixture','live',SITE,ORIGIN,BRIDGE,'pfl_TESTER',BRIDGE+'/api/payments/webhook').run();
  const env={DB:legacy,PRODUCTION_DB:db,RIG_PRIVATE_SERVICE_ONLY:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',MOLLIE_LIVE_API_KEY:'live_TESTONLY',RIG_PRODUCTION_MOLLIE_PROFILE:'pfl_TESTER',RIG_PRODUCTION_ENVIRONMENT_ID:'tester-credit-fixture',RIG_PRODUCTION_SITE_ID:SITE,RIG_PRODUCTION_SITE_ORIGIN:ORIGIN,RIG_PRODUCTION_BRIDGE_ORIGIN:BRIDGE,RIG_PRODUCTION_WEBHOOK_URL:BRIDGE+'/api/payments/webhook',RIG_PRODUCTION_PACKAGES:'[]',RIG_PRODUCTION_OWNER_USER_ID:OWNER},now=Date.now();
@@ -150,6 +150,7 @@ test('the additive thirteenth slot preserves an already issued Ad gift and all o
   assert.equal((await f.call()).status,503);assert.equal((await f.call({...next,verification:fresh})).status,503);
   assert.equal((await f.db.prepare('SELECT used_at FROM rig_owner_security_challenges_v2 WHERE id=?').bind(fresh.challengeId).first()).used_at,null);
   await migrate(f.db,'./production-migrations/0026_tester_credit_extra_slot.sql');
+  await migrate(f.db,'./production-migrations/0027_tester_credit_codes.sql');
   assert.deepEqual((await f.db.prepare('SELECT * FROM rig_tester_credit_grants').all()).results,oldGrant.results);assert.deepEqual((await f.db.prepare('SELECT * FROM rig_ledger').all()).results,oldLedger.results);
   for(const previous of oldTriggers.results)assert.deepEqual(await f.db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name=?").bind(previous.name).first(),previous);
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_tester_credit_extra_grants').first()).n,0,'migration grants nothing');

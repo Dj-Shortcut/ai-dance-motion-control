@@ -101,6 +101,12 @@ class RigViewModel internal constructor(
     private val mutable = MutableStateFlow(RigScreenState())
     val billing = RigPlayBilling(app, repository, viewModelScope) { user -> mutable.value.session?.takeIf { it.userId == user }?.funding }
     val state = mutable.asStateFlow()
+    val testerCredits = RigTesterCredits(repository, viewModelScope, onBalance = { balance ->
+        mutable.update { current ->
+            if (current.session?.userId == balance.userId)
+                current.copy(session = balance.copy(funding = current.session.funding)) else current
+        }
+    }, onAccountError = ::showError)
     private var running: Job? = null
     private var poll: Job? = null
     private var fullPrepared: PreparedMediaRefs? = null
@@ -179,6 +185,7 @@ class RigViewModel internal constructor(
         resuming?.cancel()
         balancePolling?.cancel()
         accountRequestJob?.cancel()
+        testerCredits.clear()
         fullPrepared = null
         restoredFullRequest = null
         activeUser = null
@@ -425,6 +432,7 @@ class RigViewModel internal constructor(
         val session = repository.session()
         val config = repository.videoConfig()
         if (repository.store.session()?.userId != session.userId) return
+        testerCredits.accountChanged(session.userId)
         if (activeUser != null && activeUser != session.userId) {
             fullPrepared = null; restoredFullRequest = null; draftRestored = false
             mutable.update { RigScreenState(busy = it.busy, stage = it.stage, progress = it.progress) }
@@ -633,6 +641,7 @@ class RigViewModel internal constructor(
         poll?.cancel()
         resuming?.cancel()
         accountRequestJob?.cancel()
+        testerCredits.clear()
         try {
             repository.logout()
         } finally {
@@ -684,5 +693,5 @@ class RigViewModel internal constructor(
     }
     private fun cropJson(c: NormalizedCrop) = JSONArray(listOf(c.left,c.top,c.right,c.bottom))
     private fun cropFrom(a: JSONArray?) = runCatching { if(a==null) NormalizedCrop.FULL else NormalizedCrop(a.getDouble(0).toFloat(),a.getDouble(1).toFloat(),a.getDouble(2).toFloat(),a.getDouble(3).toFloat()) }.getOrDefault(NormalizedCrop.FULL)
-    override fun onCleared() { billing.close(); super.onCleared() }
+    override fun onCleared() { testerCredits.clear(); billing.close(); super.onCleared() }
 }

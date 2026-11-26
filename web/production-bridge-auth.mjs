@@ -1,7 +1,7 @@
 // Production Sites identity: private payment Worker only, validated BEFORE
 // trusting a subject or request. Uses the same nonce and identity tables as
 // production video; never share these tables with the test database.
-import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesDigest,sitesHmac,sitesPaymentPath,sitesFinancePath,sitesAdministrationPath,sitesOwnerSecurityPath,sitesCustomerSecurityPath,sitesAccountServicePath,sitesInternalAccountActivityPath,sitesInternalNativeAuthorizationPath,sitesStartPhotoPath,sitesPath,sitesRequestBodyLimit,sitesPreparationWrite} from './sites-bridge-protocol.mjs';
+import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesDigest,sitesHmac,sitesPaymentPath,sitesFinancePath,sitesAdministrationPath,sitesOwnerSecurityPath,sitesCustomerSecurityPath,sitesAccountServicePath,sitesInternalAccountActivityPath,sitesInternalNativeAuthorizationPath,sitesStartPhotoPath,sitesTesterCodePath,sitesPath,sitesRequestBodyLimit,sitesPreparationWrite} from './sites-bridge-protocol.mjs';
 import {validateProductionTenant} from './production-tenant.mjs';
 import {isNativeTransport} from './native-passkey.mjs';
 import {createPreparationBudget,preparationRequestBytes,preparationDeniedResponse} from './preparation-budget.mjs';
@@ -14,6 +14,7 @@ function allowed(path,method,allowGeneration,allowFinance,options){
  if(sitesCustomerSecurityPath(path,method))return options.allowCustomerSecurity===true;
  if(sitesAccountServicePath(path,method))return options.allowAccountService===true;
  if(sitesStartPhotoPath(path,method))return options.allowStartPhoto===true;
+ if(sitesTesterCodePath(path,method))return options.allowTesterCreditCodes===true;
  if(sitesAdministrationPath(path,method))return allowFinance;
  if(sitesFinancePath(path,method))return allowFinance;
  return path==='/api/session'&&method==='GET'||sitesPaymentPath(path,method)||allowFinance&&sitesFinancePath(path,method)||allowGeneration&&sitesPath(path,method);

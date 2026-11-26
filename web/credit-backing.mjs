@@ -25,5 +25,11 @@ export function issuedCreditCentsSQL(userExpression){
   WHERE g.user_id=${userExpression} AND g.campaign='play-closed-20261125' AND g.amount_cents=500 AND g.slot=13
    AND g.site_id='appgprj_6aeec13b50448191b88da670dac8aa98' AND (SELECT COUNT(*) FROM rig_tester_credit_grants)=12
    AND NOT EXISTS(SELECT 1 FROM rig_tester_credit_grants original WHERE original.user_id=g.user_id)),0)`;
- return `(${gift}+${paid}+${tester}+${extraTester}+${review})`;
+ const codes=`COALESCE((SELECT SUM(r.amount_cents) FROM rig_tester_credit_code_redemptions r
+  JOIN rig_tester_credit_code_issues i ON i.id=r.issue_id AND i.code_id=r.code_id AND i.site_id=r.site_id AND i.campaign=r.campaign AND i.amount_cents=500 AND i.owner_id<>r.user_id
+  JOIN rig_ledger l ON l.event_id='promo:tester-code:'||r.code_id AND l.user_id=r.user_id AND l.order_id IS NULL AND l.delta=500
+  WHERE r.user_id=${userExpression} AND r.amount_cents=500 AND r.campaign='play-closed-20261125'
+   AND r.site_id='appgprj_6aeec13b50448191b88da670dac8aa98'
+   AND NOT EXISTS(SELECT 1 FROM rig_tester_credit_code_issues newer WHERE newer.code_id=i.code_id AND newer.version>i.version)),0)`;
+ return `(${gift}+${paid}+${tester}+${extraTester}+${codes}+${review})`;
 }
