@@ -49,10 +49,10 @@ import dev.andyarijs.rig.media.*
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 import java.util.Currency
 import androidx.compose.ui.platform.testTag
@@ -806,17 +806,17 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
 private fun seconds(ms: Long) = "%d:%02d".format(Locale.ROOT, ms/60000,(ms/1000)%60)
 /** The legacy recent-job response has no timestamp. Never display raw server data as a date. */
 internal fun historyDate(value: Any?, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? {
-    val instant = when (value) {
-        is Long -> Instant.ofEpochMilli(value)
-        is String -> try {
-            Instant.parse(value)
-        } catch (_: DateTimeParseException) {
-            return null
+    return try {
+        val instant = when (value) {
+            is Long -> Instant.ofEpochMilli(value)
+            is String -> Instant.parse(value)
+            else -> return null
         }
-        else -> return null
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(locale).withZone(zone).format(instant)
+    } catch (_: DateTimeException) {
+        null
     }
-    return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-        .withLocale(locale).withZone(zone).format(instant)
 }
 
 @Composable private fun jobLabel(job: RigJob) = rigString(when (job.state) {

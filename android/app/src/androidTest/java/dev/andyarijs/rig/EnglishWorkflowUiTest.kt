@@ -412,6 +412,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
         check(englishDate.contains("Nov") && englishDate.contains("2026"))
         assertEquals(englishDate, historyDate(java.time.Instant.parse("2026-11-27T13:30:00Z").toEpochMilli(), Locale.US, utc))
         assertEquals(null, historyDate("Datum niet bekend", Locale.US, utc))
+        assertEquals(null, historyDate(java.time.Instant.MAX.toString(), Locale.US, utc))
         NativeViewModelFixture { request ->
             when (request.url.encodedPath.removePrefix("/api/native")) {
                 "/generations/recent" -> 200 to JSONObject().put("job", JSONObject.NULL)
