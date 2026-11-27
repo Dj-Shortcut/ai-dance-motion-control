@@ -133,4 +133,7 @@
     <string name="screen_fal_estimate">Estimated Fal cost: %1$s</string>
     <string name="screen_quote_duration">%1$.1f seconds</string>
     <string name="screen_owner_price_intro">You’ll see the estimated Fal cost before you confirm.</string>
+    <string name="crop_portrait_suggest">Frame my portrait</string>
+    <string name="crop_portrait_finding">Finding your portrait…</string>
+    <string name="crop_portrait_manual">Drag the corners to frame your portrait.</string>
 </resources>

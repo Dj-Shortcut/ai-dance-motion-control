@@ -108,6 +108,7 @@ data class RigQuote(
     val expiresAt: Long?,
     val transferPolicy: String?,
     val raw: JSONObject,
+    val recastImageId: String? = null,
 ) {
     val providerEstimateUsdMicros: Long? get() = if (funding == "owner-provider") raw.safeInteger("providerEstimateUsdMicros") else null
     fun confirmationPayload(): JSONObject = JSONObject().put("quoteId", id).put("idempotencyKey", idempotencyKey)
@@ -139,7 +140,7 @@ data class RigQuote(
             require(if (ownProvider) !value.has("priceCents") && !value.has("currency") && value.optString("providerCurrency") == "USD" && value.safeInteger("providerEstimateUsdMicros") > 0 else cents != null && cents > 0 && value.getString("currency") == "EUR")
             return RigQuote(id, cents, if (ownProvider) null else "EUR", funding, approval, intent, duration,
                 if (value.has("expiresAt")) value.safeInteger("expiresAt") else null,
-                if (edit) TEMPORARY_TRANSFER else null, value)
+                if (edit) TEMPORARY_TRANSFER else null, value, request.imageId.takeIf { request.quality == "human-recast" })
         }
     }
 }

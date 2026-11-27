@@ -91,6 +91,7 @@ if [[ -n ${3:-} ]]; then
         english-play-billing english-failed-video english-create-character english-review-photo
         english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
         english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
+        english-recast-portrait
     )
     for screen in "${screenshots[@]}"; do
         # A missing run-as file can return an error string on stdout while adb succeeds.
@@ -111,9 +112,9 @@ for name in sys.argv[2:]:
 PYIMAGES
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
-    selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
+    selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
     adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/reference-tests.txt"
-    grep -q 'OK (3 tests)' "$screens/reference-tests.txt"
+    grep -q 'OK (4 tests)' "$screens/reference-tests.txt"
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
     adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/privacy-and-message-tests.txt"
     grep -q 'OK (3 tests)' "$screens/privacy-and-message-tests.txt"

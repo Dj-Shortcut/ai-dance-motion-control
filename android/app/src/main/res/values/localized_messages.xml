@@ -418,6 +418,8 @@
 
     <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
     <array name="rig_message_catalog">
+        <item>@string/recast_reference_unchanged</item>
+        <item>@string/recast_recovery_expired</item>
         <item>@string/msg_motion_min_six</item>
         <item>@string/msg_start_min_six</item>
         <item>@string/msg_restore_selection</item>

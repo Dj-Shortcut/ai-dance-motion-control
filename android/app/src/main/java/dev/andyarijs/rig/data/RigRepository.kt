@@ -11,6 +11,7 @@ import java.util.UUID
 /** All balances, prices and job states come from RIG. Sending and recovery are
  * separate operations: a lost response must never start another paid video. */
 class RigRepository internal constructor(private val filesDirectory: File, private val cacheDirectory: File, val store: RigStore, val api: RigApi = RigApi(store)) {
+    internal val recastRecovery = RecastRecovery(store)
     constructor(context: Context) : this(context.applicationContext.filesDir, context.applicationContext.cacheDir, RigSecureStore(context.applicationContext))
     val login = RigLoginManager(store, api)
     private val submitLock = Mutex()
@@ -208,6 +209,7 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
     }
 
     private fun recordJob(user: String, quote: String, intent: String, job: RigJob) {
+        recastRecovery.record(user, quote, job)
         if (job.terminal) store.clearPending(user) else store.savePending(PendingGeneration(user, quote, intent, job.id))
     }
 

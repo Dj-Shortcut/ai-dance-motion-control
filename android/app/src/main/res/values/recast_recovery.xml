@@ -1,0 +1,7 @@
+<resources>
+    <string name="recast_detection_failed">De videodienst herkende geen persoon op dit beeld.</string>
+    <string name="recast_refine_reference">Referentiefoto aanpassen</string>
+    <string name="recast_submitted_photo">Dit beeld kreeg de videodienst</string>
+    <string name="recast_reference_unchanged">Deze referentiefoto is al afgewezen. Pas de uitsnede aan of kies een ander beeld.</string>
+    <string name="recast_recovery_expired">Je bewaarde selectie is verlopen. Kies je bestanden opnieuw.</string>
+</resources>
