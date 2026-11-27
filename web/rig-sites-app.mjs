@@ -146,7 +146,10 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    if(!bytes.byteLength||bytes.byteLength>config.max)return reject(404);
    return new Response(req.method==='HEAD'?null:bytes,{headers:{'content-type':config.type,'content-length':String(bytes.byteLength),'cache-control':'public, max-age=3600','x-content-type-options':'nosniff','referrer-policy':'no-referrer','cross-origin-resource-policy':'same-origin','content-security-policy':config.worker?OCR_WORKER_POLICY:"default-src 'none'; sandbox"}});
   }
-  if(req.method==='GET'&&!url.search){const document=commerceDocument(url.pathname);if(document)return document;}
+  if(req.method==='GET'){
+   const language=url.search===''?'nl':/^\?lang=(nl|en|fr)$/.exec(url.search)?.[1];
+   if(language){const document=commerceDocument(url.pathname,language);if(document)return document;}
+  }
   if(url.pathname==='/mcp'){
    if(url.search)return reject(404);
    const handler=createRigMcp({authenticate:r=>context(r,env),appOrigin:url.origin,prepareFiles,
