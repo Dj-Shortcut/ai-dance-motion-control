@@ -1,0 +1,5 @@
+// Attach the retired module only to this scan. The native app does not depend on it.
+settingsEvaluated { settings ->
+    settings.include ':legacyPlayBilling'
+    settings.project(':legacyPlayBilling').projectDir = new File(settings.settingsDir, 'third_party/android-browser-helper-playbilling')
+}
