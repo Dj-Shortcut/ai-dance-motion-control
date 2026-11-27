@@ -38,7 +38,11 @@ class LocalizedServerMessagesTest {
         assertEquals(en.getString(fallbackId), translateJobFailure(en, job, fallbackId))
         data.put("refundConfirmed", "true")
         assertEquals(en.getString(fallbackId), translateJobFailure(en, job, fallbackId))
+        data.put("error", "Je tegoed is teruggezet.")
+        assertEquals(en.getString(fallbackId), translateJobFailure(en, job, fallbackId))
         data.put("refundConfirmed", true)
+        assertEquals(en.getString(R.string.msg_server_credit_returned), translateJobFailure(en, job, fallbackId))
+        data.remove("error")
         assertEquals(en.getString(R.string.msg_server_prepare_failed) + " " + en.getString(R.string.msg_server_credit_returned),
             translateJobFailure(en, job, fallbackId))
         data.put("funding", "owner-provider")

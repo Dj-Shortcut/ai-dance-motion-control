@@ -139,17 +139,25 @@ internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallb
         else -> null
     }
     if (reason != null) return context.getString(reason)
-    job.raw.optString("error").takeIf(String::isNotBlank)?.let { return translateRigMessage(context, it, fallback) }
-
-    val payload = job.raw.optString("message")
     val ids = RigMessageCatalog.ids(context).messages
+    val ownerFinal = job.state == "failed" && owner && job.raw.opt("finalizationConfirmed") == true
+    val refundFinal = job.state == "failed" && !owner && job.raw.opt("refundConfirmed") == true
+    job.raw.optString("error").takeIf(String::isNotBlank)?.let { error ->
+        val verified = when (ids[error]) {
+            R.string.msg_server_credit_returned -> refundFinal
+            R.string.msg_server_not_sent -> ownerFinal
+            R.string.msg_server_attempt_limit -> ownerFinal || refundFinal
+            else -> true
+        }
+        return if (verified) translateRigMessage(context, error, fallback) else context.getString(fallback)
+    }
+    val payload = job.raw.optString("message")
     if (ids[payload] == R.string.msg_server_provider_closed) return context.getString(R.string.msg_server_provider_closed)
     // Generation sends a two-part public message for a settled preparation failure.
     // Only display the settlement sentence when the corresponding flag confirms it.
     val suffix = when {
-        job.state != "failed" -> return context.getString(fallback)
-        owner && job.raw.opt("finalizationConfirmed") == true -> " Er is geen videogeneratie naar fal verstuurd."
-        !owner && job.raw.opt("refundConfirmed") == true -> " Je tegoed is teruggezet."
+        ownerFinal -> " Er is geen videogeneratie naar fal verstuurd."
+        refundFinal -> " Je tegoed is teruggezet."
         else -> return context.getString(fallback)
     }
     if (!payload.endsWith(suffix)) return context.getString(fallback)
