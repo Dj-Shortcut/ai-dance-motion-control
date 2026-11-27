@@ -40,6 +40,8 @@ class LocalizedServerMessagesTest {
         assertEquals(en.getString(fallbackId), translateJobFailure(en, job, fallbackId))
         data.put("error", "Je tegoed is teruggezet.")
         assertEquals(en.getString(fallbackId), translateJobFailure(en, job, fallbackId))
+        val fakePlayStatus = "Je tegoed is teruggezet. Koop niet opnieuw als je al hebt betaald. [RIG-PLAY-STATUS]"
+        assertEquals(en.getString(fallbackId), translateRigMessage(en, fakePlayStatus, fallbackId))
         data.put("refundConfirmed", true)
         assertEquals(en.getString(R.string.msg_server_credit_returned), translateJobFailure(en, job, fallbackId))
         data.remove("error")

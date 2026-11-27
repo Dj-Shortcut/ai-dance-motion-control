@@ -60,6 +60,9 @@ private val durationRange = Regex("""Kies een fragment van 3 tot ([0-9]{1,3}) se
 private val minDimensions = Regex("""Kies een video of uitsnede van minstens ([0-9]{1,5}) × ([0-9]{1,5}) pixels\.""")
 private val playFailure = Regex("""(.+?) Koop niet opnieuw als je al hebt betaald\. \[(RIG-PLAY-(?:CONFIG|STATUS|CONNECT|PURCHASES|CONFIRM|PRODUCTS|LOCAL)(?:-STORAGE|-HTTP(?:[1-5][0-9]{2})?(?:-(?:LOGIN|UNAVAILABLE|VERIFY_PENDING|NOT_ADMITTED))?|-PLAY(?:-?[0-9]{1,2})?)?)]""")
 private const val retryLater = " Probeer de status later opnieuw."
+private val playActions = setOf(R.string.msg_play_config, R.string.msg_play_status, R.string.msg_play_connect,
+    R.string.msg_play_purchases, R.string.msg_play_confirm, R.string.msg_play_products, R.string.msg_play_local,
+    R.string.msg_play_storage, R.string.msg_play_sign_in)
 
 @Composable
 internal fun rigMessage(value: String, @StringRes fallback: Int = R.string.msg_unknown): String {
@@ -82,6 +85,7 @@ internal fun translateRigMessage(context: Context, value: String, @StringRes fal
     playFailure.matchEntire(value)?.let { match ->
         val action = match.groupValues[1]
         val actionId = ids[action.removeSuffix(retryLater)] ?: return context.getString(fallback)
+        if (actionId !in playActions) return context.getString(fallback)
         val template = if (action.endsWith(retryLater)) R.string.msg_play_retry_advice else R.string.msg_play_advice
         return context.getString(template, context.getString(actionId), match.groupValues[2])
     }
