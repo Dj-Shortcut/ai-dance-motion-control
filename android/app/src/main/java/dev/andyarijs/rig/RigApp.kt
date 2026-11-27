@@ -424,6 +424,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
             val source = if(target == "subject") s.subject else s.motion
             if (source != null) NativeCropDialog(source = source, framePositionMs = if(target == "subject") s.frameMs else s.startMs,
                 initialCrop = if(target == "subject") s.subjectCrop else s.motionCrop,
+                suggestPortrait = target == "subject" && s.quality == "human-recast",
                 onDismiss = { crop = null }, onApply = { model.crop(target == "subject", it); crop = null })
         }
     }

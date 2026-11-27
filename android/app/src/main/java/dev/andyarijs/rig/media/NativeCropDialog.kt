@@ -49,6 +49,7 @@ fun NativeCropDialog(
     source: NativeMediaSource,
     framePositionMs: Long = 0,
     initialCrop: NormalizedCrop = NormalizedCrop.FULL,
+    suggestPortrait: Boolean = false,
     onDismiss: () -> Unit,
     onApply: (NormalizedCrop) -> Unit
 ) {
@@ -56,6 +57,19 @@ fun NativeCropDialog(
     var bitmap by remember(source.uri, framePositionMs) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(source.uri, framePositionMs) { mutableStateOf(false) }
     var crop by remember(source.uri, initialCrop) { mutableStateOf(initialCrop) }
+    var findingPortrait by remember(source, framePositionMs) { mutableStateOf(false) }
+    var noSuggestion by remember(source, framePositionMs) { mutableStateOf(false) }
+    LaunchedEffect(findingPortrait, source, framePositionMs) {
+        if (findingPortrait) {
+            val suggestion = try {
+                DancePhotoChecker(RigMediaPreparer(context)).portraitCrop(source, framePositionMs)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { null }
+            if (suggestion != null) crop = suggestion
+            noSuggestion = suggestion == null
+            findingPortrait = false
+        }
+    }
     LaunchedEffect(source.uri, framePositionMs) {
         try { bitmap = RigMediaPreparer(context).previewBitmap(source, framePositionMs) }
         catch (cancel: CancellationException) { throw cancel }
@@ -78,16 +92,22 @@ fun NativeCropDialog(
                         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val aspect = bitmap!!.width.toFloat() / bitmap!!.height
                             val height = minOf(maxWidth / aspect, 430.dp)
-                            CropCanvas(bitmap!!, crop, { crop = it }, Modifier.width(height * aspect).height(height))
+                            CropCanvas(bitmap!!, crop, { if (!findingPortrait) { crop = it; noSuggestion = false } }, Modifier.width(height * aspect).height(height))
                         }
                     }
                 }
+                if (noSuggestion) Text(rigString(R.string.crop_portrait_manual), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { crop = NormalizedCrop.FULL }) { Text(rigString(R.string.screen_reset_crop)) }
+                    if (suggestPortrait && bitmap != null) {
+                        TextButton(enabled = !findingPortrait, onClick = { noSuggestion = false; findingPortrait = true }) {
+                            Text(rigString(if (findingPortrait) R.string.crop_portrait_finding else R.string.crop_portrait_suggest))
+                        }
+                    }
+                    TextButton(enabled = !findingPortrait, onClick = { crop = NormalizedCrop.FULL; noSuggestion = false }) { Text(rigString(R.string.screen_reset_crop)) }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = bitmap != null && !failed, onClick = { onApply(crop) }) { Text(rigString(R.string.screen_apply_crop)) } },
+        confirmButton = { TextButton(enabled = bitmap != null && !failed && !findingPortrait, onClick = { onApply(crop) }) { Text(rigString(R.string.screen_apply_crop)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(rigString(R.string.rig_cancel)) } }
     )
 }

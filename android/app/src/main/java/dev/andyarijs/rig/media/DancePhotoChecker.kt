@@ -18,6 +18,12 @@ internal class DancePhotoChecker(private val media: RigMediaPreparer) {
     private val processing = Mutex()
 
     suspend fun check(source: NativeMediaSource, frameMs: Long, crop: NormalizedCrop): DancePhotoAssessment =
+        assessDancePose(landmarks(source, frameMs, crop))
+
+    suspend fun portraitCrop(source: NativeMediaSource, frameMs: Long): NormalizedCrop? =
+        suggestPortraitCrop(source.width, source.height, landmarks(source, frameMs, NormalizedCrop.FULL))
+
+    private suspend fun landmarks(source: NativeMediaSource, frameMs: Long, crop: NormalizedCrop): List<DanceLandmark> =
         processing.withLock {
             withContext(Dispatchers.IO) {
                 ensureActive()
@@ -33,9 +39,9 @@ internal class DancePhotoChecker(private val media: RigMediaPreparer) {
                         // in-flight task before releasing either resource or starting another check.
                         val pose = Tasks.await(detector.process(InputImage.fromBitmap(bitmap, 0)))
                         ensureActive()
-                        assessDancePose(pose.allPoseLandmarks.map {
+                        pose.allPoseLandmarks.map {
                             DanceLandmark(it.landmarkType, it.position.x / bitmap.width, it.position.y / bitmap.height, it.inFrameLikelihood)
-                        })
+                        }
                     }
                 } finally { bitmap.recycle() }
             }

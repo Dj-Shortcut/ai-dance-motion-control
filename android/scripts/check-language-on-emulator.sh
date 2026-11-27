@@ -91,7 +91,8 @@ if [[ -n ${3:-} ]]; then
         english-play-billing english-failed-video english-create-character english-review-photo
         english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
         english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
-    )
+        english-recast-portrait
+)
     for screen in "${screenshots[@]}"; do
         # A missing run-as file can return an error string on stdout while adb succeeds.
         if adb shell run-as dev.andyarijs.rig test -s "cache/$screen.png"; then

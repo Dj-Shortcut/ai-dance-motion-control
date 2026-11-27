@@ -101,6 +101,21 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
                 compose.onNodeWithText("In the video").performScrollTo().performClick()
                 compose.onNodeWithText("the person in your photo", substring = true).performScrollTo().assertIsDisplayed()
                 saveScreen("english-recast-scene")
+                compose.onNodeWithText("Continue").performClick()
+                compose.onNodeWithText("More options  +").performScrollTo().performClick()
+                compose.onNodeWithText("Crop your image").performScrollTo().performClick()
+                compose.waitUntil(15_000) {
+                    compose.onAllNodes(hasText("Frame my portrait")).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Frame my portrait").performClick()
+                // The synthetic clip contains only colour blocks. Manual crop stays usable.
+                compose.waitUntil(30_000) {
+                    compose.onAllNodes(hasText("Drag the corners to frame your portrait.")).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Apply crop").assertIsEnabled()
+                saveScreen("english-recast-portrait")
+                compose.onNodeWithText("Cancel").performClick()
+                compose.onNodeWithText("‹  Back").performScrollTo().performClick()
                 compose.onNodeWithText("In your photo").performScrollTo().performClick()
                 compose.onNodeWithText("Continue").performClick()
                 compose.onNodeWithText("Make it yours.").assertIsDisplayed()

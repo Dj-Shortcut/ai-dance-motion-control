@@ -133,4 +133,7 @@
     <string name="screen_fal_estimate">%1$s geraamd Fal-verbruik</string>
     <string name="screen_quote_duration">%1$.1f seconden</string>
     <string name="screen_owner_price_intro">Je ziet de geschatte Fal-kosten voordat je bevestigt.</string>
+    <string name="crop_portrait_suggest">Kadreer mijn portret</string>
+    <string name="crop_portrait_finding">Portret zoeken…</string>
+    <string name="crop_portrait_manual">Sleep de hoeken om je portret te kadreren.</string>
 </resources>
