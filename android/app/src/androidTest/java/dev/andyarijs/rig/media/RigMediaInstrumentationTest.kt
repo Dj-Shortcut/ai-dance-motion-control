@@ -66,6 +66,33 @@ class RigMediaInstrumentationTest {
         } finally { original.delete() }
     }
 
+    @Test fun croppedVideoReferencePreviewMatchesTheSealedJpeg(): Unit = runBlocking {
+        val file = fixture()
+        try {
+            val source = preparer.inspect(Uri.fromFile(file))
+            val crop = NormalizedCrop(.25f, .25f, .75f, .75f)
+            val visible = preparer.previewBitmap(source, 5000, crop, maxSide = 640)
+            val reference = preparer.prepareFrame(source, 5000, crop)
+            try {
+                val jpeg = BitmapFactory.decodeFile(reference.file.absolutePath)
+                try {
+                    assertEquals(visible.width, jpeg.width)
+                    assertEquals(visible.height, jpeg.height)
+                    // Corners verify framing, center verifies the selected moment.
+                    for ((x, y) in listOf(12 to 12, 335 to 12, 12 to 610, 335 to 610, 180 to 320)) {
+                        val seen = visible.getPixel(x, y)
+                        val sent = jpeg.getPixel(x, y)
+                        assertTrue(kotlin.math.abs(Color.red(seen) - Color.red(sent)) < 12)
+                        assertTrue(kotlin.math.abs(Color.green(seen) - Color.green(sent)) < 12)
+                        assertTrue(kotlin.math.abs(Color.blue(seen) - Color.blue(sent)) < 12)
+                    }
+                    val center = jpeg.getPixel(180, 320)
+                    assertTrue(Color.red(center) > 180 && Color.blue(center) > 180 && Color.green(center) < 80)
+                } finally { jpeg.recycle() }
+            } finally { visible.recycle(); reference.file.delete() }
+        } finally { file.delete() }
+    }
+
     @Test fun selectedFrameIsJpegAndMotionIsActuallyTrimmedCroppedH264Aac(): Unit = runBlocking {
         val sourceFile = fixture()
         try {

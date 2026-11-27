@@ -39,4 +39,6 @@
     <string name="rig_your_video">Jouw video</string>
     <string name="rig_reference_video">Bewegingsvideo</string>
     <string name="rig_privacy">Privacy</string>
+    <string name="rig_recast_reference">Jouw referentiefoto voor Recast</string>
+    <string name="rig_selected_crop">Gekozen uitsnede</string>
 </resources>
