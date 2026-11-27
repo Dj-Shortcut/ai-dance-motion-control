@@ -406,6 +406,16 @@
     <string name="msg_api_upload_timeout">De upload duurde te lang. Probeer het bestand opnieuw te uploaden.</string>
     <string name="msg_api_upload_incomplete">Het bestand is niet volledig ontvangen. Upload het opnieuw.</string>
 
+    <string name="msg_api_rig_credit_unavailable">RIG-tegoed is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_login_unavailable">Deze aanmelding kon niet worden klaargezet.</string>
+    <string name="msg_api_quote_confirmation_expired">Deze prijsbevestiging is niet beschikbaar of verlopen.</string>
+    <string name="msg_api_confirm_price">Bevestig eerst de prijs.</string>
+    <string name="msg_api_play_purchase_check">Je Google Play-aankoop wordt gecontroleerd. Koop niet opnieuw voordat de status bekend is.</string>
+    <string name="msg_api_request_not_permitted">Deze aanvraag is niet toegestaan.</string>
+    <string name="msg_api_rig_unavailable">RIG is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_balance_unavailable">Tegoed is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_check_existing_job">De aanvraag kon niet worden afgerond. Controleer eerst je bestaande opdracht.</string>
+
     <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
     <array name="rig_message_catalog">
         <item>@string/msg_motion_min_six</item>
@@ -789,6 +799,15 @@
         <item>@string/msg_api_preparation_pending</item>
         <item>@string/msg_api_upload_timeout</item>
         <item>@string/msg_api_upload_incomplete</item>
+        <item>@string/msg_api_rig_credit_unavailable</item>
+        <item>@string/msg_api_login_unavailable</item>
+        <item>@string/msg_api_quote_confirmation_expired</item>
+        <item>@string/msg_api_confirm_price</item>
+        <item>@string/msg_api_play_purchase_check</item>
+        <item>@string/msg_api_request_not_permitted</item>
+        <item>@string/msg_api_rig_unavailable</item>
+        <item>@string/msg_api_balance_unavailable</item>
+        <item>@string/msg_api_check_existing_job</item>
     </array>
     <array name="rig_media_error_reasons">
         <item>@string/msg_asset_timeout</item>

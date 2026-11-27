@@ -403,4 +403,13 @@
     <string name="msg_api_preparation_pending">RIG is still preparing your files or needs to check them. You’re still signed in. Try again later or contact support through Help.</string>
     <string name="msg_api_upload_timeout">The upload took too long. Try uploading the file again.</string>
     <string name="msg_api_upload_incomplete">RIG received only part of the file. Upload it again.</string>
+    <string name="msg_api_rig_credit_unavailable">RIG credit is temporarily unavailable.</string>
+    <string name="msg_api_login_unavailable">RIG couldn’t prepare this sign-in.</string>
+    <string name="msg_api_quote_confirmation_expired">This price confirmation is unavailable or has expired.</string>
+    <string name="msg_api_confirm_price">Confirm the price first.</string>
+    <string name="msg_api_play_purchase_check">RIG is checking your Google Play purchase. Wait for the purchase status before buying again.</string>
+    <string name="msg_api_request_not_permitted">This request isn’t permitted.</string>
+    <string name="msg_api_rig_unavailable">RIG is temporarily unavailable.</string>
+    <string name="msg_api_balance_unavailable">Credit is temporarily unavailable.</string>
+    <string name="msg_api_check_existing_job">RIG couldn’t finish the request. Check your existing job first.</string>
 </resources>

@@ -403,4 +403,13 @@
     <string name="msg_api_preparation_pending">RIG prépare encore vos fichiers ou doit les vérifier. Votre session est toujours ouverte. Réessayez plus tard ou contactez le support depuis la rubrique d’aide.</string>
     <string name="msg_api_upload_timeout">Le transfert a pris trop de temps. Essayez de renvoyer le fichier.</string>
     <string name="msg_api_upload_incomplete">RIG n’a reçu qu’une partie du fichier. Envoyez-le à nouveau.</string>
+    <string name="msg_api_rig_credit_unavailable">Le crédit RIG est temporairement indisponible.</string>
+    <string name="msg_api_login_unavailable">RIG n’a pas pu préparer cette connexion.</string>
+    <string name="msg_api_quote_confirmation_expired">Cette confirmation du prix est indisponible ou a expiré.</string>
+    <string name="msg_api_confirm_price">Confirmez d’abord le prix.</string>
+    <string name="msg_api_play_purchase_check">RIG vérifie votre achat Google Play. Attendez de connaître son statut avant de l’acheter à nouveau.</string>
+    <string name="msg_api_request_not_permitted">Cette demande n’est pas autorisée.</string>
+    <string name="msg_api_rig_unavailable">RIG est temporairement indisponible.</string>
+    <string name="msg_api_balance_unavailable">Le crédit est temporairement indisponible.</string>
+    <string name="msg_api_check_existing_job">RIG n’a pas pu terminer la demande. Vérifiez d’abord la tâche en cours.</string>
 </resources>
