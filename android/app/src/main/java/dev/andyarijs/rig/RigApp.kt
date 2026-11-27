@@ -170,7 +170,11 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         0 -> rigString(R.string.rig_make_video)
                         1, 2 -> rigString(R.string.rig_continue_flow)
                         3 -> if (s.session == null) rigString(R.string.rig_sign_in_quote) else rigString(R.string.rig_view_price)
-                        else -> if (s.job?.terminal == false) rigString(R.string.rig_check_status) else rigString(R.string.rig_another_video)
+                        else -> when {
+                            s.canRefineReference -> rigString(R.string.recast_refine_reference)
+                            s.job?.terminal == false -> rigString(R.string.rig_check_status)
+                            else -> rigString(R.string.rig_another_video)
+                        }
                     }
                     val enabled = !s.busy && (s.pendingSubmission || when (s.step) {
                         1 -> s.subject != null && s.motion != null
@@ -186,7 +190,11 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         if (s.pendingSubmission) model.checkSubmission() else when (s.step) {
                             0, 1, 2 -> model.step(s.step + 1)
                             3 -> if (s.session == null) onLogin() else model.prepareQuote()
-                            else -> if (s.job?.terminal == false) model.checkStatus() else model.newVideo()
+                            else -> when {
+                                s.canRefineReference -> model.refineReference()
+                                s.job?.terminal == false -> model.checkStatus()
+                                else -> model.newVideo()
+                            }
                         }
                     }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp)) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 }
@@ -341,7 +349,12 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 24.dp))
                             Text(rigString(R.string.screen_lock_screen_help), color = Muted, lineHeight = 22.sp)
                         }
-                        if (job?.state == "failed") Text(rigFailure(job, R.string.screen_result_failed), color = Muted)
+                        if (job?.state == "failed") Text(if (s.canRefineReference) rigString(R.string.recast_detection_failed)
+                            else rigFailure(job, R.string.screen_result_failed), color = Muted)
+                        s.rejectedReference?.let { reference ->
+                            Text(rigString(R.string.recast_submitted_photo), color = Muted, modifier = Modifier.padding(top = 12.dp))
+                            MediaThumbnail(reference, 0, Modifier.fillMaxWidth().height(192.dp))
+                        }
                         if (s.fullAvailable) Text(rigString(R.string.screen_full_saved), color = Muted, modifier = Modifier.padding(top = 12.dp))
                         if (s.draftLookupFailed) {
                             Text(rigString(R.string.screen_full_check_failed), color = Muted)

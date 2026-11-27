@@ -50,6 +50,7 @@ data class RigScreenState(
     val error: String? = null, val quote: RigQuote? = null, val job: RigJob? = null,
     val pendingSubmission: Boolean = false,
     val quotedReference: NativeMediaSource? = null,
+    val canRefineReference: Boolean = false, val rejectedReference: NativeMediaSource? = null,
     val result: File? = null, val fullAvailable: Boolean = false,
     val draftLookupFailed: Boolean = false,
     val history: List<RigJob> = emptyList(), val showHistory: Boolean = false,
@@ -508,6 +509,7 @@ class RigViewModel internal constructor(
         check(quality != null && quality in s.config.qualities) { "Deze verwerking is nog niet beschikbaar voor je account." }
         check(s.prompt.isNotBlank()) { "Beschrijf eerst wat je wilt zien." }
         restoredFullRequest?.let { request ->
+            if (request.quality == "human-recast") checkReference(session, imageId = request.imageId, cachedUri = s.subject?.uri?.toString())
             mutable.update { it.copy(stage = "Je volledige video berekenen") }
             readyQuote(repository.quote(request.copy(prompt = s.prompt), session), false, session,
                 s.subject.takeIf { request.quality == "human-recast" })
@@ -517,6 +519,11 @@ class RigViewModel internal constructor(
         val motion = s.motion ?: error("Kies de bewegingsvideo.")
         if(s.quality == "human-recast") check(s.duration in 6..15 && s.startMs + s.duration * 1000L <= motion.durationMs && s.keepSound) { "Kies voor deze bewerking een fragment van 6 tot 15 seconden met het originele geluid." }
         val primary = if (subject.isVideo) media.prepareFrame(subject, s.frameMs, s.subjectCrop) else media.prepareImage(subject, s.subjectCrop)
+        if (quality == "human-recast") {
+            // If only the sealed JPEG survived, re-encoding it unedited changes bytes without changing the reference.
+            val unedited = subject.uri.toString().takeIf { !subject.isVideo && s.subjectCrop == NormalizedCrop.FULL }
+            checkReference(session, primary.revision, cachedUri = unedited)
+        }
         val face = s.face?.takeIf { s.quality == "pro" }?.let { media.prepareImage(it) }
         val angles = s.angles.takeIf { s.quality == "pro" }.orEmpty().map { media.prepareImage(it) }
         val full = media.prepareMotion(motion, s.startMs, s.duration, s.motionCrop, s.keepSound,
@@ -547,6 +554,9 @@ class RigViewModel internal constructor(
         repository.api.checkSession(session)
         mutable.update { it.copy(quote = quote, quotedReference = quotedReference, fullAvailable = trial, needsRegistration = quote.funding == "credits" && !device.optBoolean("configured")) }
     }
+    private fun checkReference(session: NativeAuthSession, digest: String? = null, imageId: String? = null, cachedUri: String? = null) {
+        check(!repository.recastRecovery.rejects(session.userId, digest, imageId, cachedUri)) { "Deze referentiefoto is al afgewezen. Pas de uitsnede aan of kies een ander beeld." }
+    }
 
     suspend fun register(activity: Activity) {
         if (mutable.value.busy) return
@@ -560,13 +570,28 @@ class RigViewModel internal constructor(
         mutable.update { it.copy(busy = true, stage = "Bevestig op je apparaat", error = null) }
         try {
             val verification = if(q.funding in setOf("credits", "owner-provider")) security.verify(activity, q) else null
+            val state = mutable.value
+            if (q.recastImageId != null && state.quotedReference != null) {
+                val session = repository.requireSession()
+                check(state.session?.userId == session.userId && state.quote == q) { "Je account is gewijzigd. Open je opdracht opnieuw." }
+                val reference = state.quotedReference.uri
+                val digest = withContext(Dispatchers.IO) { sha256(File(requireNotNull(reference.path))) }
+                repository.api.checkSession(session)
+                checkReference(session, digest, q.recastImageId)
+                val selection = draftSnapshot(state)
+                fullPrepared?.takeIf { Uri.fromFile(it.primary.file) == reference }?.let {
+                    selection.put("preparedMotion", Uri.fromFile(it.motion.file).toString())
+                }
+                repository.recastRecovery.remember(session.userId, q.id, q.recastImageId, selection, reference.toString(), digest)
+            }
             mutable.update { it.copy(stage = "Naar RIG sturen") }
             accept(repository.submit(q, verification))
         } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) }
         finally { mutable.update { it.copy(busy = false) } }
     }
     private fun accept(job: RigJob) {
-        mutable.update { it.copy(job = job, step = 4, quote = null, showHistory = false, result = null, fullAvailable = false, draftLookupFailed = false) }
+        mutable.update { it.copy(job = job, step = 4, quote = null, quotedReference = null, canRefineReference = false, rejectedReference = null,
+            showHistory = false, result = null, fullAvailable = false, draftLookupFailed = false) }
         poll?.cancel()
         poll = viewModelScope.launch {
             try {
@@ -578,11 +603,38 @@ class RigViewModel internal constructor(
                     mutable.update { if (it.job?.id == current.id) it.copy(result = result) else it }
                     checkDraftAvailability(current.id)
                 }
+                if (current.state == "failed") loadRejectedReference(current)
                 val freshSession = repository.session(); mutable.update { it.copy(session = freshSession.copy(funding = it.config?.funding ?: freshSession.funding)) }; restartBalancePolling()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) }
         }
     }
     fun open(job: RigJob) = accept(job)
+    private suspend fun loadRejectedReference(job: RigJob) {
+        val session = repository.requireSession()
+        val record = repository.recastRecovery.rejectedJob(session.userId, job) ?: return
+        val file = Uri.parse(record.getString("jpeg"))
+        val reference = withContext(Dispatchers.IO) {
+            val cached = file.path?.let(::File)
+            try {
+                if (file.scheme != "file" || cached?.isFile != true || sha256(cached) != record.getString("sha256")) null
+                else media.inspect(file)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        }
+        currentCoroutineContext().ensureActive()
+        repository.api.checkSession(session)
+        mutable.update { if (it.job?.id == job.id && it.session?.userId == session.userId)
+            it.copy(canRefineReference = true, rejectedReference = reference) else it }
+    }
+
+    fun refineReference() = work("Je selectie terughalen") {
+        val state = mutable.value
+        val job = state.job ?: return@work
+        val session = repository.requireSession()
+        val record = repository.recastRecovery.rejectedJob(session.userId, job)
+            ?: error("Je bewaarde selectie is verlopen. Kies je bestanden opnieuw.")
+        restoreDraft(recovery = record.getJSONObject("selection"), expectedJob = job.id, fallback = state.rejectedReference)
+        if (mutable.value.job == null && mutable.value.session?.userId == session.userId) persistDraft()
+    }
     fun retryDraftLookup() = work("Je volledige selectie controleren") {
         val state = mutable.value
         if (state.draftLookupFailed && state.result != null) state.job?.let { checkDraftAvailability(it.id) }
@@ -657,7 +709,7 @@ class RigViewModel internal constructor(
             fullPrepared = null
             restoredFullRequest = null
             mutable.value = RigScreenState()
-            user?.let { repository.store.write("draft-$it", null) }
+            user?.let { repository.store.write("draft-$it", null); repository.recastRecovery.clear(it) }
             repository.store.write("draft-anonymous", null)
             repository.store.write("draft-login", null)
         }
@@ -672,31 +724,49 @@ class RigViewModel internal constructor(
         }
     }
     private fun persistDraft() {
-        val user = mutable.value.session?.userId
-        val key = if(user == null) "draft-anonymous" else "draft-$user"
         val s = mutable.value
-        repository.store.write(key, JSONObject().put("expiresAt", System.currentTimeMillis() + 86400000)
+        val user = s.session?.userId
+        val key = if(user == null) "draft-anonymous" else "draft-$user"
+        repository.store.write(key, draftSnapshot(s))
+    }
+    private fun draftSnapshot(s: RigScreenState): JSONObject =
+        JSONObject().put("expiresAt", System.currentTimeMillis() + 86400000)
             .put("subject", s.subject?.uri?.toString()).put("motion", s.motion?.uri?.toString())
             .put("frameMs", s.frameMs).put("startMs", s.startMs).put("duration", s.duration).put("step", s.step.coerceIn(0,3))
             .put("subjectCrop", cropJson(s.subjectCrop)).put("motionCrop", cropJson(s.motionCrop))
             .put("prompt", s.prompt).put("quality", s.quality ?: JSONObject.NULL).put("keepSound", s.keepSound).put("trial", s.trial)
-            .apply { if (user != null && user == activeUser) put("fullRequest", restoredFullRequest?.toJson()) }
-            .put("face", s.face?.uri?.toString()).put("angles", JSONArray(s.angles.map { it.uri.toString() })))
-    }
-    private suspend fun restoreDraft(anonymousKey: String? = null) {
+            .apply { if (s.session != null && s.session.userId == activeUser) put("fullRequest", restoredFullRequest?.toJson()) }
+            .put("face", s.face?.uri?.toString()).put("angles", JSONArray(s.angles.map { it.uri.toString() }))
+    private suspend fun restoreDraft(anonymousKey: String? = null, recovery: JSONObject? = null, expectedJob: String? = null,
+        fallback: NativeMediaSource? = null) {
         val user = mutable.value.session?.userId
         val key = if(anonymousKey == "draft-anonymous" && user == null) anonymousKey else user?.let { "draft-$it" } ?: return
-        val d = repository.store.read(key) ?: return
-        if (d.optLong("expiresAt") <= System.currentTimeMillis()) { repository.store.write(key, null); return }
+        val d = recovery ?: repository.store.read(key) ?: return
+        if (recovery == null && d.optLong("expiresAt") <= System.currentTimeMillis()) { repository.store.write(key, null); return }
         suspend fun source(key: String): NativeMediaSource? = d.optString(key).takeIf { it.isNotBlank() && it != "null" }?.let { runCatching { media.inspect(Uri.parse(it)) }.getOrNull() }
-        val subject = source("subject"); val motion = source("motion"); val face = source("face")
+        val original = source("subject")
+        val subject = original ?: fallback
+        val originalMotion = source("motion")
+        val motion = originalMotion ?: if (recovery != null) source("preparedMotion") else null
+        val face = source("face")
         val angles = d.optJSONArray("angles")?.let { a -> (0 until min(3, a.length())).mapNotNull { n -> runCatching { media.inspect(Uri.parse(a.getString(n))) }.getOrNull() } } ?: emptyList()
         currentCoroutineContext().ensureActive()
         if (mutable.value.session?.userId != user || repository.store.session()?.userId != user) return
+        if (expectedJob != null && mutable.value.job?.id != expectedJob) return
         restoredFullRequest = if (user == null) null else d.optJSONObject("fullRequest")?.let(RigQuoteRequest::fromJson)
         val hasSelection = restoredFullRequest != null || (subject != null && motion != null)
         val quality = if (d.has("quality") && d.isNull("quality")) null else d.optString("quality", "pro")
-        mutable.update { it.copy(step = if (hasSelection) d.optInt("step",1) else 0, subject = subject, motion = motion, face = face, angles = if(face!=null) angles else emptyList(), frameMs = selectedFrame(subject, d.optLong("frameMs")), startMs = d.optLong("startMs"), duration = d.optInt("duration",5), subjectCrop = cropFrom(d.optJSONArray("subjectCrop")), motionCrop = cropFrom(d.optJSONArray("motionCrop")), prompt = d.optString("prompt"), quality = quality, keepSound = d.optBoolean("keepSound",true), trial = d.optBoolean("trial")) }
+        mutable.update {
+            val restored = it.copy(step = if (hasSelection) d.optInt("step",1) else 0, subject = subject, motion = motion,
+                face = face, angles = if(face!=null) angles else emptyList(), frameMs = selectedFrame(subject, d.optLong("frameMs")),
+                startMs = if (originalMotion == null) 0L else d.optLong("startMs"), duration = d.optInt("duration",5),
+                subjectCrop = if (original == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("subjectCrop")),
+                motionCrop = if (originalMotion == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("motionCrop")),
+                prompt = d.optString("prompt"), quality = quality, keepSound = d.optBoolean("keepSound",true), trial = d.optBoolean("trial"))
+            if (recovery == null) restored else restored.copy(step = 1, subjectRevision = it.subjectRevision + 1,
+                job = null, result = null, quote = null, canRefineReference = false, rejectedReference = null,
+                fullAvailable = false, draftLookupFailed = false, startPhotoPreview = null)
+        }
     }
     private fun cropJson(c: NormalizedCrop) = JSONArray(listOf(c.left,c.top,c.right,c.bottom))
     private fun cropFrom(a: JSONArray?) = runCatching { if(a==null) NormalizedCrop.FULL else NormalizedCrop(a.getDouble(0).toFloat(),a.getDouble(1).toFloat(),a.getDouble(2).toFloat(),a.getDouble(3).toFloat()) }.getOrDefault(NormalizedCrop.FULL)

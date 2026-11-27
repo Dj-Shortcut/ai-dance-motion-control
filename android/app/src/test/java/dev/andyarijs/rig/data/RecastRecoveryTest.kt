@@ -1,0 +1,71 @@
+package dev.andyarijs.rig.data
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class RecastRecoveryTest {
+    private val store = object : RigStore {
+        val records = mutableMapOf<String, String>()
+        override fun read(name: String) = records[name]?.let(::JSONObject)
+        override fun write(name: String, value: JSONObject?) {
+            if (value == null) records.remove(name) else records[name] = value.toString()
+        }
+    }
+    private var now = 100L
+    private val recovery = RecastRecovery(store) { now }
+    private val digest = "a".repeat(64)
+    private val ref = "file:///cache/sealed-reference.jpg"
+    private fun save(quote: String = "quote") = recovery.remember("owner", quote, "image-1",
+        JSONObject().put("subject", "content://original-video").put("frameMs", 1550), ref, digest)
+    private fun job(id: String, state: String, failure: String = "provider_subject_not_detected") =
+        RigJob.fromJson(JSONObject().put("id", id).put("state", state).put("failureCode", failure).put("finalizationConfirmed", true))
+
+    @Test fun onlyTheObservedRejectionIsBoundAcrossRestart() {
+        save()
+        val failed = job("my-job", "failed")
+        val queued = job("my-job", "queued")
+        assertFalse(recovery.rejects("owner", digest))
+        assertNull(recovery.rejectedJob("owner", failed))
+        recovery.record("owner", "quote", queued)
+        recovery.record("owner", "quote", job("wrong-job", "failed"))
+        assertFalse(recovery.rejects("owner", digest))
+        val reopened = RecastRecovery(store) { now }
+        val data = reopened.rejectedJob("owner", failed)!!
+        assertEquals(1550, data.getJSONObject("selection").getInt("frameMs"))
+        assertEquals(ref, data.getString("jpeg"))
+        assertTrue(reopened.rejects("owner", digest))
+        assertTrue(reopened.rejects("owner", imageId = "image-1"))
+        assertTrue(reopened.rejects("owner", cachedUri = ref))
+        assertFalse(reopened.rejects("owner", "b".repeat(64)))
+        assertFalse(reopened.rejects("other", digest))
+        assertNull(reopened.rejectedJob("other", failed))
+        assertNull(reopened.rejectedJob("owner", job("wrong-job", "failed")))
+    }
+
+    @Test fun confirmedSubmissionReconciliationRetainsTheExactQuoteAndExpiresWithoutTouchingASibling() {
+        save("old")
+        val failed = job("earlier", "failed")
+        recovery.record("owner", "old", failed)
+        now += 50_000
+        save("new")
+        val newer = job("later", "failed")
+        recovery.record("owner", "new", newer)
+        now += 86_400_000 - 50_000
+        assertNull(recovery.rejectedJob("owner", failed))
+        assertNotNull(recovery.rejectedJob("owner", newer))
+        recovery.clear("owner")
+        assertNull(recovery.rejectedJob("owner", newer))
+        assertFalse(recovery.rejects("owner", digest))
+        assertNull(store.read("recast-recovery-owner"))
+    }
+
+    @Test fun otherProviderFailuresAndCompletedJobsDoNotBlockTheImage() {
+        for ((state, reason) in listOf("failed" to "provider_input_unavailable", "completed" to "")) {
+            save()
+            recovery.record("owner", "quote", job("my-job", state, reason))
+            assertFalse(recovery.rejects("owner", digest))
+            assertNull(store.read("recast-recovery-owner"))
+        }
+    }
+}
