@@ -46,6 +46,15 @@ silently bypass extraction. Swift uses the actual `macos/build.sh` and
 `macos/test.sh` scripts on macOS instead of asking autobuild to find a project
 that does not exist.
 
+The Android scan can bootstrap downloaded dependencies from the repository's
+existing main/Android Gradle cache. This consumer always reads caches and never
+writes them; its archive paths match the trusted producer's cache version.
+Because that manifest can also restore compiled scripts or transforms, a tested
+mandatory guard removes every cache entry except `caches/modules-2` with downloads
+before CodeQL initialization or any Gradle invocation. The wrapper
+distribution retains its pinned SHA-256. An empty cache still proceeds to the
+full build; Maven throttling remains a real failure, never a skipped compilation.
+
 All four matrix entries use CodeQL v4 pinned to a commit, the existing default
 query suite and stable language categories. This workflow does not deploy, use
 provider credentials, sign with a release key, or generate a paid video.
