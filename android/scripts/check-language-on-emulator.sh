@@ -82,15 +82,39 @@ PY
 
 if [[ -n ${3:-} ]]; then
     adb install "$3"
-    adb shell am instrument -w -e class dev.andyarijs.rig.EnglishWorkflowUiTest dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/english-workflows.txt"
-    for screen in english-pro-23s-advice english-pro-23s-choices; do
-        adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
-        test -s "$screens/$screen.png"
+    app_tests=dev.andyarijs.rig
+    english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
+    adb shell am instrument -w -e class "$english_tests" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/english-workflows.txt"
+    screenshots=(
+        english-pro-23s-advice english-pro-23s-choices english-select-files english-more-options
+        english-crop english-placement english-reference-angles english-recast-scene english-test-code english-credit-receipt english-price-consent
+        english-play-billing english-failed-video english-create-character english-review-photo
+        english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
+        english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
+    )
+    for screen in "${screenshots[@]}"; do
+        # A missing run-as file can return an error string on stdout while adb succeeds.
+        if adb shell run-as dev.andyarijs.rig test -s "cache/$screen.png"; then
+            adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
+        fi
     done
-    grep -q 'OK (6 tests)' "$screens/english-workflows.txt"
+    grep -q 'OK (14 tests)' "$screens/english-workflows.txt"
+    python3 - "$screens" "${screenshots[@]}" <<'PYIMAGES'
+from pathlib import Path
+import sys
+
+for name in sys.argv[2:]:
+    file = Path(sys.argv[1]) / (name + ".png")
+    with file.open("rb") as image:
+        if image.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("Invalid screenshot: " + str(file))
+PYIMAGES
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
     adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/reference-tests.txt"
     grep -q 'OK (3 tests)' "$screens/reference-tests.txt"
+    selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
+    adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/privacy-and-message-tests.txt"
+    grep -q 'OK (3 tests)' "$screens/privacy-and-message-tests.txt"
 fi

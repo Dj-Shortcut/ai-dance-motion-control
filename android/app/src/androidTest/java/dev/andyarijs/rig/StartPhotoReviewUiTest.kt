@@ -83,7 +83,7 @@ class StartPhotoReviewUiTest : DutchRigUiTest() {
                 compose.onNodeWithText("naar OpenAI", substring = true).assertIsDisplayed()
                 val original = fixture.model.state.value.subject?.uri
                 compose.onNodeWithTag("rig-start-photo-description").performTextInput("Maak de foto lichter")
-                compose.onNodeWithText("Maak foto").performClick()
+                compose.onNodeWithText("Bewerkingen toepassen").performClick()
                 val ready = fixture.awaitState { it.startPhotoPreview != null && !it.busy }
                 assertEquals(original, ready.subject?.uri)
                 compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Voorbeeld van je startfoto").fetchSemanticsNodes().isNotEmpty() }

@@ -320,6 +320,102 @@
     <string name="msg_play_advice">%1$s Koop niet opnieuw als je al hebt betaald. [%2$s]</string>
     <string name="msg_unknown">RIG kon geen verdere details geven. Controleer de status voordat je het opnieuw probeert.</string>
 
+    <string name="msg_api_check_file">Controleer je bestand.</string>
+    <string name="msg_api_origin_denied">Ongeldige oorsprong.</string>
+    <string name="msg_asset_temporarily_unavailable">Bestand tijdelijk niet beschikbaar.</string>
+    <string name="msg_asset_timeout">De verwerking duurde te lang. Probeer later opnieuw.</string>
+    <string name="msg_asset_size">Dit bestand is te groot om te verwerken.</string>
+    <string name="msg_asset_input">Het bestand kon niet worden ingelezen.</string>
+    <string name="msg_asset_storage">Het voorbereide bestand kon niet veilig worden opgeslagen.</string>
+    <string name="msg_asset_image">Het beeld kon niet worden voorbereid. Controleer de uitsnede en resolutie.</string>
+    <string name="msg_asset_frame_rate">De beeldsnelheid van deze video kan niet worden verwerkt.</string>
+    <string name="msg_asset_duration">De duur van de verwerkte video kon niet worden gecontroleerd.</string>
+    <string name="msg_asset_rounding">De tijdinformatie van de verwerkte video verschilt licht.</string>
+    <string name="msg_asset_timing_mismatch">De tijdinformatie van de verwerkte video komt niet overeen.</string>
+    <string name="msg_asset_too_short">De verwerkte video is korter dan drie seconden.</string>
+    <string name="msg_asset_too_long">De verwerkte video is langer dan dertig seconden.</string>
+    <string name="msg_asset_dimensions">De afmetingen van de verwerkte video zijn niet geschikt.</string>
+    <string name="msg_asset_format">De verwerkte video heeft een niet-ondersteund formaat.</string>
+    <string name="msg_asset_capture_saved">De verwerkte video is tijdelijk privé opgeslagen voor onderzoek.</string>
+    <string name="msg_asset_capture_exists">Er staat al een video klaar voor privéonderzoek.</string>
+    <string name="msg_asset_capture_uncertain">De tijdelijke opslag voor onderzoek kon niet worden bevestigd.</string>
+    <string name="msg_asset_verify">De verwerkte video kon niet volledig worden gecontroleerd.</string>
+    <string name="msg_asset_transform">Cloudflare kon de video niet verwerken.</string>
+    <string name="msg_asset_prepare">Het bestand kon niet worden voorbereid.</string>
+    <string name="msg_asset_diagnostic">De privé-mediadienst gaf geen bruikbare foutinformatie.</string>
+    <string name="msg_api_try_later">Probeer later opnieuw.</string>
+    <string name="msg_asset_image_size">Het beeld moet minstens 340 × 340 pixels zijn en passende verhoudingen hebben.</string>
+    <string name="msg_asset_connection">De verbinding met de privé-mediadienst is mislukt.</string>
+    <string name="msg_asset_response">Het antwoord van de privé-mediadienst kon niet worden gelezen.</string>
+    <string name="msg_api_service">Dienst niet beschikbaar.</string>
+    <string name="msg_api_method">Methode niet toegestaan.</string>
+    <string name="msg_api_assets">Bestanden niet beschikbaar.</string>
+    <string name="msg_api_generation">Videogeneratie is nog niet beschikbaar.</string>
+    <string name="msg_api_asset">Bestand niet beschikbaar.</string>
+    <string name="msg_api_draft_missing">Je bewaarde bestanden zijn niet beschikbaar. Er is geen video gestart.</string>
+    <string name="msg_api_preparation_balance">Koop eerst RIG-tegoed om bestanden voor te bereiden.</string>
+    <string name="msg_api_credit_review">Je tegoed wordt gecontroleerd.</string>
+    <string name="msg_api_preparation_limit">Je limiet voor bestandsvoorbereiding is bereikt. Probeer later opnieuw of neem contact op via Hulp.</string>
+    <string name="msg_api_preparation_unavailable">Bestandsvoorbereiding is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_payment_test_denied">Geen toegang tot de RIG-betaaltest.</string>
+    <string name="msg_api_payment_test_unavailable">De RIG-betaaltest is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_license_test_unavailable">De geïsoleerde Google Play-licentietest is niet beschikbaar.</string>
+    <string name="msg_api_test_balance">Je gratis testtegoed is hiervoor niet voldoende. Kies een kortere video of Standaard.</string>
+    <string name="msg_api_video_credit_limit">Deze video valt buiten de ingestelde videolimiet of je account wordt gecontroleerd.</string>
+    <string name="msg_api_credit_insufficient_or_review">Je beschikbare RIG-tegoed is hiervoor niet voldoende of je account wordt gecontroleerd.</string>
+    <string name="msg_api_video_unavailable">Videogeneratie is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_invalid_clip">Kies een geldig fragment.</string>
+    <string name="msg_api_invalid_clip_duration">Kies een geldig fragment binnen de videolimiet.</string>
+    <string name="msg_api_test_two_videos">Je gratis test biedt maximaal twee videopogingen van 3 tot 10 seconden.</string>
+    <string name="msg_api_too_many_requests">Te veel aanvragen.</string>
+    <string name="msg_api_provider_video_limit">Dit fragment valt buiten de ingestelde Fal-limiet per video. Kies een korter fragment.</string>
+    <string name="msg_api_check_size">Controleer de bestandsgrootte.</string>
+    <string name="msg_api_check_page">Controleer de pagina.</string>
+    <string name="msg_api_test_clip_selection">Kies voor je test een fragment van 3 tot 10 seconden en één foto, zonder extra close-up of hoeken.</string>
+    <string name="msg_api_current_price_limit">De actuele fal-prijs is niet beschikbaar of valt buiten de testlimiet.</string>
+    <string name="msg_api_admin_check">Controleer de beheerwijziging.</string>
+    <string name="msg_api_extra_passkey">Gebruik de onafhankelijke beheerprocedure om een extra passkey toe te voegen.</string>
+    <string name="msg_api_test_activate">Deze testcode kan niet worden geactiveerd.</string>
+    <string name="msg_api_test_review">Testtegoed is tijdelijk niet beschikbaar. Controleer de uitkomst voordat je opnieuw probeert.</string>
+    <string name="msg_api_code_request">Controleer de codeaanvraag: eenmalig €5 per testcode.</string>
+    <string name="msg_api_code_used">Deze code is al ingewisseld en kan niet worden vervangen.</string>
+    <string name="msg_api_code_review">Deze codeaanvraag moet worden gecontroleerd.</string>
+    <string name="msg_api_code_issue_denied">Dit beheerdersaccount kan geen testcode uitgeven.</string>
+    <string name="msg_api_code_issue_unconfirmed">Geen nieuwe code bevestigd. Vernieuw het overzicht; de code of het resterende testbudget kan gewijzigd zijn.</string>
+    <string name="msg_api_too_many_attempts">Te veel pogingen. Probeer later opnieuw.</string>
+    <string name="msg_media_check_structure">containerstructuur</string>
+    <string name="msg_media_check_header">videoheader</string>
+    <string name="msg_media_check_tracks">videosporen</string>
+    <string name="msg_media_check_codec">videocodec</string>
+    <string name="msg_media_check_dimensions">afmetingen</string>
+    <string name="msg_media_check_fps">beeldsnelheid</string>
+    <string name="msg_media_check_duration">duur</string>
+    <string name="msg_media_check_samples">beeldtabellen</string>
+    <string name="msg_media_check_edit">tijdspoor</string>
+    <string name="msg_media_check_edit_layout">opbouw van tijdspoor</string>
+    <string name="msg_media_check_edit_start">begin van tijdspoor</string>
+    <string name="msg_media_check_edit_rate">snelheid van tijdspoor</string>
+    <string name="msg_media_check_edit_timing">timing van tijdspoor</string>
+    <string name="msg_media_check_edit_duration">duur van tijdspoor</string>
+    <string name="msg_media_check_verification">eindcontrole</string>
+    <string name="msg_media_checks">%1$s Controlepunten: %2$s.</string>
+    <string name="msg_media_timing">%1$s Beeldtijd: %2$s s; videoheader: %3$s s; %4$d beelden.</string>
+
+    <string name="msg_api_request_unavailable">RIG-aanvraag niet beschikbaar.</string>
+    <string name="msg_api_preparation_pending">Bestandsvoorbereiding is nog bezig of moet worden nagekeken. Je bent nog aangemeld. Probeer later opnieuw of neem contact op via Hulp.</string>
+    <string name="msg_api_upload_timeout">De upload duurde te lang. Probeer het bestand opnieuw te uploaden.</string>
+    <string name="msg_api_upload_incomplete">Het bestand is niet volledig ontvangen. Upload het opnieuw.</string>
+
+    <string name="msg_api_rig_credit_unavailable">RIG-tegoed is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_login_unavailable">Deze aanmelding kon niet worden klaargezet.</string>
+    <string name="msg_api_quote_confirmation_expired">Deze prijsbevestiging is niet beschikbaar of verlopen.</string>
+    <string name="msg_api_confirm_price">Bevestig eerst de prijs.</string>
+    <string name="msg_api_play_purchase_check">Je Google Play-aankoop wordt gecontroleerd. Koop niet opnieuw voordat de status bekend is.</string>
+    <string name="msg_api_request_not_permitted">Deze aanvraag is niet toegestaan.</string>
+    <string name="msg_api_rig_unavailable">RIG is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_balance_unavailable">Tegoed is tijdelijk niet beschikbaar.</string>
+    <string name="msg_api_check_existing_job">De aanvraag kon niet worden afgerond. Controleer eerst je bestaande opdracht.</string>
+
     <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
     <array name="rig_message_catalog">
         <item>@string/msg_motion_min_six</item>
@@ -636,5 +732,120 @@
         <item>@string/msg_provider_input_unavailable</item>
         <item>@string/msg_provider_billing_locked</item>
         <item>@string/msg_provider_owner_billing_locked</item>
+        <item>@string/msg_api_check_file</item>
+        <item>@string/msg_api_origin_denied</item>
+        <item>@string/msg_asset_temporarily_unavailable</item>
+        <item>@string/msg_asset_timeout</item>
+        <item>@string/msg_asset_size</item>
+        <item>@string/msg_asset_input</item>
+        <item>@string/msg_asset_storage</item>
+        <item>@string/msg_asset_image</item>
+        <item>@string/msg_asset_frame_rate</item>
+        <item>@string/msg_asset_duration</item>
+        <item>@string/msg_asset_rounding</item>
+        <item>@string/msg_asset_timing_mismatch</item>
+        <item>@string/msg_asset_too_short</item>
+        <item>@string/msg_asset_too_long</item>
+        <item>@string/msg_asset_dimensions</item>
+        <item>@string/msg_asset_format</item>
+        <item>@string/msg_asset_capture_saved</item>
+        <item>@string/msg_asset_capture_exists</item>
+        <item>@string/msg_asset_capture_uncertain</item>
+        <item>@string/msg_asset_verify</item>
+        <item>@string/msg_asset_transform</item>
+        <item>@string/msg_asset_prepare</item>
+        <item>@string/msg_asset_diagnostic</item>
+        <item>@string/msg_api_try_later</item>
+        <item>@string/msg_asset_image_size</item>
+        <item>@string/msg_asset_connection</item>
+        <item>@string/msg_asset_response</item>
+        <item>@string/msg_api_service</item>
+        <item>@string/msg_api_method</item>
+        <item>@string/msg_api_assets</item>
+        <item>@string/msg_api_generation</item>
+        <item>@string/msg_api_asset</item>
+        <item>@string/msg_api_draft_missing</item>
+        <item>@string/msg_api_preparation_balance</item>
+        <item>@string/msg_api_credit_review</item>
+        <item>@string/msg_api_preparation_limit</item>
+        <item>@string/msg_api_preparation_unavailable</item>
+        <item>@string/msg_api_payment_test_denied</item>
+        <item>@string/msg_api_payment_test_unavailable</item>
+        <item>@string/msg_api_license_test_unavailable</item>
+        <item>@string/msg_api_test_balance</item>
+        <item>@string/msg_api_video_credit_limit</item>
+        <item>@string/msg_api_credit_insufficient_or_review</item>
+        <item>@string/msg_api_video_unavailable</item>
+        <item>@string/msg_api_invalid_clip</item>
+        <item>@string/msg_api_invalid_clip_duration</item>
+        <item>@string/msg_api_test_two_videos</item>
+        <item>@string/msg_api_too_many_requests</item>
+        <item>@string/msg_api_provider_video_limit</item>
+        <item>@string/msg_api_check_size</item>
+        <item>@string/msg_api_check_page</item>
+        <item>@string/msg_api_test_clip_selection</item>
+        <item>@string/msg_api_current_price_limit</item>
+        <item>@string/msg_api_admin_check</item>
+        <item>@string/msg_api_extra_passkey</item>
+        <item>@string/msg_api_test_activate</item>
+        <item>@string/msg_api_test_review</item>
+        <item>@string/msg_api_code_request</item>
+        <item>@string/msg_api_code_used</item>
+        <item>@string/msg_api_code_review</item>
+        <item>@string/msg_api_code_issue_denied</item>
+        <item>@string/msg_api_code_issue_unconfirmed</item>
+        <item>@string/msg_api_too_many_attempts</item>
+        <item>@string/msg_api_request_unavailable</item>
+        <item>@string/msg_api_preparation_pending</item>
+        <item>@string/msg_api_upload_timeout</item>
+        <item>@string/msg_api_upload_incomplete</item>
+        <item>@string/msg_api_rig_credit_unavailable</item>
+        <item>@string/msg_api_login_unavailable</item>
+        <item>@string/msg_api_quote_confirmation_expired</item>
+        <item>@string/msg_api_confirm_price</item>
+        <item>@string/msg_api_play_purchase_check</item>
+        <item>@string/msg_api_request_not_permitted</item>
+        <item>@string/msg_api_rig_unavailable</item>
+        <item>@string/msg_api_balance_unavailable</item>
+        <item>@string/msg_api_check_existing_job</item>
+    </array>
+    <array name="rig_media_error_reasons">
+        <item>@string/msg_asset_timeout</item>
+        <item>@string/msg_asset_size</item>
+        <item>@string/msg_asset_input</item>
+        <item>@string/msg_asset_storage</item>
+        <item>@string/msg_asset_image</item>
+        <item>@string/msg_asset_frame_rate</item>
+        <item>@string/msg_asset_duration</item>
+        <item>@string/msg_asset_rounding</item>
+        <item>@string/msg_asset_timing_mismatch</item>
+        <item>@string/msg_asset_too_short</item>
+        <item>@string/msg_asset_too_long</item>
+        <item>@string/msg_asset_dimensions</item>
+        <item>@string/msg_asset_format</item>
+        <item>@string/msg_asset_capture_saved</item>
+        <item>@string/msg_asset_capture_exists</item>
+        <item>@string/msg_asset_capture_uncertain</item>
+        <item>@string/msg_asset_verify</item>
+        <item>@string/msg_asset_transform</item>
+        <item>@string/msg_asset_prepare</item>
+        <item>@string/msg_asset_diagnostic</item>
+    </array>
+    <array name="rig_media_check_labels">
+        <item>@string/msg_media_check_structure</item>
+        <item>@string/msg_media_check_header</item>
+        <item>@string/msg_media_check_tracks</item>
+        <item>@string/msg_media_check_codec</item>
+        <item>@string/msg_media_check_dimensions</item>
+        <item>@string/msg_media_check_fps</item>
+        <item>@string/msg_media_check_duration</item>
+        <item>@string/msg_media_check_samples</item>
+        <item>@string/msg_media_check_edit</item>
+        <item>@string/msg_media_check_edit_layout</item>
+        <item>@string/msg_media_check_edit_start</item>
+        <item>@string/msg_media_check_edit_rate</item>
+        <item>@string/msg_media_check_edit_timing</item>
+        <item>@string/msg_media_check_edit_duration</item>
+        <item>@string/msg_media_check_verification</item>
     </array>
 </resources>

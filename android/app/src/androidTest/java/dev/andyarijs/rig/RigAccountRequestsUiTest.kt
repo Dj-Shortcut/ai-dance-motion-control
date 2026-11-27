@@ -146,7 +146,15 @@ class RigAccountRequestsUiTest : DutchRigUiTest() {
                 compose.onNodeWithText("Aanmelden", substring = false).assertIsDisplayed()
                 compose.onNodeWithTag("rig-start-privacy").performScrollTo().performClick()
                 compose.waitUntil(5_000) { captured.get() != null }
-                assertEquals("https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/privacy", captured.get().dataString)
+                val privacyUrl = "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/privacy"
+                assertEquals("$privacyUrl?lang=nl", captured.get().dataString)
+                captured.set(null)
+                compose.onNodeWithText("Taal").performClick()
+                compose.onNodeWithText("English").performClick()
+                compose.onNodeWithText("Sign in").assertIsDisplayed()
+                compose.onNodeWithTag("rig-start-privacy").performScrollTo().performClick()
+                compose.waitUntil(5_000) { captured.get() != null }
+                assertEquals("$privacyUrl?lang=en", captured.get().dataString)
                 assertNull(fixture.store.session())
                 assertFalse(compose.activity.isFinishing)
             }

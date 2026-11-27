@@ -6,6 +6,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.andyarijs.rig.data.RigJob
 import dev.andyarijs.rig.data.RigQuoteRequest
 import dev.andyarijs.rig.data.TEMPORARY_TRANSFER
 import dev.andyarijs.rig.media.DancePhotoAssessment
@@ -25,7 +30,11 @@ import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.ZoneId
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -55,7 +64,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             device.context.assets.open("native-media-fixture.mp4").use { input ->
                 source.outputStream().use { output -> input.copyTo(output) }
             }
-            NativeViewModelFixture(assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
+            NativeViewModelFixture(qualities = listOf("pro", "human-recast"), assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
                 error("Unexpected request: ${request.url.encodedPath}")
             }.use { fixture ->
                 selectEnglish(fixture)
@@ -66,15 +75,32 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
                 fixture.onMain { fixture.model.select(uri, "motion") }
                 fixture.awaitState { it.motion != null && !it.busy }
                 compose.onNodeWithText("Reference video").performScrollTo().assertIsDisplayed()
+                saveScreen("english-select-files")
                 compose.onNodeWithText("More options  +").performScrollTo().performClick()
-                compose.onNodeWithText("Face and angles").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Face and camera angles").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Gezicht en hoeken").assertDoesNotExist()
+                saveScreen("english-more-options")
+                compose.onNodeWithText("Use this frame").performScrollTo().performClick()
+                fixture.awaitState { it.face != null && !it.busy }
+                compose.onAllNodes(hasText("Use this frame"))[1].performScrollTo().performClick()
+                fixture.awaitState { it.angles.size == 1 && !it.busy }
+                compose.onNodeWithText("Angle 1").performScrollTo().assertIsDisplayed()
+                saveScreen("english-reference-angles")
                 compose.onNodeWithText("Crop your image").performScrollTo().performClick()
                 compose.onNodeWithText("Reset").assertIsDisplayed()
-                compose.onNodeWithText("Apply crop").assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("rig-crop-canvas"))
+                    .fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("Apply crop").assertIsEnabled()
+                saveScreen("english-crop")
                 compose.onNodeWithText("Cancel").performClick()
                 compose.onNodeWithText("Continue").assertIsEnabled().performClick()
-                compose.onNodeWithText("Where does it happen?").assertIsDisplayed()
+                compose.onNodeWithText("Where should your video take place?").assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Selected image"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().size >= 2 }
+                saveScreen("english-placement")
+                compose.onNodeWithText("In the video").performScrollTo().performClick()
+                compose.onNodeWithText("the person in your photo", substring = true).performScrollTo().assertIsDisplayed()
+                saveScreen("english-recast-scene")
                 compose.onNodeWithText("In your photo").performScrollTo().performClick()
                 compose.onNodeWithText("Continue").performClick()
                 compose.onNodeWithText("Make it yours.").assertIsDisplayed()
@@ -120,7 +146,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
                 saveScreen("english-pro-23s-advice")
                 compose.onNodeWithText("Motion · Pro").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Try a short preview first").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithText("5 seconds. The preview also uses your credit.").performScrollTo().performClick()
+                compose.onNodeWithText("5-second preview, charged separately.").performScrollTo().performClick()
                 assertEquals(true, fixture.model.state.value.trial)
                 compose.onNodeWithText("Your full clip").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("23 seconds · price shown after preparation").performScrollTo().performClick()
@@ -143,6 +169,10 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
     private fun saveScreen(name: String) {
         compose.waitForIdle()
         val device = InstrumentationRegistry.getInstrumentation()
+        device.waitForIdleSync()
+        // Compose idles before Android has finished animating its separate dialog windows.
+        // Capture after they are drawn, including popups that replace another dialog.
+        android.os.SystemClock.sleep(500)
         val image = requireNotNull(device.uiAutomation.takeScreenshot())
         try {
             File(device.targetContext.cacheDir, "$name.png").outputStream().use {
@@ -166,11 +196,13 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             input.performTextReplacement("RIG-123")
             compose.onNodeWithText("Redeem test credit").performClick()
             compose.onNodeWithText("Paste the full RIG test code.").assertIsDisplayed()
+            saveScreen("english-test-code")
             assertEquals(0, redemptions.get())
             input.performTextReplacement("RIG-" + "AB12".repeat(8))
             compose.onNodeWithText("Redeem test credit").performClick()
             compose.waitUntil(10_000) { fixture.model.testerCredits.state.value?.balanceConfirmed == true }
             compose.onNodeWithText("Your test credit has been added. Your current balance is shown at the top.").assertIsDisplayed()
+            saveScreen("english-credit-receipt")
             assertEquals(1, redemptions.get())
         }
     }
@@ -211,6 +243,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             compose.onNodeWithText("€1.25").assertIsDisplayed()
             compose.onNodeWithText("10.0 seconds").assertIsDisplayed()
             compose.onNodeWithText("24 hours", substring = true).performScrollTo().assertIsDisplayed()
+            saveScreen("english-price-consent")
             val confirm = compose.onNodeWithText("Confirm and generate", ignoreCase = true)
             confirm.assertIsNotEnabled()
             compose.onNode(isToggleable()).performClick()
@@ -239,10 +272,12 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
         }.use { fixture ->
             selectEnglish(fixture)
             compose.waitUntil(10_000) { fixture.model.billing.state.value.message.contains("test is afgerond") }
+            compose.onNodeWithText("You’ll see the estimated Fal cost before you confirm.").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Account").performClick()
             compose.onNodeWithTag("rig-account-play-test").performClick()
             compose.onNodeWithText("€5.00 in test credit has been added. Your test is complete.").assertIsDisplayed()
             compose.onNodeWithText("Check purchase status").assertIsDisplayed()
+            saveScreen("english-play-billing")
             assertEquals(0, fixture.model.billing.state.value.packages.size)
         }
     }
@@ -261,10 +296,178 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             compose.onNodeWithText("reference photo", substring = true, ignoreCase = true).assertIsDisplayed()
             compose.onNodeWithText(workerReason).assertDoesNotExist()
             compose.onNodeWithText("Make another").assertIsDisplayed()
+            saveScreen("english-failed-video")
             compose.onNodeWithText("Language").performClick()
             compose.onNodeWithText("Nederlands").performClick()
             compose.onNodeWithText(workerReason).assertIsDisplayed()
             assertEquals("job-fixture", fixture.model.state.value.job?.id)
         }
+    }
+
+    private fun fixturePhoto(): ByteArray {
+        val bitmap = Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.BLUE)
+        return try {
+            ByteArrayOutputStream().use { bytes ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, bytes))
+                bytes.toByteArray()
+            }
+        } finally { bitmap.recycle() }
+    }
+
+    @Test fun generatedCharacterPhotoAndEditDialogsExplainTheirActionsInEnglish() {
+        NativeViewModelFixture(startPhoto = fixturePhoto()) { request ->
+            error("Unexpected request: ${request.url.encodedPath}")
+        }.use { fixture ->
+            selectEnglish(fixture)
+            compose.onNodeWithText("Make a video").performClick()
+            fixture.awaitState { it.startPhotoOffer.canCreate && !it.busy }
+            compose.onNodeWithText("Create a character").performScrollTo().performClick()
+            compose.onNodeWithText("OpenAI", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("rig-start-photo-description").performTextReplacement("A singer on stage")
+            saveScreen("english-create-character")
+            compose.onNodeWithText("Create photo").assertIsEnabled().performClick()
+            fixture.awaitState { it.startPhotoPreview != null && !it.busy }
+            compose.waitUntil(10_000) { compose.onAllNodes(hasText("Use this photo") and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Review your starting photo").assertIsDisplayed()
+            saveScreen("english-review-photo")
+            compose.onNodeWithText("Use this photo").performClick()
+            fixture.awaitState { it.subject != null && it.startPhotoPreview == null }
+            compose.onNodeWithText("Edit my photo").performScrollTo().performClick()
+            compose.onNodeWithTag("rig-start-photo-description").performTextReplacement("Brighten the photo")
+            compose.onNodeWithText("Apply edits").assertIsEnabled()
+            saveScreen("english-edit-photo")
+            compose.onNodeWithTag("rig-start-photo-description").performTextReplacement("crop")
+            compose.onNodeWithText("Drag the corners", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Adjust crop").assertIsEnabled()
+        }
+    }
+
+    @Test fun privacyDeletionAndReceiptAreEnglishAndKeepTheAccountSignedIn() {
+        NativeViewModelFixture { request ->
+            check(request.url.encodedPath == "/api/native/account-deletion-requests")
+            if (request.method == "GET") 200 to JSONObject().put("requests", JSONArray()).put("limit", 20)
+            else 201 to JSONObject().put("id", UUID.randomUUID().toString()).put("type", "account-deletion")
+                .put("status", "pending").put("createdAt", System.currentTimeMillis()).put("replayed", false)
+                .put("actionPerformed", false).put("acknowledgement", "Je verzoek is ontvangen.")
+        }.use { fixture ->
+            selectEnglish(fixture)
+            compose.onNodeWithText("Account").performClick()
+            compose.onNodeWithText("Privacy and data").assertIsDisplayed()
+            saveScreen("english-account")
+            compose.onNodeWithText("Privacy and data").performClick()
+            compose.onNodeWithText("Privacy policy").assertIsDisplayed()
+            saveScreen("english-privacy")
+            compose.onNodeWithTag("rig-delete-account").performClick()
+            fixture.awaitState { it.accountRequest != null && !it.accountRequest.busy }
+            compose.onNodeWithText("We’ll keep any records the law requires.").assertIsDisplayed()
+            saveScreen("english-deletion-request")
+            compose.onNodeWithText("Send deletion request").performClick()
+            fixture.awaitState { it.accountRequest?.receipt != null && !it.accountRequest.busy }
+            compose.onNodeWithTag("rig-request-receipt").assertIsDisplayed()
+            compose.onNodeWithText("Your account has not been deleted yet.", substring = true).assertIsDisplayed()
+            saveScreen("english-deletion-receipt")
+            compose.onNodeWithText("Close").performClick()
+            compose.onNodeWithText("Account").assertIsDisplayed()
+        }
+    }
+
+    @Test fun finishedPreviewCanBeReportedAndContinuedWithTheSameFullClipInEnglish() {
+        val recording = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("native-media-fixture.mp4").use { it.readBytes() }
+        val photo = fixturePhoto()
+        val id = UUID.randomUUID().toString()
+        val draftId = UUID.randomUUID().toString()
+        val draft = RigQuoteRequest(UUID.randomUUID().toString(), UUID.randomUUID().toString(), "pro", "A singer on stage.")
+        val assetPath = "/video-drafts/$draftId/assets/"
+        val draftReads = AtomicInteger()
+        NativeViewModelFixture(download = { request ->
+            when (request.url.encodedPath.removePrefix("/api/native")) {
+                "/generations/$id/video", assetPath + draft.videoId -> recording
+                assetPath + draft.imageId -> photo
+                else -> null
+            }
+        }) { request ->
+            when (request.url.encodedPath.removePrefix("/api/native")) {
+                "/generations/recent" -> 200 to JSONObject().put("id", id).put("state", "completed")
+                "/generations/$id/draft" -> if (draftReads.incrementAndGet() == 1) 503 to JSONObject()
+                    else 200 to JSONObject().put("available", true).put("selectedSeconds", 9)
+                        .put("request", draft.toJson()).put("assets", JSONObject().put("video",
+                            JSONObject().put("path", "/api" + assetPath + draft.videoId)))
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+        }.use { fixture ->
+            selectEnglish(fixture)
+            compose.onNodeWithText("My videos").performClick()
+            fixture.awaitState { it.history.isNotEmpty() && !it.busy }
+            compose.onNodeWithText("Video · Ready").performClick()
+            fixture.awaitState { it.result != null && it.draftLookupFailed }
+            compose.onNodeWithText("Your video is ready.").assertIsDisplayed()
+            compose.onNodeWithText("Check for the full clip again").performScrollTo().performClick()
+            fixture.awaitState { it.fullAvailable && !it.busy }
+            compose.onNodeWithText("Make the full video").assertIsDisplayed()
+            compose.onNodeWithText("Save").performScrollTo().assertIsDisplayed()
+            saveScreen("english-finished-preview")
+            compose.onNodeWithTag("rig-report-video").performScrollTo().performClick()
+            compose.onNodeWithText("Choose a reason").performClick()
+            compose.onNodeWithText("Violence").assertIsDisplayed()
+            compose.onNodeWithText("Something else").performClick()
+            compose.onNodeWithText("Send report").assertIsEnabled()
+            saveScreen("english-report-video")
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Make the full video").performClick()
+            fixture.awaitState { it.step == 3 && it.subject != null && !it.busy }
+            compose.onNodeWithText(draft.prompt).assertIsDisplayed()
+            compose.onNodeWithText("9 seconds · price shown after preparation").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("See the price").assertIsEnabled()
+            saveScreen("english-full-continuation")
+        }
+    }
+
+    @Test fun emptyHistoryAndLiveJobStatesArePresentedAsEnglishStatuses() {
+        val utc = ZoneId.of("UTC")
+        val englishDate = requireNotNull(historyDate("2026-11-27T13:30:00Z", Locale.US, utc))
+        check(englishDate.contains("Nov") && englishDate.contains("2026"))
+        assertEquals(englishDate, historyDate(java.time.Instant.parse("2026-11-27T13:30:00Z").toEpochMilli(), Locale.US, utc))
+        assertEquals(null, historyDate("Datum niet bekend", Locale.US, utc))
+        assertEquals(null, historyDate(java.time.Instant.MAX.toString(), Locale.US, utc))
+        NativeViewModelFixture { request ->
+            when (request.url.encodedPath.removePrefix("/api/native")) {
+                "/generations/recent" -> 200 to JSONObject().put("job", JSONObject.NULL)
+                "/generations/current" -> 200 to JSONObject().put("id", "current").put("state", "unknown")
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+        }.use { fixture ->
+            selectEnglish(fixture)
+            compose.onNodeWithText("My videos").performClick()
+            fixture.awaitState { it.showHistory && !it.busy }
+            compose.onNodeWithText("You haven’t made any videos yet.").assertIsDisplayed()
+            saveScreen("english-empty-history")
+            val labels = mapOf("submitting" to "Submitting", "queued" to "Queued", "processing" to "Generating",
+                "needs_review" to "Under review", "unknown" to "Checking status", "canceled" to "Canceled")
+            for ((wire, label) in labels) {
+                fixture.onMain { fixture.model.open(RigJob.fromJson(JSONObject().put("id", "current").put("state", wire))) }
+                compose.onNodeWithText(label).assertIsDisplayed()
+                if (wire == "queued") saveScreen("english-queued")
+            }
+        }
+    }
+
+    @Test fun platformResourcesAndAccessibilityFollowTheInAppLanguage() {
+        compose.setContent {
+            RigLanguageScope {
+                androidx.compose.foundation.layout.Column {
+                    RigLanguageMenu()
+                    val cancel = androidx.compose.ui.res.stringResource(android.R.string.cancel)
+                    val language = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
+                    androidx.compose.material3.Text("$language · $cancel")
+                }
+            }
+        }
+        compose.onNodeWithText("nl · Annuleren", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText("Taal").performClick()
+        compose.onNodeWithText("English").performClick()
+        compose.onNodeWithText("en · Cancel", ignoreCase = true).assertIsDisplayed()
     }
 }
