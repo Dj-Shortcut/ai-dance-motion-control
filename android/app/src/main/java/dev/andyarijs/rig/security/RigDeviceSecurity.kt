@@ -1,16 +1,20 @@
 package dev.andyarijs.rig.security
 
 import android.app.Activity
+import android.content.res.Configuration
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
+import dev.andyarijs.rig.R
+import dev.andyarijs.rig.preferredRigLanguage
 import dev.andyarijs.rig.data.NativeAuthSession
 import dev.andyarijs.rig.data.RigQuote
 import dev.andyarijs.rig.data.RigRepository
 import org.json.JSONObject
+import java.util.Locale
 
 /** Uses the actual WebAuthn challenge and exact generation payload. A local
  * biometric prompt alone is never treated as authorization by RIG. Android's
@@ -22,7 +26,11 @@ class RigDeviceSecurity(private val repository: RigRepository) {
 
     suspend fun register(activity: Activity): JSONObject {
         val user = repository.requireSession().userId
-        val challenge = repository.api.post("/security/registration/options", JSONObject().put("label", "Mijn Android-telefoon"))
+        val configuration = Configuration(activity.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag(preferredRigLanguage(activity)))
+        }
+        val deviceLabel = activity.createConfigurationContext(configuration).getString(R.string.msg_android_phone)
+        val challenge = repository.api.post("/security/registration/options", JSONObject().put("label", deviceLabel))
         val response = CredentialManager.create(activity).createCredential(activity,
             CreatePublicKeyCredentialRequest(challenge.getJSONObject("publicKey").toString()))
         repository.checkUser(user)

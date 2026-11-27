@@ -10,8 +10,8 @@ android {
         applicationId 'dev.andyarijs.rig'
         minSdk 28
         targetSdk 36
-        versionCode 18
-        versionName '0.2.16'
+        versionCode 19
+        versionName '0.2.17'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     // The in-app language picker must work offline in every Play installation.
@@ -72,6 +72,7 @@ def fixtureOutput = layout.buildDirectory.file('generated/rigTestAssets/native-m
 def generateRigMediaFixture = tasks.register('generateRigMediaFixture', Exec) {
     inputs.file(rootProject.file('scripts/create-media-test-fixture.sh'))
     outputs.file(fixtureOutput)
+    outputs.file(layout.buildDirectory.file('generated/rigTestAssets/motion-23s.mp4'))
     commandLine 'sh', rootProject.file('scripts/create-media-test-fixture.sh').absolutePath, fixtureOutput.get().asFile.absolutePath
 }
 android.sourceSets.androidTest.assets.srcDir(layout.buildDirectory.dir('generated/rigTestAssets'))

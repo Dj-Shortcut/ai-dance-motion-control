@@ -41,7 +41,7 @@ import java.io.File
 /** Isolated native component tests with explicit synthetic amounts. This host
  * has no ViewModel, repository, session, account fixture or network client. */
 @RunWith(AndroidJUnit4::class)
-class OwnerBalanceUiTest {
+class OwnerBalanceUiTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
 
     @Test fun positiveProviderBalanceUsesDollarsAndNeverActsAsACreditPurchaseButton() {
@@ -155,7 +155,7 @@ private fun HeaderHarness(balance: @Composable () -> Unit) {
             Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("RIG.", modifier = Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = foreground)
-                    balance()
+                    RigLanguageScope { balance() }
                     TextButton(onClick = {}) { Text("Account") }
                 }
             }

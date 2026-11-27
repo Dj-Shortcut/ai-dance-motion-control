@@ -2,6 +2,7 @@ package dev.andyarijs.rig
 
 import android.content.Context
 import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import androidx.annotation.StringRes
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -21,6 +22,16 @@ import java.util.Locale
 
 private val supportedLanguages = listOf("nl", "en", "fr")
 
+internal fun preferredRigLanguage(context: Context, configuration: Configuration = context.resources.configuration): String {
+    val selected = context.getSharedPreferences("rig-language", Context.MODE_PRIVATE)
+        .getString("language", null)?.takeIf(supportedLanguages::contains)
+    return selected ?: deviceLanguage(configuration)
+}
+
+private fun deviceLanguage(configuration: Configuration) = (0 until configuration.locales.size())
+    .map { configuration.locales[it].language }
+    .firstOrNull(supportedLanguages::contains) ?: "en"
+
 private data class LanguagePreference(
     val context: Context,
     val select: (String?) -> Unit,
@@ -38,13 +49,11 @@ internal fun RigLanguageScope(content: @Composable () -> Unit) {
     var selected by remember(preferences) {
         mutableStateOf(preferences.getString("language", null)?.takeIf(supportedLanguages::contains))
     }
-    val activeLanguage = selected ?: (0 until configuration.locales.size())
-        .map { configuration.locales[it].language }
-        .firstOrNull(supportedLanguages::contains) ?: "en"
+    val activeLanguage = selected ?: deviceLanguage(configuration)
     val localizedContext = remember(context, configuration, activeLanguage) {
-        context.createConfigurationContext(Configuration(configuration).apply {
-            setLocale(Locale.forLanguageTag(activeLanguage))
-        })
+        ContextThemeWrapper(context, 0).apply {
+            applyOverrideConfiguration(Configuration(configuration).apply { setLocale(Locale.forLanguageTag(activeLanguage)) })
+        }
     }
     CompositionLocalProvider(
         LocalLanguage provides LanguagePreference(localizedContext) { language ->
@@ -56,8 +65,23 @@ internal fun RigLanguageScope(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun rigString(@StringRes id: Int): String {
-    return (LocalLanguage.current?.context ?: LocalContext.current).getString(id)
+internal fun rigResourceContext(): Context = LocalLanguage.current?.context ?: LocalContext.current
+
+@Composable
+internal fun rigString(@StringRes id: Int, vararg args: Any): String {
+    val context = rigResourceContext()
+    return if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
+}
+
+@Composable
+internal fun rigLocale(): Locale {
+    val locale = rigResourceContext().resources.configuration.locales[0]
+    return when (locale.language) {
+        "nl" -> Locale.forLanguageTag("nl-BE")
+        "fr" -> Locale.forLanguageTag("fr-BE")
+        "en" -> Locale.US
+        else -> locale
+    }
 }
 
 @Composable

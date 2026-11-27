@@ -2,6 +2,7 @@ package dev.andyarijs.rig
 
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Browser
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,7 +20,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         handleCallback(intent)
         setContent { RigApp(model, onLogin = {
-            runCatching { CustomTabsIntent.Builder().build().launchUrl(this, model.beginLogin()) }
+            runCatching {
+                val tab = CustomTabsIntent.Builder().build()
+                tab.intent.putExtra(Browser.EXTRA_HEADERS, Bundle().apply {
+                    putString("Accept-Language", preferredRigLanguage(this@MainActivity))
+                })
+                tab.launchUrl(this, model.beginLogin())
+            }
                 .onFailure { model.showError(it) }
         }, onConfirm = { lifecycleScope.launch { model.confirm(this@MainActivity) } },
             onRegister = { lifecycleScope.launch { model.register(this@MainActivity) } },

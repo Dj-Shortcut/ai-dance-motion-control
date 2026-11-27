@@ -38,6 +38,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.andyarijs.rig.R
+import dev.andyarijs.rig.rigString
 import kotlinx.coroutines.CancellationException
 import kotlin.math.hypot
 
@@ -52,12 +54,12 @@ fun NativeCropDialog(
 ) {
     val context = LocalContext.current
     var bitmap by remember(source.uri, framePositionMs) { mutableStateOf<Bitmap?>(null) }
-    var error by remember(source.uri, framePositionMs) { mutableStateOf<String?>(null) }
+    var failed by remember(source.uri, framePositionMs) { mutableStateOf(false) }
     var crop by remember(source.uri, initialCrop) { mutableStateOf(initialCrop) }
     LaunchedEffect(source.uri, framePositionMs) {
         try { bitmap = RigMediaPreparer(context).previewBitmap(source, framePositionMs) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { error = "Dit beeld kon niet worden geopend. Kies een ander moment of bestand." }
+        catch (_: Exception) { failed = true }
     }
     DisposableEffect(bitmap) {
         val owned = bitmap
@@ -65,14 +67,14 @@ fun NativeCropDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Uitsnijden") },
+        title = { Text(rigString(R.string.screen_crop_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+                    failed -> Text(rigString(R.string.screen_open_frame_failed), color = MaterialTheme.colorScheme.error)
                     bitmap == null -> CircularProgressIndicator()
                     else -> {
-                        Text("Sleep de hoeken.", style = MaterialTheme.typography.bodySmall)
+                        Text(rigString(R.string.screen_crop_help), style = MaterialTheme.typography.bodySmall)
                         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val aspect = bitmap!!.width.toFloat() / bitmap!!.height
                             val height = minOf(maxWidth / aspect, 430.dp)
@@ -81,12 +83,12 @@ fun NativeCropDialog(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { crop = NormalizedCrop.FULL }) { Text("Herstellen") }
+                    TextButton(onClick = { crop = NormalizedCrop.FULL }) { Text(rigString(R.string.screen_reset_crop)) }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = bitmap != null && error == null, onClick = { onApply(crop) }) { Text("Gebruik uitsnede") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuleren") } }
+        confirmButton = { TextButton(enabled = bitmap != null && !failed, onClick = { onApply(crop) }) { Text(rigString(R.string.screen_apply_crop)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(rigString(R.string.rig_cancel)) } }
     )
 }
 
@@ -97,7 +99,7 @@ internal fun CropCanvas(bitmap: Bitmap, crop: NormalizedCrop, onCrop: (Normalize
     var active by remember { mutableStateOf(-1) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     Box(modifier) {
-        Image(image, contentDescription = "Volledig bronbeeld", modifier = Modifier.matchParentSize())
+        Image(image, contentDescription = rigString(R.string.screen_original_frame), modifier = Modifier.matchParentSize())
         Canvas(Modifier.matchParentSize().testTag("rig-crop-canvas").pointerInput(bitmap) {
             detectDragGestures(
                 onDragStart = { point ->

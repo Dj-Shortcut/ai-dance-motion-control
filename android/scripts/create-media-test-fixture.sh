@@ -8,3 +8,9 @@ ffmpeg -hide_banner -loglevel error \
   -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=8.96' \
   -c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 28 \
   -c:a aac -b:a 64k -movflags +faststart -shortest -y "$fixture"
+
+# A full-length, 23-second clip for the Pro trial-versus-full editor flow.
+ffmpeg -hide_banner -loglevel error \
+  -f lavfi -i 'color=c=0x264337:s=320x480:r=15:d=23' \
+  -c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart \
+  -y "$(dirname -- "$fixture")/motion-23s.mp4"

@@ -56,6 +56,8 @@ jobs:
         run: node --test scripts/assetlinks.test.mjs
       - name: Check release artifact verifier regressions
         run: python3 -m unittest discover -s scripts -p 'test_release_optimization.py'
+      - name: Check English coverage of all native UI resources
+        run: python3 -m unittest discover -s scripts -p 'test_english_resources.py'
       - name: Prepare synthetic instrumentation media tooling
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
@@ -100,7 +102,7 @@ jobs:
         with:
           name: rig-locale-test-apk
           path: ${{ runner.temp }}/rig-locale
-      - name: Run the RIG language picker on Android 35
+      - name: Test the language picker, signed-in English flows and media references on Android 35
         run: |
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm

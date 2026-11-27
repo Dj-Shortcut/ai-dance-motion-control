@@ -1,0 +1,640 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="msg_motion_min_six">Kies een bewegingsvideo van minstens 6 seconden.</string>
+    <string name="msg_start_min_six">Kies een eerder beginpunt zodat er minstens 6 seconden overblijven.</string>
+    <string name="msg_restore_selection">Je selectie terughalen</string>
+    <string name="msg_sign_in_again">Meld je opnieuw aan om verder te gaan.</string>
+    <string name="msg_submission_unconfirmed">De ontvangst van je videoaanvraag is nog niet bevestigd. Controleer de status.</string>
+    <string name="msg_retry">Dit lukte niet. Probeer het opnieuw.</string>
+    <string name="msg_save_video">Video bewaren</string>
+    <string name="msg_video_not_ready">Je video is nog niet klaar.</string>
+    <string name="msg_video_save_failed">Je video kon niet worden bewaard.</string>
+    <string name="msg_account_changed_request">Je account is gewijzigd. Open het verzoek opnieuw.</string>
+    <string name="msg_choose_reason">Kies eerst een reden.</string>
+    <string name="msg_account_check_failed">Je account kon niet worden gecontroleerd. Open het verzoek opnieuw.</string>
+    <string name="msg_request_unconfirmed">Je verzoek kon niet worden bevestigd. Probeer het opnieuw.</string>
+    <string name="msg_fetch_videos">Video’s ophalen</string>
+    <string name="msg_open_file">Bestand openen</string>
+    <string name="msg_choose_motion">Kies een bewegingsvideo.</string>
+    <string name="msg_choose_photo_or_frame">Kies een foto. Een beeld uit je referentievideo voeg je toe met ‘Gebruik dit beeld’.</string>
+    <string name="msg_closeup_first">Voeg eerst een close-up toe.</string>
+    <string name="msg_create_start_photo">Startfoto maken</string>
+    <string name="msg_photo_edit_unavailable">Deze fotobewerking is niet beschikbaar.</string>
+    <string name="msg_description_limit">Geef een beschrijving van maximaal 400 tekens.</string>
+    <string name="msg_edit_select_photo">Kies eerst een foto om te bewerken.</string>
+    <string name="msg_save_start_photo">Startfoto bewaren</string>
+    <string name="msg_photo_open_failed">De foto kon niet worden geopend.</string>
+    <string name="msg_photo_save_failed">De foto kon niet worden bewaard.</string>
+    <string name="msg_save_reference">Referentiebeeld bewaren</string>
+    <string name="msg_choose_own_video">Kies eerst je eigen video.</string>
+    <string name="msg_closeup_three">Voeg eerst een close-up toe. Maximaal drie hoeken.</string>
+    <string name="msg_open_account">Je RIG-account openen</string>
+    <string name="msg_prepare_images">Je gekozen beelden voorbereiden</string>
+    <string name="msg_sign_in_price">Meld je aan om je prijs te bekijken.</string>
+    <string name="msg_video_unavailable">Video maken is tijdelijk niet beschikbaar.</string>
+    <string name="msg_account_mode_unavailable">Deze verwerking is nog niet beschikbaar voor je account.</string>
+    <string name="msg_describe_first">Beschrijf eerst wat je wilt zien.</string>
+    <string name="msg_price_full">Je volledige video berekenen</string>
+    <string name="msg_choose_photo_frame">Kies je foto of een beeld uit je eigen video.</string>
+    <string name="msg_select_motion">Kies de bewegingsvideo.</string>
+    <string name="msg_edit_clip_audio">Kies voor deze bewerking een fragment van 6 tot 15 seconden met het originele geluid.</string>
+    <string name="msg_upload_secure">Je gekozen fragment veilig uploaden</string>
+    <string name="msg_get_price">Je prijs berekenen</string>
+    <string name="msg_save_full">Je volledige fragment bewaren</string>
+    <string name="msg_setup_device">Je apparaat instellen</string>
+    <string name="msg_confirm_device">Bevestig op je apparaat</string>
+    <string name="msg_send_rig">Naar RIG sturen</string>
+    <string name="msg_check_full">Je volledige selectie controleren</string>
+    <string name="msg_check_video_request">Je videoaanvraag controleren</string>
+    <string name="msg_request_cancelled">Je vorige videoaanvraag is geannuleerd. Je kunt de prijs opnieuw bekijken.</string>
+    <string name="msg_check_status">Status controleren</string>
+    <string name="msg_restore_full">Je volledige fragment terughalen</string>
+    <string name="msg_open_trial">Open eerst je proefje.</string>
+    <string name="msg_retention_expired">De privébewaring van dit fragment is verlopen. Je proefvideo blijft beschikbaar.</string>
+    <string name="msg_mode_web_only">Dit fragment gebruikt een verwerking die nog niet in Android beschikbaar is. Open het op de website.</string>
+    <string name="msg_saved_clip_unverified">Dit bewaarde fragment kon niet worden gecontroleerd.</string>
+    <string name="msg_play_unavailable">Aankopen via Google Play zijn nog niet beschikbaar.</string>
+    <string name="msg_play_config">De RIG-betaalinstellingen konden niet worden geladen.</string>
+    <string name="msg_play_status">RIG kon je aankoopstatus niet ophalen.</string>
+    <string name="msg_play_connect">Google Play kon niet verbinden. Controleer of de Play Store werkt.</string>
+    <string name="msg_play_purchases">Google Play kon je bestaande aankopen niet ophalen.</string>
+    <string name="msg_play_confirm">RIG kon je bestaande aankoop niet bevestigen.</string>
+    <string name="msg_play_products">Google Play kon de pakketprijzen niet ophalen.</string>
+    <string name="msg_play_local">RIG kon je aankoopgegevens niet bewaren.</string>
+    <string name="msg_play_storage">RIG kon je aankoopgegevens niet veilig lezen of bewaren.</string>
+    <string name="msg_play_sign_in">Meld je opnieuw aan in RIG.</string>
+    <string name="msg_play_cancelled">De Google-betaling is geannuleerd. Er is geen tegoed verondersteld.</string>
+    <string name="msg_sign_in_balance">Meld je aan om je tegoed te bekijken.</string>
+    <string name="msg_play_test_complete">€ 5,00 testtegoed is bijgeschreven. Je test is afgerond.</string>
+    <string name="msg_play_purchase_verifying">Een bestaande Google-aankoop wordt nog gecontroleerd. Gebruik hetzelfde RIG-account en koop niet opnieuw.</string>
+    <string name="msg_play_test_added_pending">€ 5,00 testtegoed is bijgeschreven. Google verwerkt de aankoop nog.</string>
+    <string name="msg_play_test_added">Je testtegoed is bijgeschreven in de testomgeving.</string>
+    <string name="msg_play_credited_pending">Je tegoed is bijgeschreven. De Google-afhandeling loopt nog.</string>
+    <string name="msg_play_credited">Je aankoop is bevestigd. Je actuele RIG-tegoed staat bij je account.</string>
+    <string name="msg_play_resume">Je Google-betaling is nog niet afgerond. Je kunt hetzelfde pakket veilig hervatten.</string>
+    <string name="msg_play_wait">Je aankoop wordt gecontroleerd. Koop niet opnieuw; je tegoed verschijnt na de bevestiging.</string>
+    <string name="msg_play_new_disabled">Nieuwe Google Play-aankopen zijn nog niet beschikbaar. Bestaande aankopen blijven gecontroleerd.</string>
+    <string name="msg_play_packs_unavailable">Deze tegoedpakketten zijn nog niet beschikbaar in Google Play.</string>
+    <string name="msg_play_test_card">Kies in Google Play de testkaart die altijd goedkeurt. Controleer of het betaalvenster een testaankoop vermeldt.</string>
+    <string name="msg_play_checkout">Je betaalt veilig via Google Play. RIG schrijft je tegoed na de betaalbevestiging bij.</string>
+    <string name="msg_play_disabled">Google Play-aankopen zijn nog niet beschikbaar.</string>
+    <string name="msg_play_check_again">Controleer deze aankoop opnieuw.</string>
+    <string name="msg_play_outstanding">Er is nog een Google-aankoop om te controleren. Koop niet opnieuw.</string>
+    <string name="msg_play_already_credited">Je testtegoed is al bijgeschreven.</string>
+    <string name="msg_play_existing_pending">Je bestaande aankoop wordt nog gecontroleerd. Koop niet opnieuw.</string>
+    <string name="msg_play_unconfirmed_price">Dit pakket heeft nog geen bevestigde Google-prijs.</string>
+    <string name="msg_play_prepare_failed">Deze aankoop kon niet veilig worden voorbereid.</string>
+    <string name="msg_play_settings_changed">De Google-betaalinstellingen zijn gewijzigd. Controleer je aankoopstatus.</string>
+    <string name="msg_play_only_test_card">Bevestig alleen met de Google Play-testkaart.</string>
+    <string name="msg_play_complete_checkout">Rond je aankoop af in het beveiligde Google Play-scherm.</string>
+    <string name="msg_play_open_failed">Google Play kon het betaalscherm niet openen. Controleer je aankoopstatus voordat je opnieuw probeert.</string>
+    <string name="msg_play_start_failed">De aankoop kon niet worden gestart. Controleer eerst je aankoopstatus.</string>
+    <string name="msg_play_prices_failed">Google Play kon de prijzen niet controleren.</string>
+    <string name="msg_play_history_failed">Je Google-aankopen konden niet worden gecontroleerd.</string>
+    <string name="msg_play_device_unavailable">Google Play is niet beschikbaar op dit apparaat.</string>
+    <string name="msg_report_sexual">Seksuele inhoud</string>
+    <string name="msg_report_hate">Haat of discriminatie</string>
+    <string name="msg_report_harm">Gevaarlijke of schadelijke inhoud</string>
+    <string name="msg_report_other">Iets anders</string>
+    <string name="msg_request_prepare_failed">Dit verzoek kon niet veilig worden voorbereid. Open het opnieuw.</string>
+    <string name="msg_request_text_limit">Gebruik maximaal 1000 tekens en laat links en regeleinden weg.</string>
+    <string name="msg_balance_readonly">Het Fal-saldo kan alleen worden gelezen.</string>
+    <string name="msg_report_action">Een videomelding kan alleen worden verstuurd.</string>
+    <string name="msg_response_unreadable">RIG kon het antwoord niet veilig lezen.</string>
+    <string name="msg_service_unavailable">De dienst is tijdelijk niet beschikbaar. Probeer de status later opnieuw.</string>
+    <string name="msg_sign_in_unconfirmed">Je aanmelding kon niet worden bevestigd. Controleer je verbinding.</string>
+    <string name="msg_fragment_prepare_local">Je gekozen fragment kon niet worden voorbereid. Het bronbestand wordt niet geüpload.</string>
+    <string name="msg_file_check_failed">Het voorbereide bestand kon niet worden gecontroleerd.</string>
+    <string name="msg_choose_smaller_photo">Kies een kleinere foto voor deze bewerking.</string>
+    <string name="msg_photo_missing">Er is geen foto ontvangen.</string>
+    <string name="msg_photo_invalid">De ontvangen foto is ongeldig.</string>
+    <string name="msg_video_unready">Je video is nog niet beschikbaar.</string>
+    <string name="msg_save_video_secure_failed">Je video kon niet veilig worden opgeslagen.</string>
+    <string name="msg_save_video_failed">Je video kon niet worden opgeslagen.</string>
+    <string name="msg_sign_in_continue">Meld je aan om verder te gaan.</string>
+    <string name="msg_request_invalid">Ongeldige RIG-aanvraag.</string>
+    <string name="msg_service_check_before_retry">RIG is tijdelijk niet beschikbaar. Controleer de bestaande opdracht voordat je opnieuw begint.</string>
+    <string name="msg_session_renewed">Je aanmelding is intussen vernieuwd. De oude aanvraag is gestopt.</string>
+    <string name="msg_rig_login_invalid">Dit is geen geldige RIG-aanmelding. Meld je opnieuw aan.</string>
+    <string name="msg_rig_login_expired">Deze aanmelding is verlopen. Meld je opnieuw aan.</string>
+    <string name="msg_rig_login_device">Deze aanmelding hoort niet bij dit apparaat.</string>
+    <string name="msg_rig_login_failed">De vorige aanmelding kon niet worden bevestigd. Start een nieuwe aanmelding in RIG.</string>
+    <string name="msg_rig_login_replaced">Deze aanmelding is vervangen. Gebruik de nieuwste aanmelding in RIG.</string>
+    <string name="msg_fal_balance_failed">Het Fal-saldo kon niet worden gecontroleerd.</string>
+    <string name="msg_fal_balance_stale">Het Fal-saldo is nog niet bijgewerkt. Probeer straks opnieuw.</string>
+    <string name="msg_account_changed_job">Je account is gewijzigd. Open je opdracht opnieuw.</string>
+    <string name="msg_file_unprepared">Het bestand is nog niet klaar. Er is geen video gestart.</string>
+    <string name="msg_existing_video_check">Controleer eerst je bestaande video. Zo betaal je niet per ongeluk twee keer.</string>
+    <string name="msg_mode_unavailable">Dit videotype is momenteel niet beschikbaar.</string>
+    <string name="msg_full_clip_failed">Je volledige fragment kon niet worden bewaard. Start je proefje nog niet.</string>
+    <string name="msg_existing_job_check">Controleer eerst je bestaande opdracht.</string>
+    <string name="msg_price_expired">Deze prijs is verlopen. Bekijk de prijs opnieuw.</string>
+    <string name="msg_verify_device_first">Bevestig deze video eerst op je apparaat.</string>
+    <string name="msg_account_changed_credit">Je account is gewijzigd. Open je tegoed opnieuw.</string>
+    <string name="msg_report_unavailable">Deze video kan niet worden gemeld.</string>
+    <string name="msg_store_key_unavailable">Opslagsleutel niet beschikbaar.</string>
+    <string name="msg_store_unconfirmed">Opslagwijziging niet bevestigd.</string>
+    <string name="msg_store_failed">RIG kan je beveiligde gegevens niet openen. Probeer het opnieuw voordat je een nieuwe opdracht start.</string>
+    <string name="msg_tester_code_invalid">Plak de volledige RIG-testcode.</string>
+    <string name="msg_tester_balance_unavailable">Je code is verwerkt. Je saldo kon nog niet worden gecontroleerd.</string>
+    <string name="msg_tester_code_wait">Even wachten. Probeer dezelfde code later opnieuw.</string>
+    <string name="msg_tester_code_unconfirmed">De code kon niet worden bevestigd. Controleer de code en probeer dezelfde code opnieuw.</string>
+    <string name="msg_fragment_format_invalid">Het voorbereide fragment heeft geen geldig formaat.</string>
+    <string name="msg_fragment_mp4_invalid">Het voorbereide fragment heeft geen geldige MP4-indeling.</string>
+    <string name="msg_mp4_unsupported">Dit MP4-formaat kan niet veilig worden voorbereid.</string>
+    <string name="msg_mp4_length_invalid">Het voorbereide fragment heeft een ongeldige MP4-lengte.</string>
+    <string name="msg_mp4_data_invalid">Het voorbereide fragment bevat geen geschikte videogegevens.</string>
+    <string name="msg_crop_invalid">Ongeldige uitsnede.</string>
+    <string name="msg_crop_bounds">De uitsnede moet binnen het beeld vallen.</string>
+    <string name="msg_angles_closeup_first">Voeg eerst een close-up toe voor extra hoeken.</string>
+    <string name="msg_photo_dimensions">Kies een foto of uitsnede van minstens 340 × 340 pixels.</string>
+    <string name="msg_crop_aspect">Maak de uitsnede iets breder of hoger.</string>
+    <string name="msg_motion_six_for_mode">Kies voor deze bewerking een bewegingsvideo van minstens 6 seconden.</string>
+    <string name="msg_motion_min_duration">Kies een bewegingsvideo van minstens 3,12 seconden.</string>
+    <string name="msg_fragment_duration_range">Kies een fragment van 3 tot %1$d seconden.</string>
+    <string name="msg_fragment_start_invalid">Kies een geldig beginpunt.</string>
+    <string name="msg_fragment_bounds">Dit fragment valt buiten de video. Kies een eerder beginpunt of een kortere duur.</string>
+    <string name="msg_fragment_dimensions">Kies een video of uitsnede van minstens %1$d × %2$d pixels.</string>
+    <string name="msg_select_device_media">Kies een foto of video op je apparaat.</string>
+    <string name="msg_photo_open">Deze foto kon niet worden geopend.</string>
+    <string name="msg_photo_read">Deze foto kan niet worden gelezen.</string>
+    <string name="msg_photo_device_read">Deze foto kan niet worden gelezen op dit apparaat.</string>
+    <string name="msg_select_format">Kies een foto (JPG, PNG, WebP of HEIC) of een video.</string>
+    <string name="msg_video_frame_first">Kies eerst een moment uit je video.</string>
+    <string name="msg_video_frame_bounds">Kies een moment binnen de video.</string>
+    <string name="msg_video_fps_low">Deze video heeft te weinig beelden per seconde. Kies een video van minstens 20 fps.</string>
+    <string name="msg_device_prepare_failed">Je apparaat kon dit fragment niet voorbereiden. Er is niets naar Fal gestuurd. Kies een andere video of uitsnede.</string>
+    <string name="msg_clip_prepare_failed">Dit videofragment kon niet worden voorbereid. Er is geen video gestart.</string>
+    <string name="msg_fragment_too_large">Het gekozen fragment is te groot na voorbereiding. Kies een korter fragment.</string>
+    <string name="msg_device_mp4_invalid">Je apparaat heeft geen geschikte MP4 gemaakt.</string>
+    <string name="msg_audio_prepare_failed">Het geluid kon niet correct worden voorbereid.</string>
+    <string name="msg_audio_remove_failed">Het geluid kon niet worden verwijderd.</string>
+    <string name="msg_device_format_invalid">Je apparaat heeft een ongeschikt videoformaat gemaakt.</string>
+    <string name="msg_fragment_duration_invalid">De duur van het voorbereide fragment klopt niet. Er is geen video gestart.</string>
+    <string name="msg_fragment_too_many_frames">Het fragment bevat te veel videobeelden.</string>
+    <string name="msg_fragment_fps_invalid">Het fragment heeft geen geschikte beeldsnelheid.</string>
+    <string name="msg_device_video_read_failed">Deze video kan niet worden gelezen op dit apparaat.</string>
+    <string name="msg_video_frame_failed">Dit videomoment kon niet worden geopend. Kies een ander moment.</string>
+    <string name="msg_photo_prepare_failed">Deze foto kon niet worden voorbereid.</string>
+    <string name="msg_photo_secure_failed">Deze foto kon niet veilig worden voorbereid.</string>
+    <string name="msg_prepared_save_failed">Het voorbereide bestand kon niet worden bewaard.</string>
+    <string name="msg_selected_file">Gekozen bestand</string>
+    <string name="msg_android_phone">Mijn Android-telefoon</string>
+    <string name="msg_passkey_setup_failed">De passkey is niet ingesteld.</string>
+    <string name="msg_device_confirmation_unused">Deze video gebruikt geen apparaatbevestiging.</string>
+    <string name="msg_device_confirmation_incomplete">Je apparaatbevestiging is niet afgerond.</string>
+    <string name="msg_report_violence">Geweld</string>
+    <string name="msg_subject_not_detected">De videodienst herkende geen persoon op je referentiefoto. Kies een foto waarop de persoon duidelijk zichtbaar is.</string>
+    <string name="msg_person_invalid">Deze foto is niet geschikt voor persoonsbeweging. Kies Video bewerken, of gebruik een foto met een duidelijk zichtbaar menselijk bovenlichaam.</string>
+    <string name="msg_deletion_received">Je verwijderverzoek is ontvangen. De beheerder beoordeelt en verwerkt je verzoek. Je account en tegoed zijn nog niet gewijzigd.</string>
+    <string name="msg_report_received">Je melding is ontvangen. De beheerder beoordeelt de gemelde video. Je video en tegoed zijn niet gewijzigd.</string>
+    <string name="msg_server_generation_unavailable">Genereren is nog niet beschikbaar.</string>
+    <string name="msg_server_sign_in">Aanmelden vereist.</string>
+    <string name="msg_server_job_status">Opdrachtstatus is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_request_used">Deze aanvraagcode is al gebruikt.</string>
+    <string name="msg_server_job_missing">Opdracht niet gevonden.</string>
+    <string name="msg_server_status">Status is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_references">Gebruik voor videobewerking maximaal vier foto’s: een hoofdbeeld, een close-up en twee hoeken.</string>
+    <string name="msg_server_input">Controleer je invoer.</string>
+    <string name="msg_server_request">Controleer je aanvraag.</string>
+    <string name="msg_server_model">Dit videomodel is nog niet beschikbaar.</string>
+    <string name="msg_server_temporary_links">Bevestig de tijdelijke Fal-bestandslinks voor deze videobewerking.</string>
+    <string name="msg_server_prompt_long">Houd je beschrijving korter.</string>
+    <string name="msg_server_files_busy">Bestanden zijn tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_files_invalid">Kies geldige voorbereide bestanden.</string>
+    <string name="msg_server_photo_check">De fotocontrole is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_duration_unverified">De videoduur kon niet veilig worden vastgesteld.</string>
+    <string name="msg_server_test_limits">Kies voor je gratis test een fragment van 3 tot 10 seconden en één foto, zonder extra close-up of hoeken.</string>
+    <string name="msg_server_edit_limits">Kies voor deze videobewerking 3 tot 15 seconden, minstens 720 pixels breed en hoog, met 23 tot 60 beelden per seconde.</string>
+    <string name="msg_server_recast_limits">Kies voor personen vervangen een voorbereid fragment van minstens 5 en maximaal 15 echte seconden. Bereid je video opnieuw voor; een fragment van 4,92 seconden is te kort.</string>
+    <string name="msg_server_five">Kies voor deze privéproef een fragment van 5 seconden.</string>
+    <string name="msg_server_price_busy">Prijs is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_price_missing">Prijs is niet beschikbaar.</string>
+    <string name="msg_server_test_budget">Deze video past niet binnen het beschikbare testbudget.</string>
+    <string name="msg_server_quote_busy">Prijsopgave is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_request_busy">Aanvraagstatus is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_edit_requote">Vraag opnieuw de prijs op om deze videobewerking te bevestigen.</string>
+    <string name="msg_server_recast_requote">Vraag opnieuw de prijs op om deze personenvervanging te bevestigen.</string>
+    <string name="msg_server_quote_invalid">Prijsopgave is niet geldig of verlopen.</string>
+    <string name="msg_server_model_changed">Dit videomodel is niet beschikbaar. Vraag opnieuw de prijs op.</string>
+    <string name="msg_server_confirm_links">Bevestig opnieuw de prijs en de tijdelijke Fal-bestandslinks.</string>
+    <string name="msg_server_five_requote">Kies voor deze privéproef 5 seconden en vraag de prijs opnieuw op.</string>
+    <string name="msg_server_requote">Vraag de prijs opnieuw op en bevestig die opnieuw.</string>
+    <string name="msg_server_price_check_failed">De prijs kon tijdelijk niet worden gecontroleerd.</string>
+    <string name="msg_server_quote_budget">Deze prijs past niet binnen het beschikbare testbudget.</string>
+    <string name="msg_server_provider_record_failed">Je fal-opdracht kon niet veilig worden vastgelegd.</string>
+    <string name="msg_server_credit_reserve_failed">Tegoed kon niet worden gereserveerd.</string>
+    <string name="msg_server_quote_used">Deze aanvraagcode of prijsopgave is al gebruikt.</string>
+    <string name="msg_server_provider_check">Je fal-opdracht is niet beschikbaar of je account wordt gecontroleerd.</string>
+    <string name="msg_server_credit_insufficient">Onvoldoende tegoed.</string>
+    <string name="msg_server_prior_request">Een eerdere opdracht is nog niet afgerond. Controleer eerst de status.</string>
+    <string name="msg_server_request_uncertain">Aanvraagstatus is onzeker.</string>
+    <string name="msg_server_prepare_failed">Bestanden konden niet worden voorbereid.</string>
+    <string name="msg_server_attempt_limit">De limiet voor nieuwe videopogingen is bereikt. Je tegoed is niet verbruikt.</string>
+    <string name="msg_server_price_stale">De prijs moet opnieuw worden gecontroleerd. Vraag een nieuwe prijsopgave.</string>
+    <string name="msg_server_fal_pending">Je fal-opdracht wordt gecontroleerd. Start niet opnieuw.</string>
+    <string name="msg_server_credit_verifying">Het tegoed wordt gecontroleerd.</string>
+    <string name="msg_server_job_verifying">De opdracht wordt gecontroleerd.</string>
+    <string name="msg_server_job_start_failed">De opdracht kon niet worden gestart.</string>
+    <string name="msg_server_provider_closed">De videodienst accepteert momenteel geen nieuwe opdrachten.</string>
+    <string name="msg_server_submit_uncertain">De inzending wordt gecontroleerd. Start niet opnieuw.</string>
+    <string name="msg_server_video_unready">Video is nog niet beschikbaar.</string>
+    <string name="msg_server_video_busy">Video is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_not_found">Niet gevonden.</string>
+    <string name="msg_server_account_request_busy">Je verzoek is tijdelijk niet beschikbaar.</string>
+    <string name="msg_server_rate_limited">Te veel aanvragen. Probeer even later opnieuw.</string>
+    <string name="msg_server_rig_sign_in">Meld je opnieuw aan bij RIG.</string>
+    <string name="msg_server_report_check">Controleer je verzoek. Kies een reden en maximaal 1000 tekens zonder links.</string>
+    <string name="msg_server_code_reused">Deze aanvraagcode is al gebruikt voor een ander verzoek.</string>
+    <string name="msg_server_video_missing">Video niet gevonden.</string>
+    <string name="msg_server_cannot_report">Deze video is nog niet beschikbaar om te melden.</string>
+    <string name="msg_server_account_unconfirmed">Het verzoek kon niet worden bevestigd. Controleer je bestaande verzoek voordat je opnieuw indient.</string>
+    <string name="msg_server_retry_request">Je verzoek kon niet worden gecontroleerd. Probeer je bestaande verzoek opnieuw met dezelfde aanvraagcode.</string>
+    <string name="msg_server_customer_req_unavailable">Klantverzoeken zijn tijdelijk niet beschikbaar.</string>
+    <string name="msg_request_received">Je verzoek is ontvangen.</string>
+    <string name="msg_server_credit_returned">Je tegoed is teruggezet.</string>
+    <string name="msg_server_not_sent">Er is geen videogeneratie naar fal verstuurd.</string>
+    <string name="msg_play_test_service">De Google Play-testomgeving is tijdelijk niet beschikbaar.</string>
+    <string name="msg_play_request_check">Controleer je aankoopaanvraag.</string>
+    <string name="msg_server_app_required">Gebruik de RIG-app voor deze aanvraag.</string>
+    <string name="msg_server_check_file">Controleer het bestand of je aanvraag.</string>
+    <string name="msg_server_edit_web">Deze videobewerking is nog niet beschikbaar in de Android-app. Gebruik hiervoor de RIG-website.</string>
+    <string name="msg_server_finish_web">Werk deze videobewerking af op de RIG-website.</string>
+    <string name="msg_server_admin_change">Deze beheerwijziging is niet beschikbaar in de app.</string>
+    <string name="msg_server_price_revalidation">Deze prijs kan niet meer worden bevestigd. Controleer je tegoed en vraag de prijs opnieuw op.</string>
+    <string name="msg_server_price_recheck">De prijsbevestiging is tijdelijk niet beschikbaar. Vraag de prijs opnieuw op.</string>
+    <string name="msg_sponsored_photo_disabled">De gesponsorde fotobewerking is niet beschikbaar.</string>
+    <string name="msg_photo_check_budget">Controleer je beschrijving en foto. Kies een foto van maximaal 3 MB.</string>
+    <string name="msg_photo_edit_existing">Kies een bestaande foto om die te bewerken.</string>
+    <string name="msg_sponsored_ended">De gesponsorde periode is afgelopen.</string>
+    <string name="msg_request_already_submitted">Deze aanvraag is al ingediend.</string>
+    <string name="msg_sponsored_photo_budget">Het gesponsorde fotobudget is op.</string>
+    <string name="msg_sponsored_photo_reconcile">RIG wacht op de kosten van een eerdere fotobewerking. Probeer het later opnieuw.</string>
+    <string name="msg_sponsored_photo_openai">Het OpenAI-tegoed voor fotobewerkingen is op.</string>
+    <string name="msg_sponsored_photo_retrieval">De foto kon niet worden opgehaald. Controleer later of de fotobewerking weer beschikbaar is.</string>
+    <string name="msg_fal_balance_offline">Je Fal-saldo kan nu niet worden opgehaald. Probeer straks opnieuw.</string>
+    <string name="msg_access_denied">Geen toegang.</string>
+    <string name="msg_rate_limited">Te veel aanvragen. Probeer straks opnieuw.</string>
+    <string name="msg_login_required">Meld je aan bij RIG.</string>
+    <string name="msg_request_declined">Aanvraag geweigerd.</string>
+    <string name="msg_too_many_requests">Te veel aanvragen. Probeer later opnieuw.</string>
+    <string name="msg_package_unavailable">Dit tegoedpakket is niet beschikbaar.</string>
+    <string name="msg_check_existing_purchase">Controleer de bestaande aankoop.</string>
+    <string name="msg_purchases_paused">Nieuwe aankopen zijn tijdelijk niet beschikbaar.</string>
+    <string name="msg_pay_start_cancelled">Dit tegoed kan nu niet veilig worden geleverd. Er is geen Google-betaling gestart.</string>
+    <string name="msg_purchase_other_account">Deze aankoop hoort niet bij je account.</string>
+    <string name="msg_purchase_recovering">Je aankoop wordt gecontroleerd. Koop niet opnieuw; je bestaande aankoop wordt automatisch hersteld.</string>
+    <string name="msg_play_purchase_unavailable">Google Play-aankoop is nog niet beschikbaar.</string>
+    <string name="msg_device_verify_unavailable">Apparaatbevestiging is tijdelijk niet beschikbaar.</string>
+    <string name="msg_signout_unavailable">Afmelden bij de server is tijdelijk niet beschikbaar.</string>
+    <string name="msg_sign_in_short">Meld je opnieuw aan.</string>
+    <string name="msg_unavailable_short">Tijdelijk niet beschikbaar.</string>
+    <string name="msg_passkey_not_verified">De passkey kon niet worden gecontroleerd.</string>
+    <string name="msg_app_device_unconfigured">Apparaatbevestiging is nog niet ingesteld voor deze app.</string>
+    <string name="msg_cannot_confirm">Bevestiging is niet beschikbaar.</string>
+    <string name="msg_admin_key_required">Stel eerst je beheerderspasskey in.</string>
+    <string name="msg_confirm_admin_key">Bevestig deze wijziging met je passkey.</string>
+    <string name="msg_invalid_confirmation">Deze bevestiging is niet geldig. Vraag een nieuwe bevestiging.</string>
+    <string name="msg_verification_expired">De bevestiging is verlopen. Probeer opnieuw.</string>
+    <string name="msg_settings_unavailable">Beveiligingsinstellingen zijn tijdelijk niet beschikbaar.</string>
+    <string name="msg_request_missing">Aanvraag niet gevonden.</string>
+    <string name="msg_key_label">Geef je passkey een korte naam.</string>
+    <string name="msg_requests_pending">Er staan al beveiligingsaanvragen klaar. Wacht even en probeer opnieuw.</string>
+    <string name="msg_registration_expired">Deze registratie is verlopen. Begin opnieuw.</string>
+    <string name="msg_registration_used">Deze registratie is al gebruikt.</string>
+    <string name="msg_key_prepare_failed">Deze passkey kon niet worden klaargezet. Begin opnieuw.</string>
+    <string name="msg_job_or_setting_gone">Deze opdracht of beheerinstelling is niet meer beschikbaar. Vernieuw en probeer opnieuw.</string>
+    <string name="msg_confirmations_pending">Er staan al bevestigingen klaar. Wacht even en probeer opnieuw.</string>
+    <string name="msg_security_check_unavailable">De beveiligingscontrole is tijdelijk niet beschikbaar.</string>
+    <string name="msg_key_verify_again">De passkey kon niet worden gecontroleerd. Vraag een nieuwe bevestiging.</string>
+    <string name="msg_changed_quote">Deze prijsopgave is gewijzigd of verlopen. Vraag opnieuw de prijs op.</string>
+    <string name="msg_setup_key_first">Stel eerst je passkey in om een video te maken.</string>
+    <string name="msg_confirm_video_key">Bevestig deze video met je passkey.</string>
+    <string name="msg_passkey_help">Er is al een passkey ingesteld. Gebruik Hulp als je die niet meer kunt gebruiken.</string>
+    <string name="msg_passkey_fail_retry">Deze passkey kon niet worden ingesteld. Begin opnieuw.</string>
+    <string name="msg_passkey_exists">Er is al een passkey ingesteld.</string>
+    <string name="msg_provider_input_unavailable">Fal kon je foto of video niet openen.</string>
+    <string name="msg_provider_billing_locked">De videodienst is tijdelijk niet beschikbaar.</string>
+    <string name="msg_provider_owner_billing_locked">Je Fal-account heeft onvoldoende tegoed. Controleer je saldo op fal.ai.</string>
+    <string name="msg_play_retry_advice">%1$s Probeer de status later opnieuw. Koop niet opnieuw als je al hebt betaald. [%2$s]</string>
+    <string name="msg_play_advice">%1$s Koop niet opnieuw als je al hebt betaald. [%2$s]</string>
+    <string name="msg_unknown">RIG kon geen verdere details geven. Controleer de status voordat je het opnieuw probeert.</string>
+
+    <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
+    <array name="rig_message_catalog">
+        <item>@string/msg_motion_min_six</item>
+        <item>@string/msg_start_min_six</item>
+        <item>@string/msg_restore_selection</item>
+        <item>@string/msg_sign_in_again</item>
+        <item>@string/msg_submission_unconfirmed</item>
+        <item>@string/msg_retry</item>
+        <item>@string/msg_save_video</item>
+        <item>@string/msg_video_not_ready</item>
+        <item>@string/msg_video_save_failed</item>
+        <item>@string/msg_account_changed_request</item>
+        <item>@string/msg_choose_reason</item>
+        <item>@string/msg_account_check_failed</item>
+        <item>@string/msg_request_unconfirmed</item>
+        <item>@string/msg_fetch_videos</item>
+        <item>@string/msg_open_file</item>
+        <item>@string/msg_choose_motion</item>
+        <item>@string/msg_choose_photo_or_frame</item>
+        <item>@string/msg_closeup_first</item>
+        <item>@string/msg_create_start_photo</item>
+        <item>@string/msg_photo_edit_unavailable</item>
+        <item>@string/msg_description_limit</item>
+        <item>@string/msg_edit_select_photo</item>
+        <item>@string/msg_save_start_photo</item>
+        <item>@string/msg_photo_open_failed</item>
+        <item>@string/msg_photo_save_failed</item>
+        <item>@string/msg_save_reference</item>
+        <item>@string/msg_choose_own_video</item>
+        <item>@string/msg_closeup_three</item>
+        <item>@string/msg_open_account</item>
+        <item>@string/msg_prepare_images</item>
+        <item>@string/msg_sign_in_price</item>
+        <item>@string/msg_video_unavailable</item>
+        <item>@string/msg_account_mode_unavailable</item>
+        <item>@string/msg_describe_first</item>
+        <item>@string/msg_price_full</item>
+        <item>@string/msg_choose_photo_frame</item>
+        <item>@string/msg_select_motion</item>
+        <item>@string/msg_edit_clip_audio</item>
+        <item>@string/msg_upload_secure</item>
+        <item>@string/msg_get_price</item>
+        <item>@string/msg_save_full</item>
+        <item>@string/msg_setup_device</item>
+        <item>@string/msg_confirm_device</item>
+        <item>@string/msg_send_rig</item>
+        <item>@string/msg_check_full</item>
+        <item>@string/msg_check_video_request</item>
+        <item>@string/msg_request_cancelled</item>
+        <item>@string/msg_check_status</item>
+        <item>@string/msg_restore_full</item>
+        <item>@string/msg_open_trial</item>
+        <item>@string/msg_retention_expired</item>
+        <item>@string/msg_mode_web_only</item>
+        <item>@string/msg_saved_clip_unverified</item>
+        <item>@string/msg_play_unavailable</item>
+        <item>@string/msg_play_config</item>
+        <item>@string/msg_play_status</item>
+        <item>@string/msg_play_connect</item>
+        <item>@string/msg_play_purchases</item>
+        <item>@string/msg_play_confirm</item>
+        <item>@string/msg_play_products</item>
+        <item>@string/msg_play_local</item>
+        <item>@string/msg_play_storage</item>
+        <item>@string/msg_play_sign_in</item>
+        <item>@string/msg_play_cancelled</item>
+        <item>@string/msg_sign_in_balance</item>
+        <item>@string/msg_play_test_complete</item>
+        <item>@string/msg_play_purchase_verifying</item>
+        <item>@string/msg_play_test_added_pending</item>
+        <item>@string/msg_play_test_added</item>
+        <item>@string/msg_play_credited_pending</item>
+        <item>@string/msg_play_credited</item>
+        <item>@string/msg_play_resume</item>
+        <item>@string/msg_play_wait</item>
+        <item>@string/msg_play_new_disabled</item>
+        <item>@string/msg_play_packs_unavailable</item>
+        <item>@string/msg_play_test_card</item>
+        <item>@string/msg_play_checkout</item>
+        <item>@string/msg_play_disabled</item>
+        <item>@string/msg_play_check_again</item>
+        <item>@string/msg_play_outstanding</item>
+        <item>@string/msg_play_already_credited</item>
+        <item>@string/msg_play_existing_pending</item>
+        <item>@string/msg_play_unconfirmed_price</item>
+        <item>@string/msg_play_prepare_failed</item>
+        <item>@string/msg_play_settings_changed</item>
+        <item>@string/msg_play_only_test_card</item>
+        <item>@string/msg_play_complete_checkout</item>
+        <item>@string/msg_play_open_failed</item>
+        <item>@string/msg_play_start_failed</item>
+        <item>@string/msg_play_prices_failed</item>
+        <item>@string/msg_play_history_failed</item>
+        <item>@string/msg_play_device_unavailable</item>
+        <item>@string/msg_report_sexual</item>
+        <item>@string/msg_report_hate</item>
+        <item>@string/msg_report_harm</item>
+        <item>@string/msg_report_other</item>
+        <item>@string/msg_request_prepare_failed</item>
+        <item>@string/msg_request_text_limit</item>
+        <item>@string/msg_balance_readonly</item>
+        <item>@string/msg_report_action</item>
+        <item>@string/msg_response_unreadable</item>
+        <item>@string/msg_service_unavailable</item>
+        <item>@string/msg_sign_in_unconfirmed</item>
+        <item>@string/msg_fragment_prepare_local</item>
+        <item>@string/msg_file_check_failed</item>
+        <item>@string/msg_choose_smaller_photo</item>
+        <item>@string/msg_photo_missing</item>
+        <item>@string/msg_photo_invalid</item>
+        <item>@string/msg_video_unready</item>
+        <item>@string/msg_save_video_secure_failed</item>
+        <item>@string/msg_save_video_failed</item>
+        <item>@string/msg_sign_in_continue</item>
+        <item>@string/msg_request_invalid</item>
+        <item>@string/msg_service_check_before_retry</item>
+        <item>@string/msg_session_renewed</item>
+        <item>@string/msg_rig_login_invalid</item>
+        <item>@string/msg_rig_login_expired</item>
+        <item>@string/msg_rig_login_device</item>
+        <item>@string/msg_rig_login_failed</item>
+        <item>@string/msg_rig_login_replaced</item>
+        <item>@string/msg_fal_balance_failed</item>
+        <item>@string/msg_fal_balance_stale</item>
+        <item>@string/msg_account_changed_job</item>
+        <item>@string/msg_file_unprepared</item>
+        <item>@string/msg_existing_video_check</item>
+        <item>@string/msg_mode_unavailable</item>
+        <item>@string/msg_full_clip_failed</item>
+        <item>@string/msg_existing_job_check</item>
+        <item>@string/msg_price_expired</item>
+        <item>@string/msg_verify_device_first</item>
+        <item>@string/msg_account_changed_credit</item>
+        <item>@string/msg_report_unavailable</item>
+        <item>@string/msg_store_key_unavailable</item>
+        <item>@string/msg_store_unconfirmed</item>
+        <item>@string/msg_store_failed</item>
+        <item>@string/msg_tester_code_invalid</item>
+        <item>@string/msg_tester_balance_unavailable</item>
+        <item>@string/msg_tester_code_wait</item>
+        <item>@string/msg_tester_code_unconfirmed</item>
+        <item>@string/msg_fragment_format_invalid</item>
+        <item>@string/msg_fragment_mp4_invalid</item>
+        <item>@string/msg_mp4_unsupported</item>
+        <item>@string/msg_mp4_length_invalid</item>
+        <item>@string/msg_mp4_data_invalid</item>
+        <item>@string/msg_crop_invalid</item>
+        <item>@string/msg_crop_bounds</item>
+        <item>@string/msg_angles_closeup_first</item>
+        <item>@string/msg_photo_dimensions</item>
+        <item>@string/msg_crop_aspect</item>
+        <item>@string/msg_motion_six_for_mode</item>
+        <item>@string/msg_motion_min_duration</item>
+        <item>@string/msg_fragment_start_invalid</item>
+        <item>@string/msg_fragment_bounds</item>
+        <item>@string/msg_select_device_media</item>
+        <item>@string/msg_photo_open</item>
+        <item>@string/msg_photo_read</item>
+        <item>@string/msg_photo_device_read</item>
+        <item>@string/msg_select_format</item>
+        <item>@string/msg_video_frame_first</item>
+        <item>@string/msg_video_frame_bounds</item>
+        <item>@string/msg_video_fps_low</item>
+        <item>@string/msg_device_prepare_failed</item>
+        <item>@string/msg_clip_prepare_failed</item>
+        <item>@string/msg_fragment_too_large</item>
+        <item>@string/msg_device_mp4_invalid</item>
+        <item>@string/msg_audio_prepare_failed</item>
+        <item>@string/msg_audio_remove_failed</item>
+        <item>@string/msg_device_format_invalid</item>
+        <item>@string/msg_fragment_duration_invalid</item>
+        <item>@string/msg_fragment_too_many_frames</item>
+        <item>@string/msg_fragment_fps_invalid</item>
+        <item>@string/msg_device_video_read_failed</item>
+        <item>@string/msg_video_frame_failed</item>
+        <item>@string/msg_photo_prepare_failed</item>
+        <item>@string/msg_photo_secure_failed</item>
+        <item>@string/msg_prepared_save_failed</item>
+        <item>@string/msg_selected_file</item>
+        <item>@string/msg_android_phone</item>
+        <item>@string/msg_passkey_setup_failed</item>
+        <item>@string/msg_device_confirmation_unused</item>
+        <item>@string/msg_device_confirmation_incomplete</item>
+        <item>@string/msg_report_violence</item>
+        <item>@string/msg_subject_not_detected</item>
+        <item>@string/msg_person_invalid</item>
+        <item>@string/msg_deletion_received</item>
+        <item>@string/msg_report_received</item>
+        <item>@string/msg_server_generation_unavailable</item>
+        <item>@string/msg_server_sign_in</item>
+        <item>@string/msg_server_job_status</item>
+        <item>@string/msg_server_request_used</item>
+        <item>@string/msg_server_job_missing</item>
+        <item>@string/msg_server_status</item>
+        <item>@string/msg_server_references</item>
+        <item>@string/msg_server_input</item>
+        <item>@string/msg_server_request</item>
+        <item>@string/msg_server_model</item>
+        <item>@string/msg_server_temporary_links</item>
+        <item>@string/msg_server_prompt_long</item>
+        <item>@string/msg_server_files_busy</item>
+        <item>@string/msg_server_files_invalid</item>
+        <item>@string/msg_server_photo_check</item>
+        <item>@string/msg_server_duration_unverified</item>
+        <item>@string/msg_server_test_limits</item>
+        <item>@string/msg_server_edit_limits</item>
+        <item>@string/msg_server_recast_limits</item>
+        <item>@string/msg_server_five</item>
+        <item>@string/msg_server_price_busy</item>
+        <item>@string/msg_server_price_missing</item>
+        <item>@string/msg_server_test_budget</item>
+        <item>@string/msg_server_quote_busy</item>
+        <item>@string/msg_server_request_busy</item>
+        <item>@string/msg_server_edit_requote</item>
+        <item>@string/msg_server_recast_requote</item>
+        <item>@string/msg_server_quote_invalid</item>
+        <item>@string/msg_server_model_changed</item>
+        <item>@string/msg_server_confirm_links</item>
+        <item>@string/msg_server_five_requote</item>
+        <item>@string/msg_server_requote</item>
+        <item>@string/msg_server_price_check_failed</item>
+        <item>@string/msg_server_quote_budget</item>
+        <item>@string/msg_server_provider_record_failed</item>
+        <item>@string/msg_server_credit_reserve_failed</item>
+        <item>@string/msg_server_quote_used</item>
+        <item>@string/msg_server_provider_check</item>
+        <item>@string/msg_server_credit_insufficient</item>
+        <item>@string/msg_server_prior_request</item>
+        <item>@string/msg_server_request_uncertain</item>
+        <item>@string/msg_server_prepare_failed</item>
+        <item>@string/msg_server_attempt_limit</item>
+        <item>@string/msg_server_price_stale</item>
+        <item>@string/msg_server_fal_pending</item>
+        <item>@string/msg_server_credit_verifying</item>
+        <item>@string/msg_server_job_verifying</item>
+        <item>@string/msg_server_job_start_failed</item>
+        <item>@string/msg_server_provider_closed</item>
+        <item>@string/msg_server_submit_uncertain</item>
+        <item>@string/msg_server_video_unready</item>
+        <item>@string/msg_server_video_busy</item>
+        <item>@string/msg_server_not_found</item>
+        <item>@string/msg_server_account_request_busy</item>
+        <item>@string/msg_server_rate_limited</item>
+        <item>@string/msg_server_rig_sign_in</item>
+        <item>@string/msg_server_report_check</item>
+        <item>@string/msg_server_code_reused</item>
+        <item>@string/msg_server_video_missing</item>
+        <item>@string/msg_server_cannot_report</item>
+        <item>@string/msg_server_account_unconfirmed</item>
+        <item>@string/msg_server_retry_request</item>
+        <item>@string/msg_server_customer_req_unavailable</item>
+        <item>@string/msg_request_received</item>
+        <item>@string/msg_server_credit_returned</item>
+        <item>@string/msg_server_not_sent</item>
+        <item>@string/msg_play_test_service</item>
+        <item>@string/msg_play_request_check</item>
+        <item>@string/msg_server_app_required</item>
+        <item>@string/msg_server_check_file</item>
+        <item>@string/msg_server_edit_web</item>
+        <item>@string/msg_server_finish_web</item>
+        <item>@string/msg_server_admin_change</item>
+        <item>@string/msg_server_price_revalidation</item>
+        <item>@string/msg_server_price_recheck</item>
+        <item>@string/msg_sponsored_photo_disabled</item>
+        <item>@string/msg_photo_check_budget</item>
+        <item>@string/msg_photo_edit_existing</item>
+        <item>@string/msg_sponsored_ended</item>
+        <item>@string/msg_request_already_submitted</item>
+        <item>@string/msg_sponsored_photo_budget</item>
+        <item>@string/msg_sponsored_photo_reconcile</item>
+        <item>@string/msg_sponsored_photo_openai</item>
+        <item>@string/msg_sponsored_photo_retrieval</item>
+        <item>@string/msg_fal_balance_offline</item>
+        <item>@string/msg_access_denied</item>
+        <item>@string/msg_rate_limited</item>
+        <item>@string/msg_login_required</item>
+        <item>@string/msg_request_declined</item>
+        <item>@string/msg_too_many_requests</item>
+        <item>@string/msg_package_unavailable</item>
+        <item>@string/msg_check_existing_purchase</item>
+        <item>@string/msg_purchases_paused</item>
+        <item>@string/msg_pay_start_cancelled</item>
+        <item>@string/msg_purchase_other_account</item>
+        <item>@string/msg_purchase_recovering</item>
+        <item>@string/msg_play_purchase_unavailable</item>
+        <item>@string/msg_device_verify_unavailable</item>
+        <item>@string/msg_signout_unavailable</item>
+        <item>@string/msg_sign_in_short</item>
+        <item>@string/msg_unavailable_short</item>
+        <item>@string/msg_passkey_not_verified</item>
+        <item>@string/msg_app_device_unconfigured</item>
+        <item>@string/msg_cannot_confirm</item>
+        <item>@string/msg_admin_key_required</item>
+        <item>@string/msg_confirm_admin_key</item>
+        <item>@string/msg_invalid_confirmation</item>
+        <item>@string/msg_verification_expired</item>
+        <item>@string/msg_settings_unavailable</item>
+        <item>@string/msg_request_missing</item>
+        <item>@string/msg_key_label</item>
+        <item>@string/msg_requests_pending</item>
+        <item>@string/msg_registration_expired</item>
+        <item>@string/msg_registration_used</item>
+        <item>@string/msg_key_prepare_failed</item>
+        <item>@string/msg_job_or_setting_gone</item>
+        <item>@string/msg_confirmations_pending</item>
+        <item>@string/msg_security_check_unavailable</item>
+        <item>@string/msg_key_verify_again</item>
+        <item>@string/msg_changed_quote</item>
+        <item>@string/msg_setup_key_first</item>
+        <item>@string/msg_confirm_video_key</item>
+        <item>@string/msg_passkey_help</item>
+        <item>@string/msg_passkey_fail_retry</item>
+        <item>@string/msg_passkey_exists</item>
+        <item>@string/msg_provider_input_unavailable</item>
+        <item>@string/msg_provider_billing_locked</item>
+        <item>@string/msg_provider_owner_billing_locked</item>
+    </array>
+</resources>
