@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -214,7 +213,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                     1 -> {
                         Progress(1)
                         PageTitle(rigString(R.string.rig_choose_image), rigString(R.string.rig_image_help), { model.step(0) })
-                        MediaCard(rigString(R.string.rig_your_image), s.subject, s.frameMs, model::frame,
+                        MediaCard(rigString(R.string.rig_your_image), s.subject, s.frameMs, model::playbackFrame,
                             { ownPicker.launch(arrayOf("image/*", "video/*")) }, s.subjectCrop,
                             if (s.subject?.isVideo == false && !s.busy) ({ crop = "subject" }) else null)
                         if (s.subject != null) DancePhotoAdvice(dancePhotoCheck)
@@ -231,7 +230,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         }
                         if (s.subject?.isVideo == true) Text("Pauzeer op het beeld dat je wilt gebruiken.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(20.dp))
-                        MediaCard(rigString(R.string.rig_reference_video), s.motion, s.startMs, {}, { motionPicker.launch(arrayOf("video/*")) })
+                        MediaCard(rigString(R.string.rig_reference_video), s.motion, s.startMs, { _, _ -> }, { motionPicker.launch(arrayOf("video/*")) })
                         s.motion?.let { motion ->
                             Text(s.fragmentIssue ?: "Fragment · ${seconds(s.startMs)} tot ${seconds(s.startMs + s.duration * 1000L)}", color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
                             val maxStart = (motion.durationMs - RigMediaLimits.exportLengthMs(s.duration)).coerceAtLeast(0)
@@ -298,7 +297,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         val job = s.job
                         PageTitle(if(job?.completed == true) "Je video is klaar." else "Je video.", if(job == null) "Controleer je opdracht." else jobLabel(job), null)
                         s.result?.let { file ->
-                            NativeVideo(Uri.fromFile(file), 0, {}, Modifier.fillMaxWidth().height(360.dp))
+                            NativeVideo(Uri.fromFile(file), 0, { _, _ -> }, Modifier.fillMaxWidth().height(360.dp))
                             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 OutlinedButton(onClick = { save.launch("RIG-${job?.id ?: "video"}.mp4") }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.rig_save)) }
                                 OutlinedButton(onClick = {
@@ -328,7 +327,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 Spacer(Modifier.height(20.dp))
             }
         }
-        if (s.quote != null) QuoteDialog(s.quote!!, s.needsRegistration, s.busy, model::closeQuote, onRegister, onConfirm)
+        if (s.quote != null) QuoteDialog(s.quote!!, s.quotedReference, s.needsRegistration, s.busy, model::closeQuote, onRegister, onConfirm)
         val session = s.session
         if (account == AccountPage.OVERVIEW && session != null) AccountOverviewDialog(
             session.balanceCents.takeUnless { session.funding == "owner-provider" },
@@ -659,7 +658,7 @@ private fun StartPhotoPromptDialog(edit: Boolean, dismiss: () -> Unit, openCrop:
     }
 }
 
-@Composable private fun MediaCard(title: String, source: NativeMediaSource?, position: Long, onPosition: (Long) -> Unit, choose: () -> Unit,
+@Composable private fun MediaCard(title: String, source: NativeMediaSource?, position: Long, onPosition: (Uri, Long) -> Unit, choose: () -> Unit,
     crop: NormalizedCrop = NormalizedCrop.FULL, onCrop: (() -> Unit)? = null) {
     Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp,Border), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -667,6 +666,10 @@ private fun StartPhotoPromptDialog(edit: Boolean, dismiss: () -> Unit, openCrop:
             if(source==null) Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) { Text("+", fontSize = 32.sp, color = Accent) }
             else if(source.isVideo) NativeVideo(source.uri, position, onPosition, Modifier.fillMaxWidth().height(230.dp))
             else MediaThumbnail(source, 0, Modifier.fillMaxWidth().height(230.dp), crop)
+            if (source?.isVideo == true && crop != NormalizedCrop.FULL) {
+                Text(rigString(R.string.rig_selected_crop), color = Muted, fontSize = 13.sp)
+                MediaThumbnail(source, position, Modifier.fillMaxWidth().height(100.dp), crop)
+            }
             if (onCrop != null) TextButton(onClick = onCrop) { Text("Foto bijsnijden") }
             source?.let { Text(it.displayName, color = Muted, fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(top=8.dp)) }
         }
@@ -700,7 +703,7 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { MediaThumbnail(source,0,Modifier.size(54.dp)); Text(title,modifier=Modifier.weight(1f).padding(12.dp),color=Ink); TextButton(onClick=remove) { Text("Verwijderen") } }
 }
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable internal fun NativeVideo(uri: Uri, positionMs: Long, onPosition: (Long) -> Unit, modifier: Modifier = Modifier) {
+@Composable internal fun NativeVideo(uri: Uri, positionMs: Long, onPosition: (Uri, Long) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val reportPosition by rememberUpdatedState(onPosition)
@@ -714,7 +717,7 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
         active.prepare()
         fun report(position: Long) {
             reportedPosition = position
-            reportPosition(position)
+            reportPosition(uri, position)
         }
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) report(active.currentPosition) }
@@ -727,7 +730,7 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
         onStopOrDispose {
             resumePosition = active.currentPosition
             active.removeListener(listener)
-            if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && active.isPlaying) report(resumePosition)
+            if (active.isPlaying) report(resumePosition)
             player = null
             active.release()
         }
@@ -745,10 +748,14 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
     }
     AndroidView(factory = { PlayerView(it).apply { this.player=player; useController=true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },update={it.player=player},modifier=modifier)
 }
-@Composable private fun QuoteDialog(quote: RigQuote, registration: Boolean, busy: Boolean, dismiss: () -> Unit, register: () -> Unit, confirm: () -> Unit) {
+@Composable private fun QuoteDialog(quote: RigQuote, reference: NativeMediaSource?, registration: Boolean, busy: Boolean, dismiss: () -> Unit, register: () -> Unit, confirm: () -> Unit) {
     var consent by remember(quote.id) { mutableStateOf(false) }
     AlertDialog(onDismissRequest={if(!busy)dismiss()},title={Text("Je video bevestigen")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            reference?.let {
+                Text(rigString(R.string.rig_recast_reference), color = Muted)
+                MediaThumbnail(it, 0, Modifier.fillMaxWidth().height(140.dp))
+            }
             Text(if(quote.funding=="owner-provider") NumberFormat.getCurrencyInstance(Locale.US).format(quote.raw.getLong("providerEstimateUsdMicros")/1000000.0) + " geraamd Fal-verbruik" else euro(quote.priceCents!!),fontSize=26.sp,fontWeight=FontWeight.Bold,color=Accent)
             Text("${String.format(Locale.forLanguageTag("nl-BE"), "%.1f", quote.durationSeconds)} seconden",modifier=Modifier.padding(vertical=12.dp))
             if(quote.funding=="owner-provider") Text("Je eigen Fal-account betaalt de verwerking. De werkelijke Fal-kosten kunnen afwijken.",fontSize=13.sp,color=Muted)

@@ -49,6 +49,7 @@ data class RigScreenState(
     val trial: Boolean = false, val busy: Boolean = false, val stage: String = "", val progress: Int? = null,
     val error: String? = null, val quote: RigQuote? = null, val job: RigJob? = null,
     val pendingSubmission: Boolean = false,
+    val quotedReference: NativeMediaSource? = null,
     val result: File? = null, val fullAvailable: Boolean = false,
     val draftLookupFailed: Boolean = false,
     val history: List<RigJob> = emptyList(), val showHistory: Boolean = false,
@@ -315,6 +316,9 @@ class RigViewModel internal constructor(
     }
     fun keepSound(value: Boolean) = change { it.copy(keepSound = if(it.quality == "human-recast") true else value) }
     fun trial(value: Boolean) = change { it.copy(trial = value) }
+    fun playbackFrame(uri: Uri, value: Long) {
+        if (mutable.value.subject?.uri == uri) frame(value)
+    }
     fun frame(value: Long) = change { it.copy(frameMs = selectedFrame(it.subject, value)) }
     fun timing(start: Long, duration: Int) = change { it.copy(startMs = start, duration = duration.coerceIn(if(it.quality == "human-recast") 6 else 3, if(it.quality == "pro") 30 else 15)) }
     fun crop(subject: Boolean, crop: NormalizedCrop) = change { if (subject) it.copy(subjectCrop = crop) else it.copy(motionCrop = crop) }
@@ -505,7 +509,8 @@ class RigViewModel internal constructor(
         check(s.prompt.isNotBlank()) { "Beschrijf eerst wat je wilt zien." }
         restoredFullRequest?.let { request ->
             mutable.update { it.copy(stage = "Je volledige video berekenen") }
-            readyQuote(repository.quote(request.copy(prompt = s.prompt), session), false, session)
+            readyQuote(repository.quote(request.copy(prompt = s.prompt), session), false, session,
+                s.subject.takeIf { request.quality == "human-recast" })
             return@work
         }
         val subject = s.subject ?: error("Kies je foto of een beeld uit je eigen video.")
@@ -534,12 +539,13 @@ class RigViewModel internal constructor(
             val fullId = repository.upload("video", full.file, full.durationSeconds, s.keepSound, session)
             repository.saveDraft(request.fullDraft(quote.id, fullId, s.duration, s.startMs), session)
         }
-        readyQuote(quote, trial, session)
+        val quotedReference = if (quality == "human-recast") media.inspect(Uri.fromFile(primary.file)) else null
+        readyQuote(quote, trial, session, quotedReference)
     }
-    private suspend fun readyQuote(quote: RigQuote, trial: Boolean, session: NativeAuthSession) {
+    private suspend fun readyQuote(quote: RigQuote, trial: Boolean, session: NativeAuthSession, quotedReference: NativeMediaSource?) {
         val device = if(quote.funding in setOf("credits", "owner-provider")) security.status(quote.funding == "owner-provider", session) else JSONObject().put("configured", true)
         repository.api.checkSession(session)
-        mutable.update { it.copy(quote = quote, fullAvailable = trial, needsRegistration = quote.funding == "credits" && !device.optBoolean("configured")) }
+        mutable.update { it.copy(quote = quote, quotedReference = quotedReference, fullAvailable = trial, needsRegistration = quote.funding == "credits" && !device.optBoolean("configured")) }
     }
 
     suspend fun register(activity: Activity) {

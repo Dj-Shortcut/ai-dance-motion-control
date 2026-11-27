@@ -82,6 +82,44 @@ class RigNativeUiTest : DutchRigUiTest() {
         } finally { video.delete() }
     }
 
+    @Test fun leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clip = File(instrumentation.targetContext.cacheDir, "playing-subject.mp4")
+        instrumentation.context.assets.open("native-media-fixture.mp4").use { input ->
+            clip.outputStream().use { input.copyTo(it) }
+        }
+        try {
+            lateinit var model: RigViewModel
+            compose.runOnUiThread { model = ViewModelProvider(compose.activity)[RigViewModel::class.java] }
+            compose.waitUntil { !model.state.value.busy }
+            compose.runOnUiThread { model.step(1); model.select(Uri.fromFile(clip), "subject") }
+            compose.waitUntil(30_000) { model.state.value.subject != null && !model.state.value.busy }
+            lateinit var player: Player
+            compose.waitUntil(30_000) {
+                var ready = false
+                compose.runOnUiThread {
+                    playerViews().singleOrNull()?.player?.takeIf { it.playbackState == Player.STATE_READY }?.let {
+                        player = it
+                        ready = true
+                    }
+                }
+                ready
+            }
+            compose.runOnUiThread { player.volume = 0f; player.play() }
+            var observed = 0L
+            compose.waitUntil(15_000) {
+                compose.runOnUiThread { observed = player.currentPosition }
+                observed >= 1_200
+            }
+            // Leaving while playing used to export frame zero even after seeing the later frame.
+            compose.runOnUiThread { model.step(2) }
+            compose.waitUntil(10_000) { model.state.value.frameMs >= observed }
+            val selected = model.state.value.frameMs
+            compose.runOnUiThread { model.playbackFrame(Uri.parse("file:///previous-subject.mp4"), 0) }
+            assertEquals(selected, model.state.value.frameMs)
+        } finally { clip.delete() }
+    }
+
     @Test fun nativePhoneFlowRetainsFullSelectionAndPromptWithDraggableCrop() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val source = File(context.cacheDir, "ui-phone-video.mp4")

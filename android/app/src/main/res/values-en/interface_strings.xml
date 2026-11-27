@@ -39,4 +39,6 @@
     <string name="rig_your_video">Your video</string>
     <string name="rig_reference_video">Reference video</string>
     <string name="rig_privacy">Privacy</string>
+    <string name="rig_recast_reference">Your reference photo for Recast</string>
+    <string name="rig_selected_crop">Selected crop</string>
 </resources>
