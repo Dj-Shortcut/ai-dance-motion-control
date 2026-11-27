@@ -51,6 +51,7 @@ data class RigScreenState(
     val pendingSubmission: Boolean = false,
     val quotedReference: NativeMediaSource? = null,
     val canRefineReference: Boolean = false, val rejectedReference: NativeMediaSource? = null,
+    val refiningJobId: String? = null,
     val result: File? = null, val fullAvailable: Boolean = false,
     val draftLookupFailed: Boolean = false,
     val history: List<RigJob> = emptyList(), val showHistory: Boolean = false,
@@ -309,7 +310,12 @@ class RigViewModel internal constructor(
         }
         try { persistDraft() } catch (e: RigStorageUnavailable) { showError(e) }
     }
-    fun step(step: Int) { if (!mutable.value.busy) mutable.update { it.copy(step = step, error = null) } }
+    fun step(step: Int) {
+        val state = mutable.value
+        if (state.busy) return
+        if (state.step == 0 && step == 1 && state.refiningJobId != null) newVideo()
+        else mutable.update { it.copy(step = step, error = null) }
+    }
     fun prompt(value: String) = change(mediaChanged = false) { it.copy(prompt = value.take(1900)) }
     fun quality(value: String?) = change {
         if (it.quality == value || it.config?.let { config -> !config.enabled || value !in config.qualities } == true) it
@@ -336,7 +342,7 @@ class RigViewModel internal constructor(
         if (target in setOf("face", "angle")) check(!source.isVideo) { "Kies een foto. Een beeld uit je referentievideo voeg je toe met ‘Gebruik dit beeld’." }
         mutable.update { current -> when (target) {
             "subject" -> current.copy(subject = source, subjectRevision = current.subjectRevision + 1, subjectCrop = NormalizedCrop.FULL, frameMs = 0, quote = null)
-            "motion" -> current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, duration = min((source.durationMs / 1000).toInt(), if (current.quality == "pro") 30 else 15).coerceAtLeast(if(current.quality == "human-recast") 6 else 3), quote = null)
+            "motion" -> current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, duration = min((source.durationMs / 1000).toInt(), if (current.quality == "pro") 30 else 15).coerceAtLeast(if(current.quality == "human-recast") 6 else 3), quote = null, refiningJobId = current.refiningJobId.takeIf { current.motion?.uri == uri })
             "face" -> current.copy(face = source, quote = null)
             else -> { check(current.face != null) { "Voeg eerst een close-up toe." }; check(current.angles.size < 3); current.copy(angles = current.angles + source, quote = null) }
         } }
@@ -555,7 +561,8 @@ class RigViewModel internal constructor(
         mutable.update { it.copy(quote = quote, quotedReference = quotedReference, fullAvailable = trial, needsRegistration = quote.funding == "credits" && !device.optBoolean("configured")) }
     }
     private fun checkReference(session: NativeAuthSession, digest: String? = null, imageId: String? = null, cachedUri: String? = null) {
-        check(!repository.recastRecovery.rejects(session.userId, digest, imageId, cachedUri)) { "Deze referentiefoto is al afgewezen. Pas de uitsnede aan of kies een ander beeld." }
+        val jobId = mutable.value.refiningJobId ?: return
+        check(!repository.recastRecovery.rejects(session.userId, jobId, digest, imageId, cachedUri)) { "Deze referentiefoto is al afgewezen. Pas de uitsnede aan of kies een ander beeld." }
     }
 
     suspend fun register(activity: Activity) {
@@ -690,7 +697,7 @@ class RigViewModel internal constructor(
         restoredFullRequest = request
         mutable.update {
             val supported = it.config?.let { config -> config.enabled && request.quality in config.qualities } == true
-            it.copy(subject = subject, motion = motion, face = face, angles = angles, duration = draft.getInt("selectedSeconds"), startMs = 0, frameMs = 0, subjectCrop = NormalizedCrop.FULL, motionCrop = NormalizedCrop.FULL, prompt = request.prompt, quality = request.quality, keepSound = request.keepSound, trial = false, quote = null, step = if (supported) 3 else 2, result = null, job = null, fullAvailable = false)
+            it.copy(subject = subject, motion = motion, face = face, angles = angles, duration = draft.getInt("selectedSeconds"), startMs = 0, frameMs = 0, subjectCrop = NormalizedCrop.FULL, motionCrop = NormalizedCrop.FULL, prompt = request.prompt, quality = request.quality, keepSound = request.keepSound, trial = false, quote = null, step = if (supported) 3 else 2, result = null, job = null, fullAvailable = false, refiningJobId = null)
         }
         persistDraft()
     }
@@ -714,7 +721,10 @@ class RigViewModel internal constructor(
             repository.store.write("draft-login", null)
         }
     }
-    fun newVideo() { if (mutable.value.busy) return; mutable.update { it.copy(step = 1, result = null, job = null, quote = null, fullAvailable = false, draftLookupFailed = false, trial = false) } }
+    fun newVideo() = change(mediaChanged = false) {
+        it.copy(step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
+            refiningJobId = null, canRefineReference = false, rejectedReference = null)
+    }
     private fun work(stage: String, block: suspend () -> Unit) {
         if (running?.isActive == true || mutable.value.busy) return
         running = viewModelScope.launch {
@@ -735,6 +745,7 @@ class RigViewModel internal constructor(
             .put("frameMs", s.frameMs).put("startMs", s.startMs).put("duration", s.duration).put("step", s.step.coerceIn(0,3))
             .put("subjectCrop", cropJson(s.subjectCrop)).put("motionCrop", cropJson(s.motionCrop))
             .put("prompt", s.prompt).put("quality", s.quality ?: JSONObject.NULL).put("keepSound", s.keepSound).put("trial", s.trial)
+            .put("refiningJobId", s.refiningJobId)
             .apply { if (s.session != null && s.session.userId == activeUser) put("fullRequest", restoredFullRequest?.toJson()) }
             .put("face", s.face?.uri?.toString()).put("angles", JSONArray(s.angles.map { it.uri.toString() }))
     private suspend fun restoreDraft(anonymousKey: String? = null, recovery: JSONObject? = null, expectedJob: String? = null,
@@ -762,7 +773,8 @@ class RigViewModel internal constructor(
                 startMs = if (originalMotion == null) 0L else d.optLong("startMs"), duration = d.optInt("duration",5),
                 subjectCrop = if (original == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("subjectCrop")),
                 motionCrop = if (originalMotion == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("motionCrop")),
-                prompt = d.optString("prompt"), quality = quality, keepSound = d.optBoolean("keepSound",true), trial = d.optBoolean("trial"))
+                prompt = d.optString("prompt"), quality = quality, keepSound = d.optBoolean("keepSound",true), trial = d.optBoolean("trial"),
+                refiningJobId = expectedJob ?: d.optString("refiningJobId").takeIf { user != null && RIG_ID.matches(it) })
             if (recovery == null) restored else restored.copy(step = 1, subjectRevision = it.subjectRevision + 1,
                 job = null, result = null, quote = null, canRefineReference = false, rejectedReference = null,
                 fullAvailable = false, draftLookupFailed = false, startPhotoPreview = null)

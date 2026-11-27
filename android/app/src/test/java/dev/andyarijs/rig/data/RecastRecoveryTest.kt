@@ -25,20 +25,21 @@ class RecastRecoveryTest {
         save()
         val failed = job("my-job", "failed")
         val queued = job("my-job", "queued")
-        assertFalse(recovery.rejects("owner", digest))
+        assertFalse(recovery.rejects("owner", "my-job", digest))
         assertNull(recovery.rejectedJob("owner", failed))
         recovery.record("owner", "quote", queued)
         recovery.record("owner", "quote", job("wrong-job", "failed"))
-        assertFalse(recovery.rejects("owner", digest))
+        assertFalse(recovery.rejects("owner", "my-job", digest))
         val reopened = RecastRecovery(store) { now }
         val data = reopened.rejectedJob("owner", failed)!!
         assertEquals(1550, data.getJSONObject("selection").getInt("frameMs"))
         assertEquals(ref, data.getString("jpeg"))
-        assertTrue(reopened.rejects("owner", digest))
-        assertTrue(reopened.rejects("owner", imageId = "image-1"))
-        assertTrue(reopened.rejects("owner", cachedUri = ref))
-        assertFalse(reopened.rejects("owner", "b".repeat(64)))
-        assertFalse(reopened.rejects("other", digest))
+        assertTrue(reopened.rejects("owner", "my-job", digest))
+        assertTrue(reopened.rejects("owner", "my-job", imageId = "image-1"))
+        assertTrue(reopened.rejects("owner", "my-job", cachedUri = ref))
+        assertFalse(reopened.rejects("owner", "my-job", "b".repeat(64)))
+        assertFalse(reopened.rejects("other", "my-job", digest))
+        assertFalse(reopened.rejects("owner", "unrelated-job", digest))
         assertNull(reopened.rejectedJob("other", failed))
         assertNull(reopened.rejectedJob("owner", job("wrong-job", "failed")))
     }
@@ -54,9 +55,10 @@ class RecastRecoveryTest {
         now += 86_400_000 - 50_000
         assertNull(recovery.rejectedJob("owner", failed))
         assertNotNull(recovery.rejectedJob("owner", newer))
+        assertTrue(recovery.rejects("owner", newer.id, digest))
         recovery.clear("owner")
         assertNull(recovery.rejectedJob("owner", newer))
-        assertFalse(recovery.rejects("owner", digest))
+        assertFalse(recovery.rejects("owner", newer.id, digest))
         assertNull(store.read("recast-recovery-owner"))
     }
 
@@ -64,7 +66,7 @@ class RecastRecoveryTest {
         for ((state, reason) in listOf("failed" to "provider_input_unavailable", "completed" to "")) {
             save()
             recovery.record("owner", "quote", job("my-job", state, reason))
-            assertFalse(recovery.rejects("owner", digest))
+            assertFalse(recovery.rejects("owner", "my-job", digest))
             assertNull(store.read("recast-recovery-owner"))
         }
     }

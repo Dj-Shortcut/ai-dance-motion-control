@@ -21,9 +21,11 @@ class RecastReferenceRecoveryTest {
     @Test fun historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload() = runBlocking {
         val device = InstrumentationRegistry.getInstrumentation()
         val source = File.createTempFile("original-reference", ".mp4", device.targetContext.cacheDir)
+        val secondClip = File.createTempFile("other-clip", ".mp4", device.targetContext.cacheDir)
         val requests = ConcurrentLinkedQueue<String>()
         try {
             device.context.assets.open("native-media-fixture.mp4").use { input -> source.outputStream().use(input::copyTo) }
+            source.copyTo(secondClip, overwrite = true)
             val media = RigMediaPreparer(device.targetContext)
             val sourceUri = Uri.fromFile(source)
             val image = media.prepareFrame(media.inspect(sourceUri), 1500L, NormalizedCrop.FULL)
@@ -59,15 +61,31 @@ class RecastReferenceRecoveryTest {
                 assertEquals(sourceUri, restored.motion?.uri); assertEquals(sourceUri, restored.subject?.uri)
                 assertEquals(1500L, restored.frameMs); assertEquals(1000L, restored.startMs)
                 assertEquals("human-recast", restored.quality); assertEquals(6, restored.duration)
-                fixture.onMain { fixture.model.prompt("Edited prompt"); fixture.model.prepareQuote() }
+                fixture.onMain { fixture.model.prompt("Edited prompt") }
+                fixture.recreate()
+                assertEquals(oldJob.id, fixture.model.state.value.refiningJobId)
+                assertEquals("Edited prompt", fixture.model.state.value.prompt)
+                fixture.onMain { fixture.model.prepareQuote() }
                 fixture.awaitState { !it.busy && it.error?.contains("referentiefoto is al afgewezen") == true }
                 assertTrue(requests.none { it.startsWith("POST ") })
                 fixture.onMain { fixture.model.crop(true, NormalizedCrop(.1f, .1f, .9f, .9f)) }
                 val newChoice = fixture.model.state.value
                 val revised = media.prepareFrame(requireNotNull(newChoice.subject), newChoice.frameMs, newChoice.subjectCrop)
                 assertNotEquals(image.revision, revised.revision)
-                assertFalse(RecastRecovery(fixture.store).rejects(fixture.user, revised.revision))
+                assertFalse(RecastRecovery(fixture.store).rejects(fixture.user, oldJob.id, revised.revision))
+                fixture.onMain { fixture.model.newVideo() }
+                fixture.recreate()
+                assertNull(fixture.model.state.value.refiningJobId)
+                assertEquals(sourceUri, fixture.model.state.value.subject?.uri)
+                fixture.onMain { fixture.model.open(oldJob) }
+                fixture.awaitState { it.canRefineReference }
+                fixture.onMain { fixture.model.refineReference() }
+                fixture.awaitState { it.step == 1 && it.refiningJobId == oldJob.id && !it.busy }
+                fixture.onMain { fixture.model.select(Uri.fromFile(secondClip), "motion") }
+                val different = fixture.awaitState { it.motion?.uri == Uri.fromFile(secondClip) && !it.busy }
+                assertNull(different.refiningJobId)
+                assertEquals(sourceUri, different.subject?.uri)
             }
-        } finally { source.delete() }
+        } finally { source.delete(); secondClip.delete() }
     }
 }

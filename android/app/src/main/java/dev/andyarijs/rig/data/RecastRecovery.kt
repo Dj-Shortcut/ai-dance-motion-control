@@ -28,8 +28,8 @@ internal class RecastRecovery(private val store: RigStore, private val now: () -
         row?.put("rejected", true)
     }
 
-    fun rejects(user: String, digest: String? = null, imageId: String? = null, cachedUri: String? = null): Boolean = edit(user) { rows ->
-        rows.keys().asSequence().map(rows::getJSONObject).any { it.optBoolean("rejected") &&
+    fun rejects(user: String, jobId: String, digest: String? = null, imageId: String? = null, cachedUri: String? = null): Boolean = edit(user) { rows ->
+        rows.keys().asSequence().map(rows::getJSONObject).any { it.optString("job") == jobId && it.optBoolean("rejected") &&
             (it.getString("sha256") == digest || it.getString("imageId") == imageId || it.getString("jpeg") == cachedUri) }
     }
 
