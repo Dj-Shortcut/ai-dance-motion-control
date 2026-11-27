@@ -61,7 +61,7 @@
     <string name="screen_choose_angle">Choose an angle</string>
     <string name="screen_fal_balance">Fal balance</string>
     <string name="screen_credits_on_web">Your credit and videos are also available on the website.</string>
-    <string name="screen_deletion_received_notice">Your request has been received. Your account has not been deleted yet.</string>
+    <string name="screen_deletion_received_notice">Your account has not been deleted yet.</string>
     <string name="screen_deletion_help">Request deletion of your RIG account and its data. Your account stays active while the request is reviewed.</string>
     <string name="screen_record_retention">We’ll keep any records the law requires.</string>
     <string name="screen_report_help">Report inappropriate or harmful content in this video.</string>

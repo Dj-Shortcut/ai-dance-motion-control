@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
@@ -62,7 +64,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             device.context.assets.open("native-media-fixture.mp4").use { input ->
                 source.outputStream().use { output -> input.copyTo(output) }
             }
-            NativeViewModelFixture(assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
+            NativeViewModelFixture(qualities = listOf("pro", "human-recast"), assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
                 error("Unexpected request: ${request.url.encodedPath}")
             }.use { fixture ->
                 selectEnglish(fixture)
@@ -78,14 +80,27 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
                 compose.onNodeWithText("Face and camera angles").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText("Gezicht en hoeken").assertDoesNotExist()
                 saveScreen("english-more-options")
+                compose.onNodeWithText("Use this frame").performScrollTo().performClick()
+                fixture.awaitState { it.face != null && !it.busy }
+                compose.onAllNodes(hasText("Use this frame"))[1].performScrollTo().performClick()
+                fixture.awaitState { it.angles.size == 1 && !it.busy }
+                compose.onNodeWithText("Angle 1").performScrollTo().assertIsDisplayed()
+                saveScreen("english-reference-angles")
                 compose.onNodeWithText("Crop your image").performScrollTo().performClick()
                 compose.onNodeWithText("Reset").assertIsDisplayed()
-                compose.onNodeWithText("Apply crop").assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("rig-crop-canvas"))
+                    .fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("Apply crop").assertIsEnabled()
                 saveScreen("english-crop")
                 compose.onNodeWithText("Cancel").performClick()
                 compose.onNodeWithText("Continue").assertIsEnabled().performClick()
                 compose.onNodeWithText("Where should your video take place?").assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Selected image"), useUnmergedTree = true)
+                    .fetchSemanticsNodes().size >= 2 }
                 saveScreen("english-placement")
+                compose.onNodeWithText("In the video").performScrollTo().performClick()
+                compose.onNodeWithText("the person in your photo", substring = true).performScrollTo().assertIsDisplayed()
+                saveScreen("english-recast-scene")
                 compose.onNodeWithText("In your photo").performScrollTo().performClick()
                 compose.onNodeWithText("Continue").performClick()
                 compose.onNodeWithText("Make it yours.").assertIsDisplayed()
@@ -154,6 +169,10 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
     private fun saveScreen(name: String) {
         compose.waitForIdle()
         val device = InstrumentationRegistry.getInstrumentation()
+        device.waitForIdleSync()
+        // Compose idles before Android has finished animating its separate dialog windows.
+        // Capture after they are drawn, including popups that replace another dialog.
+        android.os.SystemClock.sleep(500)
         val image = requireNotNull(device.uiAutomation.takeScreenshot())
         try {
             File(device.targetContext.cacheDir, "$name.png").outputStream().use {
