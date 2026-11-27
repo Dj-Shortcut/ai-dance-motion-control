@@ -49,6 +49,7 @@ async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}
   if(u.origin==='https://v3b.fal.media')return new Response(null,{status:403});
   if(u.origin==='https://queue.fal.run'&&init.method==='POST'){dispatches++;queueInputs.push({body:JSON.parse(init.body),headers:Object.fromEntries(h)});temporaryResult=temporaryCdn.has(JSON.parse(init.body).video_url);if(providerOutcome==='unknown')throw Error('Lost response after submission');return Response.json({request_id:'provider-request-'+dispatches})}
   if(u.origin==='https://queue.fal.run'&&u.pathname.endsWith('/status'))return Response.json({status:'COMPLETED',request_id:'provider-request-'+dispatches,...(providerOutcome==='failure'?{error:'Fixture terminal failure'}:{})});
+  if(u.origin==='https://queue.fal.run'&&providerOutcome==='recast-reference-rejected')return Response.json({detail:[{loc:['body','reference_image_urls'],type:'value_error',msg:'None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.'}]},{status:422});
   if(u.origin==='https://queue.fal.run')return Response.json({video:{url:'https://v3b.fal.media/files/b/fixture/result.mp4'}});
   throw Error('Unexpected provider destination');
  };
@@ -260,6 +261,29 @@ test('1080P Recast prices six seconds at USD2.70 and keeps normal consent, passk
   const next=await f.call(h,'/api/generation-quotes',selection);assert.equal(next.status,201,await next.clone().text());const nextQuote=await next.json();
   response=await f.call(h,'/api/generations',{quoteId:nextQuote.id,idempotencyKey:'recast-over-daily-cap',transferConsent:'fal-temporary-links-v1'});assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).state,'failed');assert.equal(f.stats().dispatches,1);
   assert.equal(await f.balance(),0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_ledger').first()).n,0);
+ }finally{await f.mf.dispose()}
+});
+test('a Recast reference rejection finalizes the existing owner job and returns a photo error',async()=>{
+ const f=await fixture({owner:true,recastVideoDuration:13});try{
+  const handler=await f.service(ALICE,recastFlags);
+  const selection={...recastSelection,imageId:f.imageId,videoId:f.videoId};
+  const quote=await f.call(handler,'/api/generation-quotes',selection);
+  assert.equal(quote.status,201,await quote.clone().text());
+  const submission=await f.call(handler,'/api/generations',{quoteId:(await quote.json()).id,idempotencyKey:'recast-reference-rejected',transferConsent:'fal-temporary-links-v1'});
+  assert.equal(submission.status,202,await submission.clone().text());
+  const accepted=await submission.json(),path='/api/generations/'+accepted.id;
+  f.setOutcome('recast-reference-rejected');
+  const status=await f.call(handler,path);
+  assert.equal(status.status,200,await status.clone().text());
+  const failed=await status.json();
+  assert.equal(failed.state,'failed');
+  assert.equal(failed.failureCode,'provider_subject_not_detected');
+  assert.equal(failed.finalizationConfirmed,true);
+  assert.match(failed.error,/herkende geen persoon op je referentiefoto/);
+  assert.deepEqual(await (await f.call(handler,path)).json(),failed);
+  assert.equal((await f.db.prepare('SELECT state FROM rig_owner_provider_usage WHERE job_id=?').bind(accepted.id).first()).state,'failed');
+  assert.equal(f.stats().dispatches,1);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_ledger').first()).n,0);
  }finally{await f.mf.dispose()}
 });
 test('1080P Recast keeps the USD6 cap: thirteen seconds fits and fourteen is refused without another quality or higher limit',async()=>{
