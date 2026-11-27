@@ -68,7 +68,8 @@ function failedPreparation(job,message){
 }
 function publicJob(job) {
   const failureCode=job.state==='failed'&&['provider_input_unavailable','provider_subject_not_detected','provider_billing_locked'].includes(job.failureCode)?job.failureCode:null;
-  return { id:job.id, state:job.state, ...publicFunding(job),...(failureCode?{failureCode}:{}) };
+  const error=failureCode==='provider_subject_not_detected'?'De videodienst herkende geen persoon op je referentiefoto. Kies een foto waarop de persoon duidelijk zichtbaar is.':null;
+  return { id:job.id, state:job.state, ...publicFunding(job),...(failureCode?{failureCode}:{}),...(error?{error}:{}) };
 }
 async function readJSON(req) {
   if (!/^application\/json(?:\s*;|\s*$)/i.test(req.headers.get('content-type') ?? '')) return null;
@@ -339,11 +340,12 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if(match[2]) { if(job.state!=='completed') return fail('Video is nog niet beschikbaar.',404); try {return await services.results.read(job);} catch {return fail('Video is tijdelijk niet beschikbaar.',503);} }
       if(job.state==='completed') return respond({...publicJob(job),videoPath:`/api/generations/${job.id}/video`});
       if(job.state!=='queued' || !REQ_ID.test(job.falRequestId??'')) return respond(await publicFailure(job));
-      let allowInlineEcho=false,resultTransferPolicy,requestFamily;
+      let allowInlineEcho=false,resultTransferPolicy,requestFamily,model;
       try{
         const q=await services.quotes.getOwned(user.id,job.quoteId);
         if(!q||q.userId!==user.id||q.id!==job.quoteId||!Object.values(MODEL).includes(q.model)||!inputData(q.input?.data))return fail('Status is tijdelijk niet beschikbaar.',503);
-        requestFamily=q.model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
+        model=q.model;
+        requestFamily=model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
         if([MODEL['edit-standard'],RECAST_MODEL].includes(q.model)&&MODEL[q.input.data.quality]===q.model&&q.input.data.transferPolicy===TEMPORARY_FAL_LINKS)resultTransferPolicy=TEMPORARY_FAL_LINKS;
         allowInlineEcho=resultTransferPolicy===undefined&&services.inlineO3Owner===user.id&&q.model===MODEL['edit-standard']&&inlineFiveSeconds(q.durationSeconds);
       }catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
@@ -369,12 +371,8 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }
         const response=await fetchImpl(url,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
         if(!response.ok){
-          const reason=await providerInputValidation(response,{signal,requestId:job.falRequestId,allowInlineEcho});
+          const reason=await providerInputValidation(response,{signal,requestId:job.falRequestId,allowInlineEcho,model});
           if(reason){
-            if(reason==='provider_subject_not_detected'){
-              const q=await services.quotes.getOwned(user.id,job.quoteId);
-              if(!q || q.userId!==user.id || q.model!==MODEL.pro)throw Error('Unrecognized model failure');
-            }
             const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
             return respond(await publicFailure(failed));
           }

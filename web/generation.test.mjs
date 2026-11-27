@@ -197,7 +197,7 @@ test('public jobs expose only allowlisted terminal failure codes and never imply
   Object.assign(job,{state:'failed',failureCode,providerError:'private diagnostic',providerInputUrl:'https://private.invalid/token'});
   f.services.jobs.confirmInputFailureRefund=async()=>false;
   const result=await (await f.handler(get('/api/generations/job1'))).json();
-  assert.deepEqual(result,{id:'job1',state:'failed',priceCents:270,currency:'EUR',...(['provider_input_unavailable','provider_subject_not_detected'].includes(failureCode)?{failureCode}:{})});
+  assert.deepEqual(result,{id:'job1',state:'failed',priceCents:270,currency:'EUR',...(['provider_input_unavailable','provider_subject_not_detected'].includes(failureCode)?{failureCode}:{}),...(failureCode==='provider_subject_not_detected'?{error:'De videodienst herkende geen persoon op je referentiefoto. Kies een foto waarop de persoon duidelijk zichtbaar is.'}:{})});
   assert.equal(Object.hasOwn(result,'refundConfirmed'),false);assert.doesNotMatch(JSON.stringify(result),/private|token|diagnostic|abc-123/);
   job.state='unknown';assert.equal(Object.hasOwn(await (await f.handler(get('/api/generations/job1'))).json(),'failureCode'),false);
  }

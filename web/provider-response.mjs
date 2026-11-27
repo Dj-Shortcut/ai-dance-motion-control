@@ -1,3 +1,5 @@
+import {RECAST_MODEL} from './recast-contract.mjs';
+
 // Bound untrusted provider metadata independently of Content-Length and cancel
 // stalled readers on the same deadline as the request. Error bodies remain
 // forbidden except caller-explicit 422 validation or 403 billing rejection
@@ -51,10 +53,10 @@ export async function providerBillingRejection(response,{signal,userId,jobId}={}
 }
 export function isProviderBillingRejection(proof,{userId,jobId}={}){return Boolean(proof&&billingRejections.has(proof)&&proof.userId===userId&&proof.jobId===jobId);}
 
-// Only the two exact observed fal validation rejections are classified terminal.
+// Only exact observed fal validation rejections are classified terminal.
 // The caller must first verify COMPLETED and matching request_id from the fixed
 // authenticated status URL and fetch this body from that same job's result URL.
-export async function providerInputValidation(response,{signal,requestId,allowInlineEcho=false}={}){
+export async function providerInputValidation(response,{signal,requestId,allowInlineEcho=false,model}={}){
  if(response.status!==422 || !/^(?:application\/json|application\/problem\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||'') || typeof requestId!=='string')return false;
  // Some validation responses echo the submitted inline file bytes. Only the
  // exact owned, bounded inline job may read that larger error; it is never
@@ -64,8 +66,10 @@ export async function providerInputValidation(response,{signal,requestId,allowIn
  const detail=data.detail;
  if(!Array.isArray(detail) || detail.length!==1)return false;
  const d=detail[0];
- if(!d || typeof d!=='object' || Array.isArray(d) || d.type!=='input_value_error' || !Array.isArray(d.loc) || d.loc.length!==1 || d.loc[0]!=='body')return false;
+ if(!d || typeof d!=='object' || Array.isArray(d) || !Array.isArray(d.loc) || d.loc[0]!=='body')return false;
+ if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && d.msg==='None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.')return 'provider_subject_not_detected';
+ if(d.type!=='input_value_error' || d.loc.length!==1)return false;
  if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
- if(d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
+ if(model==='fal-ai/kling-video/v3/pro/motion-control' && d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
  return false;
 }
