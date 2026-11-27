@@ -77,11 +77,13 @@ jobs:
             android/app/build/outputs/release-optimization.json
           if-no-files-found: error
           retention-days: 7
-      - name: Hand off the test APK to the emulator
+      - name: Hand off the app and instrumentation APKs to the emulator
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rig-locale-test-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -102,7 +104,7 @@ jobs:
         run: |
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          bash android/scripts/check-language-on-emulator.sh "$RUNNER_TEMP/rig-locale/app-debug.apk" "$RUNNER_TEMP/rig-locale/screens"
+          bash android/scripts/check-language-on-emulator.sh "$RUNNER_TEMP/rig-locale/debug/app-debug.apk" "$RUNNER_TEMP/rig-locale/screens" "$RUNNER_TEMP/rig-locale/androidTest/debug/app-debug-androidTest.apk"
       - name: Save the emulator screenshots and startup log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

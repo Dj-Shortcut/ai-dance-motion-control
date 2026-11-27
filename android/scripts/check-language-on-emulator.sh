@@ -79,3 +79,12 @@ tap("Make a video")
 find("Choose your image.")
 print("Passed Dutch to English, cold start persisted English, and the next screen is accessible.")
 PY
+
+if [[ -n ${3:-} ]]; then
+    adb install "$3"
+    media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
+    ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
+    selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
+    adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/reference-tests.txt"
+    grep -q 'OK (3 tests)' "$screens/reference-tests.txt"
+fi
