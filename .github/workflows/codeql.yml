@@ -115,15 +115,22 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Initialize Java-only legacy scan
+      - name: Set up Android Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Initialize legacy Java scan
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: java-kotlin
-          build-mode: none
-          source-root: .
-          config: |
-            paths:
-              - android/third_party/android-browser-helper-playbilling
+          build-mode: manual
+      - name: Compile retained Java and test sources with the Android SDK and AIDL
+        working-directory: android
+        run: >-
+          ./gradlew --no-daemon --no-build-cache --rerun-tasks
+          --init-script ../.github/scripts/codeql-legacy-java.init.gradle
+          :legacyPlayBilling:compileDebugJavaWithJavac :legacyPlayBilling:compileDebugUnitTestJavaWithJavac
       - name: Analyze retained Java sources
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:

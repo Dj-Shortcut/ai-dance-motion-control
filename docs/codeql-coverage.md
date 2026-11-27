@@ -73,27 +73,20 @@ retained Android Browser Helper Play Billing sources and their tests under
 native Android `settings.gradle` does not include in the `:app` build. Default
 setup previously scanned those sources without compiling them.
 
-The separate `CodeQL (legacy Java)` job retains that Java-only `build-mode:
-none` scan, restricted to the legacy directory using the supported `paths`
-configuration. Its `source-root` stays at the repository root (`.`), matching
-the analyzer's default `checkout_path`. This preserves canonical paths such as
-`android/third_party/android-browser-helper-playbilling/src/main/java/...` in
-the file report. The first successful legacy scan used a subtree source root
-and reported `src/main/java/...` paths; a green job alone was insufficient to
-accept that path mapping. Its `/language:java-legacy`
-category and check name are distinct from the compiled Kotlin job, so its
-results cannot overwrite the native app's extraction results. Kotlin and Swift
-continue to compile under CodeQL. No sources are deleted or hidden to raise the
-coverage percentage.
+The separate `CodeQL (legacy Java)` job initially scanned all 28 canonical
+paths in `build-mode: none`. On main `46d0558`, the analyzer resolved 75% of
+call targets and 81% of expression types. Both were below its 85% quality
+threshold. [Legacy Java job log](https://github.com/Dj-Shortcut/ai-dance-motion-control/actions/runs/46008548820/job/140538587981)
 
-The pinned official [CodeQL init action](https://github.com/github/codeql-action/blob/915412ff23e8b7659517e607487dbeae018f2934/init/action.yml)
-supports `source-root`, `languages` and `build-mode`; `none` analyzes Java only.
-The same pinned action's [configuration schema](https://github.com/github/codeql-action/blob/915412ff23e8b7659517e607487dbeae018f2934/src/db-config-schema.json)
-defines `paths` as an array of strings. GitHub supports these filters for
-compiled languages analyzed without a build, including Java.
-Accept this follow-up only after its Java report recovers the previously scanned
-28 canonical repository paths and the existing Kotlin, Swift, Actions and JavaScript jobs remain
-successful. A green workflow or a new category alone does not prove this.
+The job now uses `build-mode: manual`. Its Gradle init script attaches the
+retained library for this invocation and compiles its 26 production and two
+test sources with the library’s own dependencies, Android SDK, and generated
+AIDL interfaces. The native app’s Gradle settings stay unchanged. The scan uses
+the repository root and the existing `/language:java-legacy` category.
+
+Verify that the resulting scan covers all 28 repository Java paths and that
+the **Low Java analysis quality** diagnostic has cleared in the job log and
+GitHub’s CodeQL tool status.
 
 ## Local validation
 
