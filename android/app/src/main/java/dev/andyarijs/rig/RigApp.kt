@@ -194,7 +194,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
         }) { padding ->
             val screenScroll = key(s.step, s.showHistory, s.showCredits) { rememberScrollState() }
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(screenScroll).padding(horizontal = 20.dp)) {
-                if (s.error != null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                if (s.error != null && s.quote == null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     Column(Modifier.padding(16.dp)) { Text(rigMessage(s.error!!), color = Ink); TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) } }
                 }
                 if (s.showHistory) {
@@ -356,7 +356,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 Spacer(Modifier.height(20.dp))
             }
         }
-        if (s.quote != null) QuoteDialog(s.quote!!, s.quotedReference, s.needsRegistration, s.busy, model::closeQuote, onRegister, onConfirm)
+        if (s.quote != null) QuoteDialog(s.quote!!, s.quotedReference, s.needsRegistration, s.busy, s.error, model::closeQuote, onRegister, onConfirm)
         val session = s.session
         if (account == AccountPage.OVERVIEW && session != null) AccountOverviewDialog(
             session.balanceCents.takeUnless { session.funding == "owner-provider" },
@@ -786,10 +786,14 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
         AndroidView(factory = { PlayerView(controlContext).apply { this.player=player; useController=true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },update={it.player=player},modifier=modifier)
     }
 }
-@Composable private fun QuoteDialog(quote: RigQuote, reference: NativeMediaSource?, registration: Boolean, busy: Boolean, dismiss: () -> Unit, register: () -> Unit, confirm: () -> Unit) {
+@Composable private fun QuoteDialog(quote: RigQuote, reference: NativeMediaSource?, registration: Boolean, busy: Boolean, error: String?, dismiss: () -> Unit, register: () -> Unit, confirm: () -> Unit) {
     var consent by remember(quote.id) { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(error) { if (error != null) scroll.scrollTo(0) }
     AlertDialog(onDismissRequest={if(!busy)dismiss()},title={Text(rigString(R.string.screen_confirm_video))},text={
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.verticalScroll(scroll)) {
+            if (error != null) Text(rigMessage(error), color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(bottom = 12.dp).testTag("rig-quote-error").semantics { liveRegion = LiveRegionMode.Polite })
             reference?.let {
                 Text(rigString(R.string.rig_recast_reference), color = Muted)
                 MediaThumbnail(it, 0, Modifier.fillMaxWidth().height(140.dp))

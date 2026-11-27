@@ -25,7 +25,14 @@ class SubmissionRecoveryTest : DutchRigUiTest() {
 
     @Test fun canceledIntentReturnsToFreshPricingFromTheSameScreen() = checkRecovery(canceled = true)
 
-    private fun checkRecovery(canceled: Boolean) {
+    @Test fun englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission() = checkRecovery(canceled = false, english = true)
+
+    @Test fun englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled() = checkRecovery(canceled = true, english = true)
+
+    private fun checkRecovery(canceled: Boolean, english: Boolean = false) {
+        val price = if (english) "See the price" else "Bekijk de prijs"
+        val confirm = if (english) "Confirm and generate" else "Bevestig en genereer"
+        val checkStatus = if (english) "Check status" else "Controleer status"
         val submissions = AtomicInteger()
         val checks = AtomicInteger()
         val unavailable = JSONObject().put("error", "Tijdelijk niet beschikbaar.")
@@ -59,23 +66,29 @@ class SubmissionRecoveryTest : DutchRigUiTest() {
                 RigApp(model, onLogin = {}, onConfirm = { scope.launch { model.confirm(activity) } },
                     onRegister = {}, onPurchase = {})
             }
-            compose.onNodeWithText("Bekijk de prijs").performClick()
+            if (english) {
+                compose.onNodeWithText("Taal").performClick()
+                compose.onNodeWithText("English").performClick()
+                compose.onNodeWithText("Neem mijn beweging over.").assertIsDisplayed()
+            }
+            compose.onNodeWithText(price).performClick()
             fixture.awaitState { it.quote != null && !it.busy }
-            compose.onNodeWithText("Bevestig en genereer").performClick()
+            compose.onNodeWithText(confirm).performClick()
             fixture.awaitState { it.pendingSubmission && !it.busy }
             assertNull(model.state.value.quote)
             assertEquals(3, model.state.value.step)
-            compose.onNodeWithText("Controleer status").performClick()
+            compose.onNodeWithText(checkStatus).performClick()
             fixture.awaitState { checks.get() == 1 && it.pendingSubmission && !it.busy }
-            compose.onNodeWithText("Controleer status").performClick()
+            compose.onNodeWithText(checkStatus).performClick()
             fixture.awaitState { !it.pendingSubmission && !it.busy }
             if (canceled) {
                 assertNull(model.state.value.quote)
                 assertNull(fixture.store.pending(fixture.user))
-                compose.onNodeWithText("Bekijk de prijs").assertIsDisplayed()
+                compose.onNodeWithText(price).assertIsDisplayed()
             } else {
                 assertEquals(4, model.state.value.step)
                 assertEquals("job-1", model.state.value.job?.id)
+                if (english) compose.onNodeWithText("Queued").assertIsDisplayed()
             }
             assertEquals(2, checks.get())
             assertEquals(1, submissions.get())
