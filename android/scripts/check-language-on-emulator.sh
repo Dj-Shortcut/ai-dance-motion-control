@@ -91,10 +91,22 @@ if [[ -n ${3:-} ]]; then
         english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
     )
     for screen in "${screenshots[@]}"; do
-        adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
-        test -s "$screens/$screen.png"
+        # A missing run-as file can return an error string on stdout while adb succeeds.
+        if adb shell run-as dev.andyarijs.rig test -s "cache/$screen.png"; then
+            adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
+        fi
     done
     grep -q 'OK (11 tests)' "$screens/english-workflows.txt"
+    python3 - "$screens" "${screenshots[@]}" <<'PYIMAGES'
+from pathlib import Path
+import sys
+
+for name in sys.argv[2:]:
+    file = Path(sys.argv[1]) / (name + ".png")
+    with file.open("rb") as image:
+        if image.read(8) != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("Invalid screenshot: " + str(file))
+PYIMAGES
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"

@@ -392,8 +392,12 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
             AccountRequestDialog(request, model::closeAccountRequest, model::submitAccountRequest,
                 model::reportReason, model::reportDetails)
         }
-        if (options) ModalBottomSheet(onDismissRequest = { options = false }, containerColor = Surface) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding()) {
+        if (options) ModalBottomSheet(
+            onDismissRequest = { options = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Surface,
+        ) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 Text(rigString(R.string.screen_more_options), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 s.subject?.let { TextButton(onClick = { crop = "subject"; options = false }) { Text(rigString(R.string.screen_crop_subject)) } }
                 s.motion?.let { TextButton(onClick = { crop = "motion"; options = false }) { Text(rigString(R.string.screen_crop_motion)) } }
