@@ -83,14 +83,25 @@ PY
 if [[ -n ${3:-} ]]; then
     adb install "$3"
     adb shell am instrument -w -e class dev.andyarijs.rig.EnglishWorkflowUiTest dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/english-workflows.txt"
-    for screen in english-pro-23s-advice english-pro-23s-choices; do
+    screenshots=(
+        english-pro-23s-advice english-pro-23s-choices english-select-files english-more-options
+        english-crop english-placement english-test-code english-credit-receipt english-price-consent
+        english-play-billing english-failed-video english-create-character english-review-photo
+        english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
+        english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
+    )
+    for screen in "${screenshots[@]}"; do
         adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
         test -s "$screens/$screen.png"
     done
-    grep -q 'OK (6 tests)' "$screens/english-workflows.txt"
+    grep -q 'OK (11 tests)' "$screens/english-workflows.txt"
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
     adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/reference-tests.txt"
     grep -q 'OK (3 tests)' "$screens/reference-tests.txt"
+    app_tests=dev.andyarijs.rig
+    selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
+    adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/privacy-and-message-tests.txt"
+    grep -q 'OK (3 tests)' "$screens/privacy-and-message-tests.txt"
 fi

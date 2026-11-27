@@ -83,6 +83,7 @@
     <string name="screen_description">Beschrijving</string>
     <string name="screen_choose_crop">Kies de uitsnede</string>
     <string name="screen_create_photo">Maak foto</string>
+    <string name="screen_apply_edits">Bewerkingen toepassen</string>
     <string name="screen_cancel_edit">Annuleer</string>
     <string name="screen_pose_full">Het lichaam is van hoofd tot voeten herkend. Dit beeld lijkt geschikt voor een dansvideo.</string>
     <string name="screen_pose_partial">De houding is niet goed te zien. Kies een beeld waarop één persoon van hoofd tot voeten duidelijk zichtbaar is, met beide handen in beeld.</string>
@@ -108,7 +109,9 @@
     <string name="screen_failed">Mislukt</string>
     <string name="screen_canceled">Geannuleerd</string>
     <string name="screen_queued">In de wachtrij</string>
+    <string name="screen_submitting">Wordt ingediend</string>
     <string name="screen_processing">Wordt gemaakt</string>
+    <string name="screen_status_review">Wordt nagekeken</string>
     <string name="screen_check_job_status">Status controleren</string>
     <string name="screen_crop_title">Uitsnijden</string>
     <string name="screen_crop_help">Sleep de hoeken.</string>
@@ -129,4 +132,5 @@
     <string name="screen_receipt_id">Ontvangstnummer: %1$s</string>
     <string name="screen_fal_estimate">%1$s geraamd Fal-verbruik</string>
     <string name="screen_quote_duration">%1$.1f seconden</string>
+    <string name="screen_owner_price_intro">Je ziet de geschatte Fal-kosten voordat je bevestigt.</string>
 </resources>

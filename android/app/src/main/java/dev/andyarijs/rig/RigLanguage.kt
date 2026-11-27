@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import java.util.Locale
 
 private val supportedLanguages = listOf("nl", "en", "fr")
@@ -55,7 +56,11 @@ internal fun RigLanguageScope(content: @Composable () -> Unit) {
             applyOverrideConfiguration(Configuration(configuration).apply { setLocale(Locale.forLanguageTag(activeLanguage)) })
         }
     }
+    // Material controls and their accessibility actions also look up Android resources.
     CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalConfiguration provides localizedContext.resources.configuration,
+        LocalResources provides localizedContext.resources,
         LocalLanguage provides LanguagePreference(localizedContext) { language ->
             preferences.edit().putString("language", language).apply()
             selected = language

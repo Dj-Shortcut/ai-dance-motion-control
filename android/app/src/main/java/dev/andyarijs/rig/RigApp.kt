@@ -49,6 +49,11 @@ import dev.andyarijs.rig.media.*
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.FormatStyle
 import java.util.Currency
 import androidx.compose.ui.platform.testTag
 import java.util.Locale
@@ -195,7 +200,11 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 if (s.showHistory) {
                     PageTitle(rigString(R.string.rig_history), rigString(R.string.screen_history_help), onBack = { model.history(false) })
                     if (s.history.isEmpty() && !s.busy) Text(rigString(R.string.screen_history_empty), color = Muted)
-                    s.history.forEach { job -> ChoiceCard(rigString(R.string.screen_history_row, jobLabel(job)), job.raw.optString("createdAt").takeIf { it.isNotBlank() } ?: rigString(R.string.screen_open_job), null, { model.open(job) }) }
+                    s.history.forEach { job ->
+                        val date = historyDate(job.raw.opt("createdAt"), rigLocale())
+                        ChoiceCard(rigString(R.string.screen_history_row, jobLabel(job)),
+                            date ?: rigString(R.string.screen_open_job), null, { model.open(job) })
+                    }
                 } else if (s.showCredits) {
                     PageTitle(if (billing.licenseTest) rigString(R.string.screen_play_test) else rigString(R.string.rig_wallet), when {
                         billing.licenseTest -> rigString(R.string.screen_play_test_help)
@@ -225,7 +234,8 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                             StartCard("02", rigString(R.string.rig_motion), Modifier.weight(1f))
                             StartCard("03", rigString(R.string.rig_your_video), Modifier.weight(1f))
                         }
-                        Text(rigString(R.string.rig_price_intro), color = Accent, fontSize = 14.sp)
+                        val priceNotice = if (s.session?.funding == "owner-provider") R.string.screen_owner_price_intro else R.string.rig_price_intro
+                        Text(rigString(priceNotice), color = Accent, fontSize = 14.sp)
                         if (s.session == null) TextButton(onClick = openPrivacy,
                             modifier = Modifier.testTag("rig-start-privacy")) { Text(rigString(R.string.rig_privacy), color = Muted, fontSize = 13.sp) }
                     }
@@ -655,7 +665,11 @@ private fun StartPhotoPromptDialog(edit: Boolean, dismiss: () -> Unit, openCrop:
         },
         confirmButton = {
             TextButton(onClick = { if (localCrop) openCrop() else submit(prompt.trim()) }, enabled = prompt.isNotBlank()) {
-                Text(if (localCrop) rigString(R.string.screen_choose_crop) else rigString(R.string.screen_create_photo))
+                Text(rigString(when {
+                    localCrop -> R.string.screen_choose_crop
+                    edit -> R.string.screen_apply_edits
+                    else -> R.string.screen_create_photo
+                }))
             }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(rigString(R.string.screen_cancel_edit)) } },
@@ -790,4 +804,28 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
     },confirmButton={TextButton(onClick=if(registration)register else confirm,enabled=!busy&&(quote.transferPolicy==null||consent)) { Text(if(registration)rigString(R.string.screen_set_up_device) else rigString(R.string.screen_confirm_generate)) }},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text(rigString(R.string.rig_back))}})
 }
 private fun seconds(ms: Long) = "%d:%02d".format(Locale.ROOT, ms/60000,(ms/1000)%60)
-@Composable private fun jobLabel(job: RigJob) = when(job.state) { "completed" -> rigString(R.string.screen_completed); "failed" -> rigString(R.string.screen_failed); "canceled" -> rigString(R.string.screen_canceled); "queued" -> rigString(R.string.screen_queued); "processing","running" -> rigString(R.string.screen_processing); else -> rigString(R.string.screen_check_job_status) }
+/** The legacy recent-job response has no timestamp. Never display raw server data as a date. */
+internal fun historyDate(value: Any?, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val instant = when (value) {
+        is Long -> Instant.ofEpochMilli(value)
+        is String -> try {
+            Instant.parse(value)
+        } catch (_: DateTimeParseException) {
+            return null
+        }
+        else -> return null
+    }
+    return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+        .withLocale(locale).withZone(zone).format(instant)
+}
+
+@Composable private fun jobLabel(job: RigJob) = rigString(when (job.state) {
+    "completed" -> R.string.screen_completed
+    "failed" -> R.string.screen_failed
+    "canceled" -> R.string.screen_canceled
+    "queued" -> R.string.screen_queued
+    "processing", "running" -> R.string.screen_processing
+    "submitting" -> R.string.screen_submitting
+    "needs_review" -> R.string.screen_status_review
+    else -> R.string.screen_check_job_status
+})

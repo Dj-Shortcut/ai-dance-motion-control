@@ -83,6 +83,7 @@
     <string name="screen_description">Description</string>
     <string name="screen_choose_crop">Choisir le cadrage</string>
     <string name="screen_create_photo">Créer la photo</string>
+    <string name="screen_apply_edits">Appliquer les modifications</string>
     <string name="screen_cancel_edit">Annuler</string>
     <string name="screen_pose_full">Une personne a été détectée de la tête aux pieds. Cette image semble adaptée à une vidéo de danse.</string>
     <string name="screen_pose_partial">La posture est difficile à distinguer. Choisissez une image montrant une personne de la tête aux pieds, les deux mains visibles.</string>
@@ -108,7 +109,9 @@
     <string name="screen_failed">Échec</string>
     <string name="screen_canceled">Annulée</string>
     <string name="screen_queued">En attente</string>
+    <string name="screen_submitting">Envoi en cours</string>
     <string name="screen_processing">En cours de création</string>
+    <string name="screen_status_review">En cours de vérification</string>
     <string name="screen_check_job_status">Vérifier l’état</string>
     <string name="screen_crop_title">Recadrer</string>
     <string name="screen_crop_help">Faites glisser les coins.</string>
@@ -129,4 +132,5 @@
     <string name="screen_receipt_id">Numéro de réception : %1$s</string>
     <string name="screen_fal_estimate">Coût Fal estimé : %1$s</string>
     <string name="screen_quote_duration">%1$.1f secondes</string>
+    <string name="screen_owner_price_intro">Vous verrez le coût Fal estimé avant de confirmer.</string>
 </resources>
