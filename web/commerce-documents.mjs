@@ -1,4 +1,5 @@
 import {merchant,COMMERCE_VERSION} from './commerce-profile.mjs';
+import {localizedCommercePages} from './commerce-document-locales.mjs';
 
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -83,13 +84,28 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
   ['/bedrijfsgegevens',['Wie verkoopt RIG?',`<p>${sellerDetails}</p><p>RIG is de naam van deze videodienst. De verkoper is de hierboven vermelde Belgische eenmanszaak. Officiële registratie: <a href="https://kbopub.economie.fgov.be/kbopub/zoeknummerform.html?nummer=1040495145&amp;actionLu=Zoek" rel="noopener noreferrer">KBO Public Search</a>.</p>`]],
  ]);
 
- return function commerceDocument(path){
-  const page=pages.get(path);if(!page)return null;
-  const [title,body]=page;
+ const translatedPages=new Map();
+ const navigation={
+  nl:['RIG informatie','RIG openen','Voorwaarden','Privacy','Hulp','Bedrijfsgegevens','Accountverwijdering','Versie'],
+  en:['RIG information','Open RIG','Terms','Privacy','Help','Seller details','Account deletion','Version'],
+  fr:['Informations RIG','Ouvrir RIG','Conditions','Confidentialité','Aide','Vendeur','Suppression du compte','Version'],
+ };
+ const paths=['/','/voorwaarden','/privacy','/hulp','/bedrijfsgegevens','/account/verwijderen'];
+ return function commerceDocument(path,language='nl'){
+  if(!pages.has(path)||typeof language!=='string'||!Object.hasOwn(navigation,language))return null;
+  if(language!=='nl'&&!translatedPages.has(language)){
+   translatedPages.set(language,localizedCommercePages(language,{name,email,contact,enterpriseNumber:escape(seller.enterpriseNumber),vatNumber:escape(seller.vatNumber),address:escape(seller.address)}));
+  }
+  const [title,body]=(language==='nl'?pages:translatedPages.get(language)).get(path);
   const interactive=path==='/account/verwijderen';
-  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-21-v1':interactive?'rig-account-deletion-2026-11-20-v1':version,documentDate=path==='/privacy'?'21 november 2026':interactive?'20 november 2026':'9 november 2026';
-  return new Response(`<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · RIG</title><style>body{background:#111719;color:#e5ede9;font:16px/1.65 system-ui;margin:0;padding:24px}main{max-width:780px;margin:auto}a{color:#9de5bd}nav{display:flex;flex-wrap:wrap;gap:18px}h1{font-size:32px}h2{font-size:22px;margin-top:30px}.version{color:#9bacaa;font-size:13px}button{font:inherit;padding:10px 14px;border:1px solid #698377;border-radius:8px;background:#1a2721;color:#e5ede9}button:disabled{opacity:.5}.deletion-choice{display:flex;align-items:flex-start;gap:10px}.deletion-choice input{margin-top:8px}.deletion-actions{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}[data-error="true"]{color:#ffb4ab}</style>${interactive?'<script src="/multiuser/account-deletion.js" defer></script>':''}</head><body><main><nav aria-label="RIG informatie"><a href="/">RIG openen</a><a href="/voorwaarden">Voorwaarden</a><a href="/privacy">Privacy</a><a href="/hulp">Hulp</a><a href="/bedrijfsgegevens">Bedrijfsgegevens</a><a href="/account/verwijderen">Accountverwijdering</a></nav><h1>${escape(title)}</h1><p class="version">Versie ${escape(documentVersion)} · ${documentDate}</p>${body}</main></body></html>`,{headers:{
-   'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',
+  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-21-v1':interactive?'rig-account-deletion-2026-11-20-v1':version;
+  const day=path==='/privacy'?21:interactive?20:9;
+  const documentDate=new Intl.DateTimeFormat({nl:'nl-BE',en:'en-GB',fr:'fr-BE'}[language],{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(Date.UTC(2026,10,day));
+  const labels=navigation[language];
+  const suffix=language==='nl'?'':'?lang='+language;
+  const nav='<nav aria-label="'+labels[0]+'">'+paths.map((route,index)=>'<a href="'+route+(route==='/'?'':suffix)+'">'+labels[index+1]+'</a>').join('')+'</nav>';
+  return new Response(`<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · RIG</title><style>body{background:#111719;color:#e5ede9;font:16px/1.65 system-ui;margin:0;padding:24px}main{max-width:780px;margin:auto}a{color:#9de5bd}nav{display:flex;flex-wrap:wrap;gap:18px}h1{font-size:32px}h2{font-size:22px;margin-top:30px}.version{color:#9bacaa;font-size:13px}button{font:inherit;padding:10px 14px;border:1px solid #698377;border-radius:8px;background:#1a2721;color:#e5ede9}button:disabled{opacity:.5}.deletion-choice{display:flex;align-items:flex-start;gap:10px}.deletion-choice input{margin-top:8px}.deletion-actions{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}[data-error="true"]{color:#ffb4ab}</style>${interactive?'<script src="/multiuser/account-deletion.js" defer></script>':''}</head><body><main>${nav}<h1>${escape(title)}</h1><p class="version">${labels[7]} ${escape(documentVersion)} · ${documentDate}</p>${body}</main></body></html>`,{headers:{
+   'content-type':'text/html; charset=utf-8','content-language':language,'cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',
    'permissions-policy':'camera=(), microphone=(), geolocation=()',
    'content-security-policy':interactive?"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   }});

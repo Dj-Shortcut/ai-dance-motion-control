@@ -143,3 +143,47 @@ test('privacy and help describe actual providers, temporary link access and manu
  assert.match(help,/verandert niet automatisch je bankbetaling of tegoed/);
  assert.doesNotMatch(help,/terugbetaling is goedgekeurd|geld is teruggestort/i);
 });
+
+test('English and French Android documents retain the published version, disclosures and in-language navigation',async()=>{
+ const app=createRigSitesApp({uiFiles:{},fetchImpl:async()=>{throw Error('Unexpected network request');}});
+ const env={RIG_SITES_PRODUCER_ORIGIN:'https://rig.test'};
+ const documents=[...paths,'/account/verwijderen'];
+ for(const language of ['en','fr']){
+  for(const path of documents){
+   const response=await app.fetch(new Request('https://rig.test'+path+'?lang='+language),env);
+   assert.equal(response.status,200);
+   assert.equal(response.headers.get('content-language'),language);
+   const html=await response.text(),dutch=await commerceDocument(path).text();
+   assert.ok(html.includes('<html lang="'+language+'">'));
+   assert.equal(html.match(/<h2>/g)?.length,dutch.match(/<h2>/g)?.length,path);
+   assert.equal(html.match(/<p>/g)?.length,dutch.match(/<p>/g)?.length,path);
+   for(const route of documents)assert.ok(html.includes('href="'+route+'?lang='+language+'"'),route);
+   for(const marker of dutch.matchAll(/href="(https?:[^"]+|mailto:[^"]+)"/g))assert.ok(html.includes(marker[1]),marker[1]);
+   assert.match(html,path==='/privacy'?/rig-privacy-2026-11-21-v1/:path==='/account/verwijderen'?/rig-account-deletion-2026-11-20-v1/:new RegExp(COMMERCE_VERSION));
+   assert.equal(response.headers.get('content-security-policy'),commerceDocument(path).headers.get('content-security-policy'));
+   assert.doesNotMatch(html,/Hulp nodig|Je kunt|Wat RIG verwerkt|Je factuur|Tegoed en prijzen|Accountverwijdering/);
+   if(path==='/privacy'){
+    for(const name of ['ML Kit','OpenAI','Cloudflare','Mollie','Fal.ai','Accountable','Zoho Mail','Google Play','Android Keystore',merchant.email])assert.ok(html.includes(name),name);
+    assert.match(html,language==='en'?/solely|legitimate interest/:/intérêt légitime/);
+    assert.match(html,language==='en'?/European Economic Area/:/Espace économique européen/);
+   }
+   if(path==='/voorwaarden'){
+    assert.match(html,language==='en'?/14 days/:/quatorze jours/);
+    assert.match(html,language==='en'?/No VAT is charged/:/Aucune TVA n’est facturée/);
+   }
+   if(path==='/account/verwijderen'){
+    assert.ok(html.includes('/signin-with-chatgpt?return_to='+encodeURIComponent(path+'?lang='+language)));
+    assert.match(html,/<form id="deletionForm" hidden>/);
+   }
+  }
+  const malicious='<img src=x onerror=alert(1)>';
+  const hostile=Object.fromEntries(Object.keys(merchant).map(k=>[k,malicious]));
+  for(const path of documents){
+   const html=await createCommerceDocuments({seller:hostile,version:malicious})(path,language).text();
+   assert.ok(html.includes('&lt;img'));assert.ok(!html.includes(malicious));
+  }
+ }
+ for(const search of ['?lang=es','?lang=en&lang=fr','?lang=en&fbclid=tracking','?lang=__proto__']){
+  assert.equal((await app.fetch(new Request('https://rig.test/privacy'+search),env)).status,404);
+ }
+});
