@@ -82,6 +82,12 @@ PY
 
 if [[ -n ${3:-} ]]; then
     adb install "$3"
+    adb shell am instrument -w -e class dev.andyarijs.rig.EnglishWorkflowUiTest dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/english-workflows.txt"
+    for screen in english-pro-23s-advice english-pro-23s-choices; do
+        adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
+        test -s "$screens/$screen.png"
+    done
+    grep -q 'OK (6 tests)' "$screens/english-workflows.txt"
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"

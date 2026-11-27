@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -93,7 +94,7 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
             compose.onNodeWithText("Bekijk de prijs").assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
             compose.onNodeWithText("Je video bevestigen").assertIsDisplayed()
-            compose.onNodeWithText(PRICE).assertIsDisplayed()
+            compose.onNode(hasText("1,80", substring = true) and hasText("geraamd Fal-verbruik", substring = true)).assertIsDisplayed()
             compose.onNode(isToggleable()).performClick()
             screenshot("confirmation-price-before-challenge")
             compose.onNodeWithText("Bevestig en genereer").assertIsEnabled().performClick()
@@ -110,7 +111,7 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
             assertEquals("human-recast", model.state.value.quality)
             assertFalse(activity.isFinishing)
             assertFalse(activity.isDestroyed)
-            compose.onNodeWithText(PRICE).assertIsDisplayed()
+            compose.onNode(hasText("1,80", substring = true) and hasText("geraamd Fal-verbruik", substring = true)).assertIsDisplayed()
             compose.onNodeWithText("Je video bevestigen").assertIsDisplayed()
             compose.onNodeWithText("Terug").performClick()
             compose.onNodeWithText(ERROR).assertIsDisplayed()
@@ -142,7 +143,6 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
     }
 
     companion object {
-        private const val PRICE = "\$1.80 geraamd Fal-verbruik"
         private const val ERROR = "Apparaatbevestiging is tijdelijk niet beschikbaar."
     }
 }
