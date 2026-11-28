@@ -597,7 +597,7 @@ class RigViewModel internal constructor(
         finally { mutable.update { it.copy(busy = false) } }
     }
     private fun accept(job: RigJob) {
-        mutable.update { it.copy(job = job, step = 4, quote = null, quotedReference = null, canRefineReference = false, rejectedReference = null,
+        mutable.update { it.copy(job = job, step = 4, error = null, quote = null, quotedReference = null, canRefineReference = false, rejectedReference = null,
             showHistory = false, result = null, fullAvailable = false, draftLookupFailed = false) }
         poll?.cancel()
         poll = viewModelScope.launch {

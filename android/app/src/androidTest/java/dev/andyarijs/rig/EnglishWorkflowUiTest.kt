@@ -319,6 +319,40 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
         }
     }
 
+    @Test fun cachedQueuedVideoOpensAfterAHistoryRefreshFails() {
+        val jobId = "history-queued"
+        val historyReads = AtomicInteger()
+        val unavailable = "Status is temporarily unavailable."
+        NativeViewModelFixture { request ->
+            check(request.method == "GET")
+            when (request.url.encodedPath) {
+                "/api/native/generations/recent" -> if (historyReads.incrementAndGet() == 1)
+                    200 to JSONObject().put("job", JSONObject().put("id", jobId).put("state", "queued"))
+                else 503 to JSONObject().put("error", "Status is tijdelijk niet beschikbaar.")
+                "/api/native/generations/$jobId" -> 200 to JSONObject().put("id", jobId).put("state", "failed")
+                    .put("finalizationConfirmed", true).put("failureCode", "provider_subject_not_detected")
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+        }.use { fixture ->
+            selectEnglish(fixture)
+            compose.onNodeWithText("My videos").performClick()
+            fixture.awaitState { it.history.singleOrNull()?.id == jobId && !it.busy }
+            compose.onNodeWithText("‹  Back").performClick()
+            compose.onNodeWithText("My videos").performClick()
+            fixture.awaitState { it.showHistory && it.error != null && !it.busy }
+            compose.onNodeWithText(unavailable).assertIsDisplayed()
+            compose.onNodeWithText("Check the status of your latest video.").assertIsDisplayed()
+            compose.onNodeWithText("View details").assertIsDisplayed()
+            compose.onNodeWithText("Video · Queued").assertIsDisplayed().performClick()
+            fixture.awaitState { it.job?.id == jobId && !it.showHistory }
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            fixture.awaitState { it.job?.terminal == true }
+            compose.onNodeWithText("Failed").assertIsDisplayed()
+            compose.onNodeWithText("reference photo", substring = true, ignoreCase = true).assertIsDisplayed()
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+        }
+    }
+
     private fun fixturePhoto(): ByteArray {
         val bitmap = Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.BLUE)
