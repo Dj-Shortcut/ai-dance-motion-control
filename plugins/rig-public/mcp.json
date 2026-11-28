@@ -3,7 +3,7 @@
   "mcpServers": {
     "rig": {
       "type": "streamable-http",
-      "url": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/mcp",
+      "url": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/mcp?profile=chatgpt-directory",
       "extensions": {
         "com.openai": {
           "auth": {

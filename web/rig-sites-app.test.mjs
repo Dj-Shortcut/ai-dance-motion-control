@@ -176,12 +176,29 @@ test('share query processing stays bounded while ordinary tracking links remain 
  assert.equal((await app.fetch(request('/?fbclid=shared',{method:'POST',body:'{}'}),env)).status,404);
  assert.equal(calls.length,0);
 });
-test('public MCP offers only account-scoped status, capabilities and the Studio link',async()=>{
+test('legacy MCP keeps its configured generation tools while the directory view is read-only',async()=>{
  const {app,calls}=fixture();
- const rpc=async(method,params={})=>(await app.fetch(request('/mcp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env)).json();
+ const directory='/mcp?profile=chatgpt-directory';
+ const fetchRpc=(path,method,params={})=>app.fetch(request(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env);
+ const rpc=async(method,params={})=>(await fetchRpc(directory,method,params)).json();
+ const legacy=await(await fetchRpc('/mcp','tools/list')).json();
+ for(const name of ['rig_prepare_files','rig_create_quote','rig_activate_invitation','rig_confirm_generation']){
+  assert.ok(legacy.result.tools.some(tool=>tool.name===name),name);
+ }
+ assert.equal(legacy.result.tools.find(tool=>tool.name==='rig_get_generation').outputSchema.properties.failureCode,undefined);
+ assert.ok(legacy.result.tools.find(tool=>tool.name==='rig_get_account').outputSchema.required.includes('userId'));
+ assert.equal(legacy.result.tools.find(tool=>tool.name==='rig_get_account')._meta,undefined);
+ assert.ok(legacy.result.tools.find(tool=>tool.name==='rig_create_quote').inputSchema.properties.quality.enum.includes('edit-standard'));
+ assert.equal((await(await fetchRpc('/mcp','resources/list')).json()).result.resources.length,1);
+ for(const extra of ['?profile=mistyped','?profile=chatgpt-directory&profile=chatgpt-directory','?profile=chatgpt-directory&x=y','?profile=chatgpt%2Ddirectory']){
+  assert.equal((await fetchRpc('/mcp'+extra,'tools/list')).status,404);
+ }
  const listing=await rpc('tools/list');
  assert.deepEqual(listing.result.tools.map(t=>t.name).sort(),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
  assert.ok(listing.result.tools.every(tool=>tool.annotations.readOnlyHint));
+ for(const tool of listing.result.tools)assert.deepEqual(tool._meta,{securitySchemes:[{type:'oauth2',scopes:['resource.invoke']}]});
+ assert.ok(listing.result.tools.find(tool=>tool.name==='rig_get_generation').outputSchema.properties.failureCode);
+
  assert.deepEqual((await rpc('resources/list')).result.resources,[]);
  assert.equal((await rpc('resources/read',{uri:rigMcpTesting.resourceUri})).error.code,-32602);
  for(const name of ['rig_confirm_generation','rig_create_quote','rig_activate_invitation','rig_prepare_files']){

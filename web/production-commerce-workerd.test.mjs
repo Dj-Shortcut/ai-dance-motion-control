@@ -32,11 +32,21 @@ test('public MCP reads stored owned video states without polling, dispatch, sett
  const f=await setup();try{
   await seeded(f);
   const session=await(await f.site.fetch(SITE+'/api/session',{headers:headers('alice')})).json();
-  const call=async(subject,name,args={})=>{
-   const response=await f.site.fetch(SITE+'/mcp',{method:'POST',headers:headers(subject),
-    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
-   assert.equal(response.status,200);return (await response.json()).result;
+  const rpc=async(subject,path,method,params)=>{
+   const response=await f.site.fetch(SITE+path,{method:'POST',headers:headers(subject),body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+   assert.equal(response.status,200);return response.json();
   };
+  const directory='/mcp?profile=chatgpt-directory';
+  const call=async(subject,name,args={})=>(await rpc(subject,directory,'tools/call',{name,arguments:args})).result;
+  const directoryTools=(await rpc('alice',directory,'tools/list',{})).result.tools.map(tool=>tool.name).sort();
+  assert.deepEqual(directoryTools,['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
+  assert.ok((await rpc('alice','/mcp','tools/list',{})).result.tools.some(tool=>tool.name==='rig_confirm_generation'));
+  const account=await call('alice','rig_get_account');
+  assert.deepEqual(account.structuredContent,{balanceCents:0,currency:'EUR',frozen:false});
+  assert.ok(!JSON.stringify(account).includes(session.userId));
+  for(const name of ['rig_prepare_files','rig_create_quote','rig_confirm_generation','rig_activate_invitation']){
+   assert.equal((await rpc('alice',directory,'tools/call',{name,arguments:{}})).error.code,-32602,name);
+  }
   const path='/api/chatgpt/job-status';
   assert.equal((await f.site.fetch(SITE+path,{headers:headers('alice')})).status,404);
   assert.equal((await f.relay.fetch(BRIDGE+path)).status,401);

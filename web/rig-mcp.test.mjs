@@ -22,18 +22,23 @@ function fixture(options={}){
   if(path==='/api/chatgpt/job-status/job-1')return Response.json({job:currentUser===user?{id:'job-1',state:'completed',hasVideo:1}:null});
   throw Error('Unexpected API path');
  };
- const authenticate=async()=>currentUser?{userId:currentUser,request:api}:null;
+ const authenticate=async()=>currentUser?{userId:currentUser,request:api,session:{userId:currentUser,balanceCents:remaining,frozen:false}}:null;
  const prepareFiles=async(ctx,input)=>{uploads.push({ctx,input});return {imageId:'image-1',videoId:'video-1',durationSeconds:4}};
  const issueApproval=async(ctx,q)=>{approvals.push({ctx,q});return {approvalToken:token}};
  const consumeApproval=async(ctx,value)=>{consumed.push({ctx,value});return ctx.userId===user&&value.approvalToken===token&&value.quoteId==='quote-1'?{idempotencyKey:'server-stable-key'}:null};
  const handler=createRigMcp({authenticate,appOrigin:origin,prepareFiles,issueApproval,consumeApproval,...options});
- async function send(method,params={},requestOptions={}){const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params});const response=await handler(new Request(origin+'/mcp',{method:'POST',headers:{'content-type':'application/json',...requestOptions.headers},body}));return {response,body:await response.json()};}
+ async function send(method,params={},requestOptions={}){const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params});const response=await handler(new Request(origin+'/mcp'+(options.studioOnly?'?profile=chatgpt-directory':''),{method:'POST',headers:{'content-type':'application/json',...requestOptions.headers},body}));return {response,body:await response.json()};}
  const call=(name,args={})=>send('tools/call',{name,arguments:args});
  return {handler,call,send,calls,approvals,consumed,uploads,dispatches,quote,setUser:id=>{currentUser=id},setRemaining:n=>{remaining=n}};
 }
 test('Studio handoff applies to sponsored accounts too, even if legacy payment adapters are present',async()=>{
  const f=fixture({studioOnly:true});
  const use=async(name,args)=>(await f.call(name,args)).body.result.structuredContent;
+ const account=await use('rig_get_account');
+ assert.deepEqual(account,{balanceCents:500,currency:'EUR',frozen:false});
+ const accountSchema=(await f.send('tools/list')).body.result.tools.find(tool=>tool.name==='rig_get_account').outputSchema;
+ assert.equal(Object.hasOwn(accountSchema.properties,'userId'),false);
+ assert.equal(accountSchema.required.includes('userId'),false);
  const cap=await use('rig_get_capabilities');
  assert.equal(cap.videoEnabled,true);
  assert.equal(cap.directFilePreparation,false);

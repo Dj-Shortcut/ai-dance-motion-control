@@ -49,8 +49,12 @@ test('a fresh portable build creates its metadata and serves current UI without 
    if(path.endsWith('eng.traineddata.gz'))assert.equal(createHash('sha256').update(bytes).digest('hex'),'4134b1377ebbc95404e581d9d0dc8b5b7e9c4c75a13a62ea897d27971de2ef24');
    if(path.endsWith('.wasm'))assert.deepEqual(bytes.subarray(0,4),Buffer.from([0,97,115,109]));
   }
-  const discovery=await worker.fetch(new Request(origin+'/mcp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env);
-  assert.deepEqual((await discovery.json()).result.tools.map(tool=>tool.name).sort(),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
+  const toolsAt=async(path)=>{
+   const discovery=await worker.fetch(new Request(origin+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env);
+   return (await discovery.json()).result.tools.map(tool=>tool.name).sort();
+  };
+  assert.ok((await toolsAt('/mcp')).includes('rig_create_quote'));
+  assert.deepEqual(await toolsAt('/mcp?profile=chatgpt-directory'),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
   for(let index=0;index<sourceFiles.length;index++)assert.deepEqual(await readFile(join(root,sourceFiles[index])),before[index]);
  }finally{await rm(directory,{recursive:true,force:true});}
 });

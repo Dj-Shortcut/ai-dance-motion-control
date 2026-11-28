@@ -4,6 +4,7 @@ import {CHATGPT_JOB_STATUS,publicJobSnapshot,jobFailureMessages} from './chatgpt
 // downloads arbitrary URLs, holds provider secrets, or calculates credit.
 import {rigQuoteWidget} from './rig-mcp-widget.mjs';
 
+export const DIRECTORY_MCP_QUERY='?profile=chatgpt-directory';
 const VERSION='2026-07-28', RESOURCE='ui://rig/video-quote.html';
 const ID=/^[A-Za-z0-9_-]{1,100}$/, USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE=/^[A-Za-z0-9_-]{43}$/, TOKEN=/^[A-Za-z0-9_-]{43,128}$/;
@@ -18,7 +19,16 @@ const outputSchema={type:'object',additionalProperties:true};
 const fileSchema={type:'object',properties:{download_url:{type:'string',maxLength:8192},file_id:{type:'string',maxLength:256},mime_type:{type:'string',maxLength:100},file_name:{type:'string',maxLength:256}},required:['download_url','file_id'],additionalProperties:false};
 const nullableCents={anyOf:[{type:'integer',minimum:0,maximum:500},{type:'null'}]};
 const fundingSchema={enum:['owner','sponsored','credits','owner-provider',null]};
-const jobSchema=schema({jobId:idSchema,failureCode:{enum:Object.keys(jobFailureMessages)},state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
+const jobSchema=schema({jobId:idSchema,state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
+const directoryJob=schema({
+ jobId:idSchema,state:jobSchema.properties.state,failureCode:{enum:Object.keys(jobFailureMessages)},
+ videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}
+},['jobId','state']);
+const directoryOutputs={
+ rig_get_account:schema({balanceCents:{type:'integer'},currency:{const:'EUR'},frozen:{type:'boolean'}},['balanceCents','currency','frozen']),
+ rig_get_generation:directoryJob,
+ rig_get_recent_generation:schema({job:{anyOf:[directoryJob,{type:'null'}]}},['job'])
+};
 const OUTPUTS={
  rig_get_account:schema({userId:{type:'string',pattern:'^u-[0-9a-f-]{36}$'},currency:{const:'EUR'},freeCredit:schema({state:{enum:['eligible','unavailable']},remainingCents:nullableCents},['state','remainingCents']),videoEnabled:{type:'boolean'},funding:fundingSchema,providerAccountLabel:{const:'Eigen fal-account'},providerCurrency:{const:'USD'},rigCredit:schema({balanceCents:{type:'integer',minimum:0},currency:{const:'EUR'},frozen:{type:'boolean'}},['balanceCents','currency','frozen'])},['userId','currency','freeCredit','videoEnabled','funding']),
  rig_get_capabilities:schema({videoEnabled:{type:'boolean'},funding:fundingSchema,workflows:{type:'array',items:schema({id:idSchema,maxDurationSeconds:{type:'integer',minimum:3,maximum:30},animalSingingVerified:{type:'boolean'}},['id','maxDurationSeconds','animalSingingVerified'])},directFilePreparation:{type:'boolean'},explicitPriceConfirmation:{type:'boolean'}},['videoEnabled','funding','workflows','directFilePreparation','explicitPriceConfirmation']),
@@ -111,13 +121,29 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
  if(!Array.isArray(qualities)||!qualities.length||qualities.some(x=>!['standard','pro','edit-standard'].includes(x))||new Set(qualities).size!==qualities.length)throw Error('Invalid qualities');
  const confirmation=!studioOnly&&typeof issueApproval==='function'&&typeof consumeApproval==='function';
  const tools=structuredClone(studioOnly?BASE_TOOLS.filter(tool=>STUDIO_TOOLS.has(tool.name)):[...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]);
- for(const tool of tools){tool.outputSchema=structuredClone(OUTPUTS[tool.name]);if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];}
+ const outputs=studioOnly?{...OUTPUTS,...directoryOutputs}:OUTPUTS;
+ for(const tool of tools){
+  tool.outputSchema=structuredClone(outputs[tool.name]);
+  if(studioOnly){
+   tool._meta={securitySchemes:[{type:'oauth2',scopes:['resource.invoke']}]};
+   if(tool.name==='rig_get_account')tool.description='Lees het huidige RIG-saldo van je aangemelde account in euro en controleer of dit tegoed is geblokkeerd.';
+  }
+  if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}
+  if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];
+ }
  const resource={uri:RESOURCE,name:'RIG-videoprijs',mimeType:'text/html;profile=mcp-app',description:'Bekijk de prijs en bevestig je RIG-video met je gratis tegoed.'};
  const workflowData=structuredClone(workflows);
  if(!Array.isArray(workflowData)||workflowData.some(w=>!exact(w,['id','maxDurationSeconds','animalSingingVerified'])||!uuid(w.id)||!Number.isInteger(w.maxDurationSeconds)||w.maxDurationSeconds<3||w.maxDurationSeconds>30||typeof w.animalSingingVerified!=='boolean'))throw Error('Invalid workflows');
  async function call(name,a,context){
   if(name==='rig_get_account'){
-   if(!empty(a))fail('Controleer je aanvraag.');const gift=await allowance(context),cap=await videoConfig(context);
+   if(!empty(a))fail('Controleer je aanvraag.');
+   if(studioOnly){
+    const session=context.session;
+    if(session?.userId!==context.userId||!Number.isSafeInteger(session.balanceCents)||typeof session.frozen!=='boolean'||session.currency!==undefined&&session.currency!=='EUR')throw Error('Invalid RIG wallet');
+    return textResult({balanceCents:session.balanceCents,currency:'EUR',frozen:session.frozen},
+     `Je RIG-saldo is ${money(session.balanceCents)}.${session.frozen?' Dit tegoed is geblokkeerd.':''}`);
+   }
+   const gift=await allowance(context),cap=await videoConfig(context);
    if(cap.ownerProvider){
     const wallet=await api(context,'/api/payments/balance');
     if(wallet?.mode!=='live'||wallet.currency!=='EUR'||!Number.isSafeInteger(wallet.balance)||wallet.balance<0||typeof wallet.frozen!=='boolean')throw Error('Invalid RIG wallet');
@@ -208,7 +234,7 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
  }
  return async function handle(req){
   let url;try{url=new URL(req.url)}catch{return json({error:'Ongeldige aanvraag.'},400)}
-  if(req.method!=='POST'||url.origin!==appOrigin||url.pathname!=='/mcp'||url.search||url.hash)return json({error:'Niet gevonden.'},404);
+  if(req.method!=='POST'||url.origin!==appOrigin||url.pathname!=='/mcp'||url.search!==(studioOnly?DIRECTORY_MCP_QUERY:'')||url.hash)return json({error:'Niet gevonden.'},404);
   if(req.headers.get('origin')&&req.headers.get('origin')!==appOrigin)return json({error:'Aanvraag geweigerd.'},403);
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return rpcError(null,-32600,'JSON vereist.',415);
   let message;try{message=await boundedJson(req.body,32768)}catch{return rpcError(null,-32700,'Ongeldige JSON.',400)}

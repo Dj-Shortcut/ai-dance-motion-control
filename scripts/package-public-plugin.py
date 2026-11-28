@@ -28,8 +28,11 @@ def build(output_directory):
     if "apps" in settings or "hooks" in settings or server["type"] != "streamable-http":
         raise ValueError("The directory package must use the hosted RIG MCP endpoint.")
     auth = server["extensions"]["com.openai"]["auth"]
-    if auth.get("type") != "oauth" or server["url"] != listing["websiteURL"].rstrip("/") + "/mcp":
-        raise ValueError("The MCP endpoint must match RIG Studio and use OAuth.")
+    resource = listing["websiteURL"].rstrip("/") + "/mcp"
+    if auth.get("type") != "oauth" or auth.get("resource") != resource or auth.get("baseScopes") != ["resource.invoke"]:
+        raise ValueError("Use the existing RIG OAuth resource and its invocation scope.")
+    if server["url"] != resource + "?profile=chatgpt-directory":
+        raise ValueError("The public plugin must connect to the restricted directory tool set.")
     if not 0 < len(listing["shortDescription"]) <= 30 or not 0 < len(listing["displayName"]) <= 30:
         raise ValueError("Check the directory name and subtitle.")
     for key in ("websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"):

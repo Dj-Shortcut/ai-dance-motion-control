@@ -1,5 +1,6 @@
 import ui from './rig-sites-ui-bundle.mjs';
-import {createRigMcp} from './rig-mcp.mjs';
+import {createRigMcp,DIRECTORY_MCP_QUERY} from './rig-mcp.mjs';
+import {createChatgptFilePreparer} from './rig-chatgpt-files.mjs';
 import {commerceDocument} from './commerce-documents.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
 import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
@@ -95,7 +96,7 @@ function publicPluginListing(listings){
 // This Worker is deployed only through Sites. Its authenticated identity
 // header is supplied by Sites dispatch; the public Cloudflare relay accepts
 // only the HMAC signed requests constructed here, never this plain header.
-export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,verifiedPluginListings=verifiedRigPluginListings}={}){
+export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=createChatgptFilePreparer({fetchImpl}),verifiedPluginListings=verifiedRigPluginListings}={}){
  const pluginListing=publicPluginListing(verifiedPluginListings);
  async function context(req,env){
   const identity=subject(req);if(!identity)return null;
@@ -170,10 +171,16 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,verifiedPluginList
    if(language){const document=commerceDocument(url.pathname,language);if(document)return document;}
   }
   if(url.pathname==='/mcp'){
-   if(url.search)return reject(404);
-   const handler=createRigMcp({authenticate:r=>context(r,env),appOrigin:url.origin,studioOnly:true,
+   const studioOnly=url.search===DIRECTORY_MCP_QUERY;
+   if(url.search&&!studioOnly)return reject(404);
+   const handler=createRigMcp({authenticate:r=>context(r,env),appOrigin:url.origin,studioOnly,
     qualities:env.RIG_EDIT_ENABLED==='yes'?['standard','pro','edit-standard']:['standard','pro'],
-    workflows:[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false},...(env.RIG_EDIT_ENABLED==='yes'?[{id:'orchestra_edit',maxDurationSeconds:15,animalSingingVerified:false}]:[])]});
+    workflows:[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false},...(env.RIG_EDIT_ENABLED==='yes'?[{id:'orchestra_edit',maxDurationSeconds:15,animalSingingVerified:false}]:[])],
+    ...(studioOnly?{}:{
+     prepareFiles,
+     issueApproval:async(ctx,quote)=>readJson(await ctx.request('/api/chatgpt/quote-approvals',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({quoteId:quote.quoteId})})),
+     consumeApproval:async(ctx,value)=>readJson(await ctx.request('/api/chatgpt/quote-approvals/consume',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(value)}))
+    })});
    try{return await handler(req)}catch{return json({error:'RIG is tijdelijk niet beschikbaar.'},503)}
   }
   if(url.pathname.startsWith('/api/')){
