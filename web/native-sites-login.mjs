@@ -111,7 +111,7 @@ const copy = {
  },
 };
 const languages = new Set(Object.keys(copy));
-function preferredLanguage(header) {
+export function preferredLanguage(header) {
  let best = null, weight = 0;
  for (const part of (header || '').slice(0, 1024).split(',')) {
   const match = /^\s*([a-z]{2,3})(?:-[a-z0-9]{1,8})*(?:\s*;\s*q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?\s*$/i.exec(part);

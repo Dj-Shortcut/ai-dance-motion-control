@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRigSitesApp} from './rig-sites-app.mjs';
+import {rigMcpTesting} from './rig-mcp.mjs';
 import {sitesCanonical,sitesHmac,sitesPaymentPath} from './sites-bridge-protocol.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
 
@@ -175,8 +176,32 @@ test('share query processing stays bounded while ordinary tracking links remain 
  assert.equal((await app.fetch(request('/?fbclid=shared',{method:'POST',body:'{}'}),env)).status,404);
  assert.equal(calls.length,0);
 });
-test('MCP discovery exposes real confirmation and editing only when configured',async()=>{
- const {app,calls}=fixture();const response=await app.fetch(request('/mcp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env);const value=await response.json();assert.ok(value.result.tools.some(t=>t.name==='rig_confirm_generation'));assert.ok(value.result.tools.find(t=>t.name==='rig_create_quote').inputSchema.properties.quality.enum.includes('edit-standard'));assert.equal(calls.length,0);
+test('public MCP offers only account-scoped status, capabilities and the Studio link',async()=>{
+ const {app,calls}=fixture();
+ const rpc=async(method,params={})=>(await app.fetch(request('/mcp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env)).json();
+ const listing=await rpc('tools/list');
+ assert.deepEqual(listing.result.tools.map(t=>t.name).sort(),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
+ assert.ok(listing.result.tools.every(tool=>tool.annotations.readOnlyHint));
+ assert.deepEqual((await rpc('resources/list')).result.resources,[]);
+ assert.equal((await rpc('resources/read',{uri:rigMcpTesting.resourceUri})).error.code,-32602);
+ for(const name of ['rig_confirm_generation','rig_create_quote','rig_activate_invitation','rig_prepare_files']){
+  assert.equal((await rpc('tools/call',{name,arguments:{}})).error.code,-32602);
+ }
+ assert.equal((await rpc('tools/call',{name:'rig_open_studio',arguments:{}})).result.isError,true);
+ assert.equal(calls.length,0);
+});
+
+test('plugin domain challenge returns only the configured public proof',async()=>{
+ const {app,calls}=fixture(),path='/.well-known/openai-apps-challenge';
+ assert.equal((await app.fetch(request(path),env)).status,404);
+ const configured={...env,RIG_OPENAI_APPS_CHALLENGE:'example-domain-proof'};
+ const response=await app.fetch(request(path),configured);
+ assert.equal(response.status,200);
+ assert.equal(await response.text(),'example-domain-proof');
+ assert.match(response.headers.get('content-type'),/^text\/plain/);
+ assert.equal((await app.fetch(request(path+'?token=another'),configured)).status,404);
+ assert.equal(await (await app.fetch(request(path,{method:'HEAD'}),configured)).text(),'');
+ assert.equal(calls.length,0);
 });
 
 test('standalone studio cannot be framed and permits passkeys only at its own origin',async()=>{

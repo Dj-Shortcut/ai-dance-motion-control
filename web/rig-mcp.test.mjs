@@ -29,6 +29,22 @@ function fixture(options={}){
  const call=(name,args={})=>send('tools/call',{name,arguments:args});
  return {handler,call,send,calls,approvals,consumed,uploads,dispatches,quote,setUser:id=>{currentUser=id},setRemaining:n=>{remaining=n}};
 }
+test('Studio handoff applies to sponsored accounts too, even if legacy payment adapters are present',async()=>{
+ const f=fixture({studioOnly:true});
+ const use=async(name,args)=>(await f.call(name,args)).body.result.structuredContent;
+ const cap=await use('rig_get_capabilities');
+ assert.equal(cap.videoEnabled,true);
+ assert.equal(cap.directFilePreparation,false);
+ assert.equal(cap.explicitPriceConfirmation,false);
+ assert.equal((await use('rig_open_studio')).studioUrl,origin+'/');
+ assert.deepEqual(await use('rig_get_recent_generation'),{job:null});
+ assert.equal((await use('rig_get_generation',{jobId:'job-1'})).videoUrl,origin+'/api/generations/job-1/video');
+ assert.ok(f.calls.every(call=>call.init.method==='GET'&&call.userId===user));
+ assert.equal(f.uploads.length+f.approvals.length+f.consumed.length+f.dispatches.size,0);
+ f.setUser(null);
+ assert.equal((await f.call('rig_get_generation',{jobId:'job-1'})).body.result.isError,true);
+});
+
 const input={imageId:'image-1',videoId:'video-1',quality:'standard'};
 
 test('stateless discovery, legacy initialization and honest conditional tools/resources',async()=>{

@@ -103,12 +103,13 @@ async function pluginGeneration(context){
  return capability;
 }
 
-export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}]}={}){
+const STUDIO_TOOLS=new Set(['rig_get_account','rig_get_capabilities','rig_open_studio','rig_get_recent_generation','rig_get_generation']);
+export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}]}={}){
  const origin=new URL(appOrigin);if(origin.origin!==appOrigin||origin.protocol!=='https:'||origin.username||origin.password||typeof authenticate!=='function')throw Error('Invalid MCP dependencies');
  if(prepareFiles!==undefined&&typeof prepareFiles!=='function'||issueApproval!==undefined&&typeof issueApproval!=='function'||consumeApproval!==undefined&&typeof consumeApproval!=='function')throw Error('Invalid MCP adapter');
  if(!Array.isArray(qualities)||!qualities.length||qualities.some(x=>!['standard','pro','edit-standard'].includes(x))||new Set(qualities).size!==qualities.length)throw Error('Invalid qualities');
- const confirmation=typeof issueApproval==='function'&&typeof consumeApproval==='function';
- const tools=structuredClone([...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]);
+ const confirmation=!studioOnly&&typeof issueApproval==='function'&&typeof consumeApproval==='function';
+ const tools=structuredClone(studioOnly?BASE_TOOLS.filter(tool=>STUDIO_TOOLS.has(tool.name)):[...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]);
  for(const tool of tools){tool.outputSchema=structuredClone(OUTPUTS[tool.name]);if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];}
  const resource={uri:RESOURCE,name:'RIG-videoprijs',mimeType:'text/html;profile=mcp-app',description:'Bekijk de prijs en bevestig je RIG-video met je gratis tegoed.'};
  const workflowData=structuredClone(workflows);
@@ -125,7 +126,7 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
   }
   if(name==='rig_get_capabilities'){
    if(!empty(a))fail('Controleer je aanvraag.');const cap=await videoConfig(context);
-   return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},cap.websiteOnly?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. Genereren vanuit ChatGPT volgt later.':'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
+   return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!studioOnly&&!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},studioOnly?'Bereid je videobrief voor in ChatGPT. Kies je bestanden, bekijk en bevestig de prijs en start je video in RIG Studio.':cap.websiteOnly?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. Genereren vanuit ChatGPT volgt later.':'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
   }
   if(name==='rig_activate_invitation'){
    if(!exact(a,['code'])||!CODE.test(a.code||''))fail('Controleer je uitnodiging.');
@@ -203,9 +204,9 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
   if(message.method==='initialize')return rpc(requestId,{protocolVersion:VERSION,capabilities:{tools:{},resources:{}},serverInfo:{name:'RIG',version:'0.2.0'}});
   if(message.method==='ping')return rpc(requestId,{});
   if(message.method==='tools/list')return rpc(requestId,{tools});
-  if(message.method==='resources/list')return rpc(requestId,{resources:[resource]});
+  if(message.method==='resources/list')return rpc(requestId,{resources:studioOnly?[]:[resource]});
   if(message.method==='resources/read'){
-   if(!exact(params,['uri'])||params.uri!==RESOURCE)return rpcError(requestId,-32602,'Onbekende resource.');
+   if(studioOnly||!exact(params,['uri'])||params.uri!==RESOURCE)return rpcError(requestId,-32602,'Onbekende resource.');
    return rpc(requestId,{contents:[{...resource,text:rigQuoteWidget(appOrigin),_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':'Toont de RIG-prijs en laat de gebruiker vóór generatie expliciet bevestigen.'}}]});
   }
   if(message.method!=='tools/call')return rpcError(requestId,-32601,'Onbekende methode.');
