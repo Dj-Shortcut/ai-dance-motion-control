@@ -109,6 +109,7 @@
     setActive(true);quote=null;el('confirmUpload').disabled=true;el('uploadDialog').close();el('quoteDialog').showModal();el('confirmGeneration').hidden=true;
     showReviewedType(media.quality);
     try {
+      if(window.rigCanPriceSelection?.(media.quality)===false)throw new Error('Deze videobewerking is tijdelijk niet beschikbaar.');
       const recast=media.quality==='human-recast',promptEdit=media.quality==='prompt-edit',edit=recast||promptEdit||media.quality==='edit-standard',bounded=invitation(),limit=(promptEdit?bounded?.promptEditMaxDurationSeconds:bounded?.maxDurationSeconds)??(edit&&!promptEdit?15:30),min=recast?6:3;
       if(bounded&&(bounded.remainingAttempts===0||media.trialToken&&bounded.remainingAttempts<2))throw new Error(bounded.remainingAttempts===0?'Je videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':'Je hebt nog één videopoging. Kies meteen je volledige fragment.');
       if(bounded&&(edit&&!promptEdit||media.face||media.angles.length))throw new Error('Deze uitnodiging gebruikt één foto, zonder close-up of extra hoeken.');
@@ -331,7 +332,7 @@
     if(el('cleanupEnabled')?.checked&&window.rigVideoCleanup?.enabled===true&&window.rigVideoFunding==='owner-provider'&&window.rigGenerationQuality?.()==='human-recast'){target.textContent='Totale Fal-raming na controle van tekst en overlays.';target.hidden=false;return;}
     const duration=Number(el('duration').value), start=Number(el('start').value);
     const quality=typeof window.rigGenerationQuality==='function'?window.rigGenerationQuality():document.querySelector('input[name="quality"]:checked')?.value;
-    if(invitation()?.remainingAttempts===0 || !(typeof window.rigMotionSelected==='function'?window.rigMotionSelected():el('motionInput').files.length) || !Number.isFinite(video.duration) || !Number.isFinite(duration) || !Number.isFinite(start) || duration<(quality==='human-recast'?6:3) || duration>((quality==='prompt-edit'?invitation()?.promptEditMaxDurationSeconds:invitation()?.maxDurationSeconds)??(['edit-standard','human-recast'].includes(quality)?15:30)) || start<0 || start+duration>video.duration+0.05){target.hidden=true;target.textContent='';return;}
+    if(window.rigCanPriceSelection?.(quality)===false || invitation()?.remainingAttempts===0 || !(typeof window.rigMotionSelected==='function'?window.rigMotionSelected():el('motionInput').files.length) || !Number.isFinite(video.duration) || !Number.isFinite(duration) || !Number.isFinite(start) || duration<(quality==='human-recast'?6:3) || duration>((quality==='prompt-edit'?invitation()?.promptEditMaxDurationSeconds:invitation()?.maxDurationSeconds)??(['edit-standard','human-recast'].includes(quality)?15:30)) || start<0 || start+duration>video.duration+0.05){target.hidden=true;target.textContent='';return;}
     try {
       const params=new URLSearchParams({quality,duration:String(duration)});
       const key=`${window.rigVideoFunding}:${window.rigVideoMode}:${params}`;

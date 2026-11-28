@@ -57,3 +57,14 @@ test('an exhausted invitation loads recovery directly and malformed limits never
   const f=fixture(Response.json(boundedConfig(limits)));try{assert.equal(await enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript}),false);assert.equal(f.loaded(),0);assert.equal(f.dom.window.rigVideoInvitationLimits,null);}finally{f.dom.window.close()}
  }
 });
+
+test('the signed-in prompt Site can recover existing jobs when capabilities are offline',async()=>{
+ const f=fixture(new Response(null,{status:503}));
+ try{
+  const window=f.dom.window;window.rigRequirePromptEdit=true;
+  assert.equal(await enableVideoIfAvailable({binding:f.binding,window,document:window.document,loadScript:f.loadScript}),false);
+  assert.equal(f.loaded(),1);
+  assert.equal(window.rigVideoEnabled,false);
+  assert.deepEqual(window.rigVideoQualities,[]);
+ }finally{f.dom.window.close();}
+});

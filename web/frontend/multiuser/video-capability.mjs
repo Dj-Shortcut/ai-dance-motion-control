@@ -11,6 +11,8 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
  };
  try {
   if (!binding.isActive()) return unavailable();
+  // Signed-in users can reopen an existing job even if new video editing is offline.
+  if(window.rigRequirePromptEdit===true)await loadGenerationUi();
   const response=await binding.request('/api/video-config?promptEdit=1',{cache:'no-store'});
   if (!binding.isActive() || !response.ok) return unavailable();
   const config=await response.json();

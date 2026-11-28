@@ -21367,6 +21367,7 @@ ${suffix}`;
     };
     try {
       if (!binding.isActive()) return unavailable();
+      if (window2.rigRequirePromptEdit === true) await loadGenerationUi();
       const response = await binding.request("/api/video-config?promptEdit=1", { cache: "no-store" });
       if (!binding.isActive() || !response.ok) return unavailable();
       const config = await response.json();

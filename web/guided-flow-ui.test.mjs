@@ -16,9 +16,9 @@ function draftDto(store,quoteId){
  const request={imageId:row.imageId,videoId:row.fullVideoId,faceId:row.faceId,angleIds:row.angleIds,quality:row.quality,keepSound:row.keepSound,steadyCamera:row.steadyCamera??false,prompt:row.prompt,...(row.transferPolicy?{transferPolicy:row.transferPolicy}:{})};
  return {available:true,expiresAt:row.expiresAt,request,durationSeconds:store.assets.get(row.fullVideoId).meta.durationSeconds,selectedSeconds:row.selectedSeconds,originalStartSeconds:row.originalStartSeconds,cleanup:row.cleanup,assets:{image:descriptor(row.imageId),video:descriptor(row.fullVideoId),face:row.faceId?descriptor(row.faceId):null,angles:row.angleIds.map(descriptor)}};
 }
-function fixture({withGeneration=false,canShare=false,qualities=['standard','pro','edit-standard'],funding='credits',invitationLimits=null,videoConfigRead,statusResponse,shareRead,recentJob=null,reconcileJob=null,storage:savedStorage=new Map(),draftStorage:savedDraftStorage=null,persistDrafts=false,serverStore=privateDraftStore(),savedDraftResponse,legacyDraftServer=false,saveDraftResponse,assetRead,restoredDurationOffset=0}={}){
+function fixture({withGeneration=false,requirePromptEdit=false,canShare=false,qualities=['standard','pro','edit-standard'],funding='credits',invitationLimits=null,videoConfigRead,statusResponse,shareRead,recentJob=null,reconcileJob=null,storage:savedStorage=new Map(),draftStorage:savedDraftStorage=null,persistDrafts=false,serverStore=privateDraftStore(),savedDraftResponse,legacyDraftServer=false,saveDraftResponse,assetRead,restoredDurationOffset=0}={}){
  const dom=new JSDOM(source('index.html'),{url:'https://rig.example.chatgpt.site/',runScripts:'outside-only'}),w=dom.window,d=w.document,el=id=>d.getElementById(id),calls=[],prepared=[],shared=[],storage=savedStorage,restoredUrls=new Map();
- w.Blob=Blob;Object.defineProperty(w,'crypto',{configurable:true,value:webcrypto});w.rigNativeSite=true;w.rigVideoEnabled=true;w.rigVideoFunding=funding;w.rigVideoMode='live';w.rigVideoQualities=qualities;w.rigSessionActive=()=>true;
+ w.Blob=Blob;Object.defineProperty(w,'crypto',{configurable:true,value:webcrypto});w.rigNativeSite=true;w.rigRequirePromptEdit=requirePromptEdit;w.rigVideoEnabled=true;w.rigVideoFunding=funding;w.rigVideoMode='live';w.rigVideoQualities=qualities;w.rigSessionActive=()=>true;
  installCustomerVerificationStub(w);
  if(invitationLimits){w.rigVideoInvitationLimits={...invitationLimits};w.rigVideoEnabled=invitationLimits.remainingAttempts>0;}
  w.rigScopedStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
@@ -459,7 +459,8 @@ test('a server-backed trial opened after reload restores the full prepared asset
   first.file('faceInput','closeup.jpg','image/jpeg');await settle(()=>!first.el('faceReference').hidden);first.file('anglesInput','angle.jpg','image/jpeg');await settle(()=>!first.el('angleReference0').hidden);
   first.el('tryShortVideo').click();first.el('confirmBrief').click();await settle(()=>first.el('uploadDialog').open);first.el('confirmUpload').click();await quoteReady(first);first.el('confirmGeneration').click();await settle(()=>first.showing('result')&&!first.w.rigGenerationBusy());saved=draftDto(server,server.jobs.get('job-1'));
  }finally{first.close();}
- const f=fixture({withGeneration:true,persistDrafts:true,serverStore:server,recentJob:{id:'job-1',state:'completed'}});try{
+ const f=fixture({withGeneration:true,requirePromptEdit:true,persistDrafts:true,serverStore:server,recentJob:{id:'job-1',state:'completed'}});try{
+  assert.equal(f.el('prepare').disabled,true,'fresh projects require the new capability');
   assert.equal(f.storage.size,0);await settle(()=>!f.el('recentVideo').hidden);f.el('recentVideo').click();await settle(()=>f.showing('result')&&!f.w.rigGenerationBusy());assert.equal(f.el('prepare').textContent,'Volledige versie maken');
   f.el('prepare').click();await settle(()=>f.el('briefDialog').open).catch(error=>{error.message+=`: ${f.el('status').textContent}; paths=${f.calls.map(([path])=>path).join(',')}`;throw error;});
   assert.equal(f.showing('files'),false);assert.equal(f.el('personInput').files.length,0);assert.equal(f.el('motionInput').files.length,0);assert.equal(f.prepared.length,0,'restoration does not encode another copy of the clip');assert.equal(f.el('editPrompt').value,saved.request.prompt);assert.equal(f.el('duration').value,'18');assert.equal(f.el('start').value,'0','the stored clip already contains the original 3.5-second offset');assert.equal(f.el('sound').checked,false);assert.equal(f.el('steady').checked,true);assert.equal(f.el('faceReference').hidden,false);assert.equal(f.el('angleReference0').hidden,false);assert.equal(f.el('tryShortVideo').hidden,true);
@@ -584,7 +585,7 @@ test('a local recording failure keeps the PC make step and allows retry with the
 });
 
 test('one photo, one clip and the written instruction reach the reviewed quote; terminal refusal restores the credit message',async()=>{
- const f=fixture({withGeneration:true,qualities:['standard','pro','prompt-edit'],statusResponse:id=>({id,state:'failed',failureCode:'provider_video_rejected',failureReason:{nl:'Fal weigerde je bronvideo.',en:'Fal rejected the source video.'},refundConfirmed:true})});
+ const f=fixture({withGeneration:true,requirePromptEdit:true,qualities:['standard','pro','prompt-edit'],statusResponse:id=>({id,state:'failed',failureCode:'provider_video_rejected',failureReason:{nl:'Fal weigerde je bronvideo.',en:'Fal rejected the source video.'},refundConfirmed:true})});
  try{
   f.el('prepare').click();f.load();f.el('prepare').click();
   assert.ok(f.showing('where'));
@@ -607,5 +608,33 @@ test('one photo, one clip and the written instruction reach the reviewed quote; 
   f.el('confirmGeneration').click();
   await settle(()=>f.el('quoteMessage').textContent.includes('bronvideo')&&f.el('quoteMessage').textContent.includes('teruggezet'));
   assert.equal(f.el('checkGeneration').hidden,true);
+ }finally{f.close();}
+});
+
+test('a prompt-led Site cannot price a new draft on stale capabilities or after prompt editing is withdrawn',async()=>{
+ const f=fixture({withGeneration:true,requirePromptEdit:true,qualities:['standard','pro','edit-standard']});
+ try{
+  assert.equal(f.el('prepare').disabled,true);
+  assert.equal(f.w.rigGenerationQuality(),'prompt-edit');
+  f.el('prepare').click();assert.ok(f.showing('start'));
+  f.load();await f.w.rigPrepareChoice(false);
+  assert.equal(f.w.rigPreparedMedia(),null);
+  assert.equal(f.w.rigNewDraft(),false);
+  assert.ok(!f.calls.some(([path])=>path.startsWith('/api/estimate/fal')));
+  assert.deepEqual(writePaths(f),[]);
+
+  f.w.rigVideoQualities=['standard','pro','prompt-edit'];
+  f.d.dispatchEvent(new f.w.Event('rig-video-availability'));
+  assert.doesNotMatch(f.el('status').textContent,/tijdelijk niet beschikbaar/);
+  f.make();f.change('editPrompt','Plaats de appel op de tafel.','input');
+  assert.equal(f.el('confirmBrief').disabled,false);
+  f.w.rigVideoQualities=['standard','pro'];
+  f.d.dispatchEvent(new f.w.Event('rig-video-availability'));
+  f.el('motionModeButton').click();
+  assert.equal(f.w.rigGenerationQuality(),'prompt-edit');
+  assert.equal(f.el('confirmBrief').disabled,true);
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.ok(!f.calls.some(([path])=>path.startsWith('/api/estimate/fal')));
+  assert.deepEqual(writePaths(f),[]);
  }finally{f.close();}
 });

@@ -778,7 +778,7 @@ class RigViewModel internal constructor(
         val keepPreviousModel = restoredFullRequest != null || recovery != null ||
             d.optString("refiningJobId").takeIf { !d.isNull("refiningJobId") }?.matches(RIG_ID) == true
         val promptEditing = mutable.value.config?.qualities?.contains(PROMPT_EDIT) == true
-        val quality = if (promptEditing && !keepPreviousModel) PROMPT_EDIT else existingQuality
+        val quality = restoredFullRequest?.quality ?: if (promptEditing && !keepPreviousModel) PROMPT_EDIT else existingQuality
         mutable.update {
             val restored = it.copy(step = if (hasSelection) d.optInt("step",1) else 0, subject = subject, motion = motion,
                 face = face, angles = if(face!=null) angles else emptyList(), frameMs = selectedFrame(subject, d.optLong("frameMs")),

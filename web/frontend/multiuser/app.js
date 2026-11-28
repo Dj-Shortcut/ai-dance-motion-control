@@ -31,12 +31,14 @@ window.rigCleanupDispose=()=>{disposeCleanup();if(prepared?.cleanup){prepared=nu
 
 const modeStorageKey='rig-video-mode:v1';
 function savedMode(){try{const value=window.rigScopedStorage?.getItem(modeStorageKey);return value==='motion'||value==='edit'?value:null;}catch{return null;}}
-let videoMode=savedMode()??'motion',draftRevision=0,draftHasChoices=false;
+const requirePromptEdit=window.rigRequirePromptEdit===true;
+let videoMode=requirePromptEdit?'edit':savedMode()??'motion',draftRevision=0,draftHasChoices=false;
 const qualityUnavailableMessage='Je gekozen kwaliteit is nu niet beschikbaar. Kies zelf een kwaliteit in Instellingen.';
+const promptUnavailableMessage='Video maken is tijdelijk niet beschikbaar.';
 const editUnavailableMessage='Videobewerking is nu niet beschikbaar. Kies zelf een ander videotype of probeer later opnieuw.';
 const modeDurations={motion:null,edit:null,'human-recast':null};
 const modeSound={motion:true,edit:true,'human-recast':true,'prompt-edit':true};
-let selectedEditQuality=null;
+let selectedEditQuality=requirePromptEdit?'prompt-edit':null;
 const defaultPrompts={motion:"Laat de persoon op mijn foto de bewegingen uit de video natuurlijk nadoen. Behoud het uiterlijk van mijn foto.",edit:"Vervang de hoofdpersoon in de video door de persoon of het dier op mijn foto. Behoud de bewegingen, de timing, de achtergrond en de camera van de video."};
 const modePrompts={...defaultPrompts,'prompt-edit':'','human-recast':'Vervang de persoon in de video door de persoon op mijn foto.'};
 const editing=()=>videoMode==='edit';
@@ -47,6 +49,14 @@ const preferredEditQuality=()=>['prompt-edit','human-recast','edit-standard'].fi
 const selectedQuality=()=>editing()?(selectedEditQuality??'edit-standard'):document.querySelector('input[name="quality"]:checked')?.value;
 const recasting=()=>editing()&&selectedQuality()==='human-recast';
 const promptEditing=()=>editing()&&selectedQuality()==='prompt-edit';
+// Only an existing priced trial can continue with the model bound to its draft.
+function canPriceSelection(quality=selectedQuality()){
+ if(!requirePromptEdit)return true;
+ const restoredQuality=reviewingFull?(savedFullDraft?.data?.request?.quality??trialContinuation?.draft?.quality):null;
+ return window.rigVideoEnabled===true&&availableQualities().includes(quality)&&(quality==='prompt-edit'||quality===restoredQuality);
+}
+window.rigCanPriceSelection=canPriceSelection;
+window.rigCanStartNewProject=()=>!requirePromptEdit||window.rigVideoEnabled===true&&availableQualities().includes('prompt-edit');
 const singleReference=()=>promptEditing()||recasting()||!!invitationLimits();
 const modeKey=()=>promptEditing()?'prompt-edit':recasting()?'human-recast':videoMode;
 const invitationLimits=()=>window.rigVideoInvitationLimits?.version==='first-tester-bounded-v1'?window.rigVideoInvitationLimits:null;
@@ -159,7 +169,7 @@ function choicePreparationCapability({trial=false}={}){
  return !trial&&reusableSavedVideo()?{supported:true}:localPreparationCapability();
 }
 function refreshButton(){
- const capability=choicePreparationCapability(),enabled=window.rigVideoEnabled===true&&window.rigSessionActive?.()===true&&availableQualities().includes(selectedQuality()),boundedDuration=Number($('duration').value),invitationReady=!invitationLimits()||!invitationExhausted()&&!invitationReferenceMismatch()&&Number.isInteger(boundedDuration)&&boundedDuration>=3&&boundedDuration<=durationLimit(),ready=enabled&&capability.supported&&invitationReady;
+ const capability=choicePreparationCapability(),enabled=window.rigVideoEnabled===true&&window.rigSessionActive?.()===true&&availableQualities().includes(selectedQuality())&&canPriceSelection(),boundedDuration=Number($('duration').value),invitationReady=!invitationLimits()||!invitationExhausted()&&!invitationReferenceMismatch()&&Number.isInteger(boundedDuration)&&boundedDuration>=3&&boundedDuration<=durationLimit(),ready=enabled&&capability.supported&&invitationReady;
  let note=$('preparationBrowserNote');if(!note){note=document.createElement('small');note.id='preparationBrowserNote';note.setAttribute('role','status');$('videoAvailabilityNote').after(note);}note.hidden=capability.supported||window.rigSessionActive?.()!==true;note.textContent=capability.supported?'':capability.message;
  const promptReady=$('editPrompt').value.trim().length>0,continuing=continuationAvailable()||resultRecoveryAvailable();
  $('prepare').disabled=continuing?continuationBlocked():!ready||continuationBlocked()||missingAngleCloseup()||!imageSource||!motionFile;
@@ -200,6 +210,7 @@ function updateModeUi(){
 }
 function setMode(next,{quality}={}){
  const nextQuality=next==='edit'?(quality??preferredEditQuality()):selectedEditQuality;
+ if(requirePromptEdit&&(next!=='edit'||nextQuality!=='prompt-edit'))return;
  if(busy||!['motion','edit'].includes(next)||next==='edit'&&!availableQualities().includes(nextQuality)||next==='motion'&&!availableQualities().some(q=>q==='standard'||q==='pro'))return;
  try{window.rigScopedStorage?.setItem(modeStorageKey,next);}catch{}
  if(next===videoMode&&(next!=='edit'||nextQuality===selectedEditQuality))return;
@@ -219,8 +230,8 @@ function updateCapabilities(){
  const selected=document.querySelector('input[name=quality]:checked');
  // Keep an explicit quality choice through availability changes. A missing
  // default Pro capability must not silently downgrade a new draft.
- if(!editing()&&selected?.disabled&&availableQualities().some(q=>q==='standard'||q==='pro'))showError(qualityUnavailableMessage);else if($('status').textContent===qualityUnavailableMessage)showError(personFile&&motionFile?'Klaar om verder te gaan.':'Kies een foto en een video.');
- if(editing()&&!availableQualities().includes(selectedQuality())){invalidate({automatic:true});showError(editUnavailableMessage);}
+ if(!editing()&&selected?.disabled&&availableQualities().some(q=>q==='standard'||q==='pro'))showError(qualityUnavailableMessage);else if($('status').textContent===qualityUnavailableMessage||$('status').textContent===promptUnavailableMessage&&window.rigCanStartNewProject())showError(personFile&&motionFile?'Klaar om verder te gaan.':'Kies een foto en een video.');
+ if(editing()&&!availableQualities().includes(selectedQuality())){invalidate({automatic:true});showError(requirePromptEdit?promptUnavailableMessage:editUnavailableMessage);}
  $('duration').max=String(motionFile?Math.min(durationLimit(),Math.floor($('motionVideo').duration)):durationLimit());
  if(invitationLimits()&&Number($('duration').value)>durationLimit()){const message='Deze uitnodiging gebruikt fragmenten van 3 tot '+durationLimit()+' seconden. Kies je gewenste lengte.';$('duration').setCustomValidity(message);showError(message);}
  updateModeUi();
@@ -346,7 +357,7 @@ async function prepareWithPrompt({trial=false}={}){
  const capability=choicePreparationCapability({trial});if(!capability.supported){refreshButton();briefFeedback(capability.message);return;}
  const edit=editing(),quality=selectedQuality(),prompt=$('editPrompt').value.trim(),start=Number($('start').value),duration=cleanupReview?cleanupReview.base.selectedSeconds:trial?trialSeconds():Number($('duration').value),limit=durationLimit(),max=availableBriefDuration();
  if(invitationLimits()&&(invitationReferenceMismatch()||trial&&invitationLimits().remainingAttempts<2)){briefFeedback(invitationReferenceMismatch()?'Deze uitnodiging gebruikt één foto. Verwijder de close-up en hoeken.':'Je hebt nog één videopoging. Kies meteen je volledige fragment.');return;}
- if(!availableQualities().includes(quality)){briefFeedback('Deze videobewerking is momenteel niet beschikbaar.');return;}
+ if(!availableQualities().includes(quality)||!canPriceSelection(quality)){briefFeedback('Deze videobewerking is momenteel niet beschikbaar.');return;}
  if(recasting()&&!$('sound').checked){briefFeedback('Deze bewerking behoudt het originele geluid. Kies de bewerking opnieuw.');return;}
  if(!prompt){briefFeedback(edit?'Beschrijf wat je in de video wilt veranderen.':'Beschrijf wat je wilt maken.');$('editPrompt').reportValidity?.();$('editPrompt').focus();return;}
  if(prompt.length>1900){briefFeedback('Houd je beschrijving korter dan 1900 tekens.');return;}
@@ -581,7 +592,7 @@ readTrialContinuation();renderContinuation();
 window.rigPreparedMedia = () => prepared;
 window.rigResumeFullDraft = () => continueFullVideo();
 window.rigPrepareChoice = trial => prepareWithPrompt({trial:trial===true});
-window.rigNewDraft = () => {if(continuationBlocked())return false;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;persistTrialContinuation();if(availableQualities().includes('prompt-edit'))setMode('edit',{quality:'prompt-edit'});invalidate();renderContinuation();return true;};
+window.rigNewDraft = () => {if(!window.rigCanStartNewProject()||continuationBlocked())return false;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;persistTrialContinuation();if(availableQualities().includes('prompt-edit'))setMode('edit',{quality:'prompt-edit'});invalidate();renderContinuation();return true;};
 window.addEventListener('pagehide',event=>{if(!event.persisted)Object.values(urls).forEach(URL.revokeObjectURL);});
 
 $('editPrompt').value=modePrompts[modeKey()];$('duration').max=String(durationLimit());if(editing())$('duration').value='5';
