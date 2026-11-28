@@ -66,6 +66,42 @@ test('a deterministically invalid provider artifact becomes terminal and is not 
  let response=await f.handler(get('/api/generations/job1'));assert.equal(response.status,200);assert.equal((await response.json()).state,'failed');
  const providerCalls=f.calls().providerCalls;response=await f.handler(get('/api/generations/job1'));assert.equal((await response.json()).state,'failed');assert.equal(f.calls().providerCalls,providerCalls);assert.equal(stores,1);assert.equal(failures,1);
 });
+test('a confirmed result outside private storage policy settles output_invalid once without following its URL',async()=>{
+ const f=fixture();await quote(f);await submit(f);
+ const foreignUrl='https://storage.googleapis.com/example-test/result.mp4';
+ f.setResultResponse(()=>Response.json({request_id:'abc-123',video:{url:foreignUrl}}));
+ let settles=0,stores=0;
+ const markFailed=f.services.jobs.markProviderFailed;
+ f.services.jobs.markProviderFailed=async(...args)=>{
+  assert.deepEqual(args,['u1','job1','abc-123','token1','output_invalid']);
+  settles++;return markFailed(...args);
+ };
+ f.services.results.store=async()=>{stores++;throw Error('Unexpected upload')};
+ assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'failed');
+ const calls=f.calls().providerCalls;
+ assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'failed');
+ assert.equal(f.calls().providerCalls,calls);
+ assert.equal(stores,0);assert.equal(settles,1);
+ assert.equal(f.calls().providerRequests.some(row=>row.url===foreignUrl),false);
+});
+test('ambiguous provider result responses remain retryable and a verified later result completes the same job',async()=>{
+ const f=fixture();await quote(f);await submit(f);
+ const video={url:'https://storage.googleapis.com/example-test/result.mp4'};
+ let settles=0;
+ f.services.jobs.markProviderFailed=async()=>{settles++;throw Error('Unexpected refund')};
+ for(const result of [
+  ()=>Response.json({request_id:'another-job',video}),
+  ()=>Response.json({video},{status:206}),
+  ()=>new Response(JSON.stringify({video}),{headers:{'content-type':'text/html'}}),
+  ()=>Response.json({video:{}}),
+ ]){
+  f.setResultResponse(result);
+  assert.equal((await f.handler(get('/api/generations/job1'))).status,503);
+  assert.equal((await f.services.jobs.getOwned('u1','job1')).state,'queued');
+ }
+ assert.equal(settles,0);f.setResultResponse(null);
+ assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'completed');
+});
 test('concurrent status polling returns processing without duplicate result download',async()=>{
  const f=fixture();await quote(f);await submit(f);
  let held=false,downloads=0,release;let ready;const started=new Promise(r=>ready=r);const gate=new Promise(r=>release=r);

@@ -458,7 +458,18 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           if(response.status===404 || response.status===422)return await checkHistoricalFailure();
           throw Error();
         }
-        const result=await providerJSON(response,{signal}); if(!isFalMedia(result?.video?.url)) throw Error();
+        if(response.status!==200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||'')){
+          throw Error('Unverified provider result');
+        }
+        const result=await providerJSON(response,{signal});
+        if(!result || typeof result!=='object' || Array.isArray(result) ||
+           (Object.hasOwn(result,'request_id') && result.request_id!==job.falRequestId) ||
+           typeof result.video?.url!=='string' || !result.video.url.trim()){
+          throw Error('Unverified provider result');
+        }
+        if(!isFalMedia(result.video.url)){
+          throw new InvalidResultMp4Error('Unsupported result URL');
+        }
         const key=await services.results.store(job,result.video.url,{signal,...(resultTransferPolicy?{transferPolicy:resultTransferPolicy}:{})});
         const completed=await services.jobs.markCompleted(user.id,job.id,job.falRequestId,key,claim.token);
         return respond({...publicJob(completed),videoPath:`/api/generations/${job.id}/video`});

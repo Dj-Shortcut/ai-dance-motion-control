@@ -23,6 +23,35 @@ test('unsupported formats, oversized and false lengths cannot persist a complete
   const b=bucket(),store=createResultStore(b,async()=>r,streamFactory);await assert.rejects(store.store(job,url));assert.equal(b.items.size,0);
  }
 });
+test('completed non-video bytes and definite oversize are terminal while transfer inconsistencies permit retry',async()=>{
+ const png=Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]);
+ const b=bucket();
+ let next;
+ const store=createResultStore(b,async()=>next());
+ for(const make of [
+  ()=>response(png,{'content-type':'image/png'}),
+  ()=>response(bytes,{'content-length':String(64*1024*1024+1)}),
+ ]){
+  next=make;
+  await assert.rejects(store.store(job,url),InvalidResultMp4Error);
+ }
+ for(const make of [
+  ()=>new Response(png,{status:206}),
+  ()=>response(png,{'content-range':'bytes 0-15/1000'}),
+  ()=>response(bytes,{'content-length':String(bytes.length-1)}),
+  ()=>response(bytes,{'content-length':String(bytes.length+1)}),
+  ()=>{throw Error('Network unavailable')},
+ ]){
+  next=make;
+  await assert.rejects(store.store(job,url),e=>e instanceof Error && !(e instanceof InvalidResultMp4Error));
+ }
+ assert.equal(b.items.size,0);
+ next=()=>response(bytes,{'content-type':'application/octet-stream'});
+ const put=b.put;b.put=async()=>{throw Error('R2 unavailable')};
+ await assert.rejects(store.store(job,url),e=>e.message==='R2 unavailable' && !(e instanceof InvalidResultMp4Error));
+ b.put=put;
+ assert.equal(await store.store(job,url),job.resultKey);
+});
 test('a small result without content-length is safely buffered, saved, and can be retried',async()=>{
  const b=bucket();let calls=0;const store=createResultStore(b,async()=>{calls++;return new Response(bytes)},streamFactory);
  assert.equal(await store.store(job,url),job.resultKey);assert.equal(await store.store(job,url),job.resultKey);assert.equal(calls,1);
@@ -31,7 +60,7 @@ test('a small result without content-length is safely buffered, saved, and can b
 test('an unknown-size response over the buffer limit does not write any object',async()=>{
  let pulls=0;const stream=new ReadableStream({pull(c){pulls++;c.enqueue(new Uint8Array(1024*1024));if(pulls>20)c.close()}});
  const b=bucket(),store=createResultStore(b,async()=>new Response(stream),streamFactory);
- await assert.rejects(store.store(job,url));assert.equal(b.items.size,0);assert.ok(pulls<=19);
+ await assert.rejects(store.store(job,url),InvalidResultMp4Error);assert.equal(b.items.size,0);assert.ok(pulls<=19);
 });
 test('documented-sized valid 35 MiB result remains supported',async()=>{
  const size=35*1024*1024,large=new Uint8Array(size);large.set(bytes);const free=size-bytes.length;const view=new DataView(large.buffer);view.setUint32(bytes.length,free);large.set([102,114,101,101],bytes.length+4);
