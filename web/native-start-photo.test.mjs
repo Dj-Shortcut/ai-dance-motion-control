@@ -29,6 +29,7 @@ function fixture(t,{legacyAttempts=0,legacyCharge,beforeReserve}={}) {
  sqlite.exec(readFileSync(new URL('./production-migrations/0022_start_photo_budget.sql',import.meta.url),'utf8'));
  if (legacyCharge!==undefined) sqlite.prepare('INSERT INTO rig_start_photo_attempts VALUES (?,?,?,?)').run('prior-known',tester,0,legacyCharge);
  sqlite.exec(readFileSync(new URL('./production-migrations/0023_serialized_photo_edits.sql',import.meta.url),'utf8'));
+ sqlite.exec(readFileSync(new URL('./production-migrations/0024_start_photo_customer_limit.sql',import.meta.url),'utf8'));
  sqlite.exec("INSERT INTO rig_payment_environment VALUES(1,'live')");
  for (const [userId,subjectHash] of subjects) {
   sqlite.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES (?,?,?,1)').run(siteId,subjectHash,userId);
@@ -80,9 +81,9 @@ test('the campaign verifies the current identity, activation policy and expiry',
  assert.equal(f.calls.length,0);
 });
 
-test('an ordinary customer submits the selected JPEG to OpenAI and its usage is booked conservatively',async t=>{
+test('each ordinary customer gets three booked edits without being able to drain the shared pool',async t=>{
  const f=fixture(t),options={userId:other};
- assert.equal((await (await f.run(f.status(),options)).json()).canEdit,true);
+ assert.deepEqual(await (await f.run(f.status(),options)).json(),{enabled:true,available:true,remaining:3,canEdit:true,canCreate:false,waiting:false});
  assert.equal((await f.run(f.request(3,'create'),options)).status,403);
  assert.equal((await f.run(f.request(4,'edit',new Blob(['invalid'],{type:'image/jpeg'})),options)).status,400);
  const oversized=jpeg.slice(); oversized[7]=9;
@@ -101,9 +102,13 @@ test('an ordinary customer submits the selected JPEG to OpenAI and its usage is 
  assert.equal(row.request_id,init.headers['X-Client-Request-Id']);
  assert.equal(row.provider_request_id,'req_example');
  assert.deepEqual([row.text_input_tokens,row.image_input_tokens,row.output_tokens,row.cost_usd_micros,row.cost_eur_cents],[100,10,300,9580,1]);
- for (let i=4;i<9;i++) assert.equal((await f.run(f.request(i),options)).status,200);
+ for (let i=4;i<6;i++) assert.equal((await f.run(f.request(i),options)).status,200);
+ assert.deepEqual(await (await f.run(f.status(),options)).json(),{enabled:false,available:false,remaining:0,canEdit:false,canCreate:false,waiting:false});
+ assert.equal((await f.run(f.request(6),options)).status,429);
  assert.equal((await f.run(f.request(3),options)).status,409);
- assert.equal(f.calls.length,6);
+ assert.equal(f.calls.length,3);
+ assert.equal((await f.run(f.request(7),{userId:tester})).status,200);
+ assert.equal(f.calls.length,4);
 });
 
 test('a customer frozen just before admission cannot dispatch an edit',async t=>{
