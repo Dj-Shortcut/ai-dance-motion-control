@@ -17,7 +17,9 @@ Gebruik de bestaande RIG-Site en het productieproject. Houd de terugkeeradressen
 | Google | `https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/auth/callback/google` | OAuth-client van het type Web, `RIG_GOOGLE_CLIENT_ID` en geheim `RIG_GOOGLE_CLIENT_SECRET` |
 | Apple | `https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/auth/callback/apple` | Services ID bij een primaire App ID voor Sign in with Apple, `RIG_APPLE_CLIENT_ID`, `RIG_APPLE_TEAM_ID`, `RIG_APPLE_KEY_ID` en de geheime PEM-sleutel `RIG_APPLE_PRIVATE_KEY` |
 
-Registreer het exacte domein en terugkeeradres in het portaal van iedere aanbieder. Controleer of het account de bestaande Sites-hostnaam mag registreren en of de publieke toestemmingspagina gewone gebruikers toelaat. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) · [Apple-webconfiguratie](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/).
+Registreer het exacte domein en terugkeeradres per aanbieder. Voor Google moet het project het gebruik van het domein kunnen verantwoorden. Controleer bij merkverificatie of Google de bestaande Sites-hostnaam accepteert en test de toestemmingspagina met een gewone klant. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) · [Domeinen voor Google-aanmelding](https://developers.google.com/identity/verification/authentication-policy-compliance).
+
+Voor Apple vermeldt de ontwikkelaarsdocumentatie een bijbehorende app in de App Store die ‘Log in met Apple’ gebruikt. Controleer dat de primaire App ID bij die app hoort en dat het webadres bij de Services ID is geregistreerd. Google kan onafhankelijk daarvan in gebruik worden genomen. [Vereisten voor de Apple-webauthenticatie](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple) · [Registratie van de website bij Apple](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/).
 
 ## Vrijgave
 
