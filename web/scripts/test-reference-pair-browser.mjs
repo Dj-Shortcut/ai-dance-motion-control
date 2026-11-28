@@ -1,12 +1,13 @@
 // Run with a local Chrome/Chromium, ffmpeg and ffprobe. The mock transport and
 // browser network policy confine this release check to the loopback interface.
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
+import {build} from 'esbuild';
 
 const temporary=await mkdtemp(join(tmpdir(),'rig-pair-browser-'));
 const frontend=new URL('../frontend/multiuser/',import.meta.url);
@@ -30,8 +31,15 @@ try{
  const {enableVideoIfAvailable}=await import('/video-capability.mjs');
  await enableVideoIfAvailable({binding:{request:window.rigRequest,isActive:window.rigSessionActive},window,document,loadScript:script});
  window.fixtureReady=true;`;
+ const codec=(await build({entryPoints:[new URL('reference-clip.mjs',frontend).pathname],bundle:true,platform:'browser',format:'esm',write:false})).outputFiles[0].contents;
  const html=(await readFile(new URL('index.html',frontend),'utf8')).replace(/<script[^>]+auth-bundle.js[^>]*><\/script>/,'<script type="module" src="/boot.js"></script>');
- const assets=[],quotes=[],jobs=[],drafts=new Map(),notice=[];
+ const resources=new Map([['/',[html,'text/html']],['/boot.js',[appBoot,'text/javascript']],['/multiuser/cleanup-client.js',[codec,'text/javascript']]]);
+ for(const name of ['app.js','flow.js','generation-ui.js','media.js','video-capability.mjs','style.css']){
+  const item=[await readFile(new URL(name,frontend)),name.endsWith('.css')?'text/css':'text/javascript'];
+  resources.set('/'+name,item);resources.set('/multiuser/'+name,item);
+ }
+ for(const name of ['A.mp4','B.mp4','A.jpg','B.jpg'])resources.set('/'+name,[name==='A.mp4'?fixtureVideo:await readFile(join(temporary,name)),name.endsWith('jpg')?'image/jpeg':'video/mp4']);
+ const assets=[],quotes=[],jobs=[],drafts=new Map(),notice=[];let insufficient=false;
  server=createServer(async(req,res)=>{
   try{
    if(req.url.startsWith('/api/')){
@@ -45,17 +53,18 @@ try{
      const path=join(temporary,id+(kind==='video'?'.mp4':'.jpg'));await writeFile(path,raw);
      const meta=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]));
      if(kind==='video'){
-      assert.equal(req.headers['x-rig-keep-sound'],'true');const selected=Number(req.headers['x-rig-duration-seconds']);assert.ok([4,15].includes(selected));
+      assert.equal(req.headers['x-rig-keep-sound'],'true');const selected=Number(req.headers['x-rig-duration-seconds']);assert.ok([3,4,15].includes(selected));if(selected===3)assert.ok(Number(meta.format.duration)>=3.08,'minimum duration tail');
       assert.ok(Math.abs(Number(meta.format.duration)-selected)<.51,'chosen interval');
       assert.ok(meta.streams.some(s=>s.codec_type==='audio'),'audio stream retained');
       const hashes=execFileSync('ffmpeg',['-v','error','-i',path,'-an','-vf','fps=2','-f','framemd5','-']).toString().split('\n').filter(l=>l&&!l.startsWith('#')).map(l=>l.split(',').at(-1).trim());
       assert.ok(new Set(hashes).size>4,'clip retains distinct frames');
-     }else assert.equal(meta.streams[0].codec_name,'mjpeg');
+     }else {assert.equal(meta.streams[0].codec_name,'mjpeg');if(assets.length===0)assert.equal(meta.streams[0].width,576,'applied source A crop');}
      assets.push({id,kind});data={id,kind,status:'ready'};
     }else if(req.url==='/api/generation-quotes'){
      const id=crypto.randomUUID();assert.equal(body.quality,'reference-pair');assert.equal(body.transferPolicy,'fal-temporary-links-v1');
      assert.deepEqual(Object.keys(body).sort(),['quality','sources','durationSeconds','prompt','transferPolicy'].sort());
      assert.ok(body.sources.every(s=>assets.some(a=>a.id===s.id&&a.kind===s.kind)));
+     if(insufficient){res.writeHead(402,{'content-type':'application/json'}).end(JSON.stringify({code:'insufficient_credits',currency:'EUR',priceCents:699,error:'Onvoldoende tegoed.'}));return;}
      quotes.push({id,request:body});data={id,quality:body.quality,durationSeconds:body.durationSeconds,billedSeconds:body.durationSeconds,transferPolicy:body.transferPolicy,currency:'EUR',priceCents:151,approvalToken:'a'.repeat(43),idempotencyKey:crypto.randomUUID()};
     }else if(req.url==='/api/video-drafts'){
      assert.ok(quotes.some(q=>q.id===body.trialQuoteId));drafts.set(body.trialQuoteId,body.fullDurationSeconds);data={saved:true,expiresAt:Date.now()+60000};
@@ -68,13 +77,9 @@ try{
     else throw Error('Unexpected mock API '+req.url);
     res.setHeader('content-type','application/json');res.end(JSON.stringify(data));return;
    }
-   const route=req.url.split('?')[0].split('/').pop();
-   let content,mime;
-   if(!route){content=html;mime='text/html';}
-   else if(route==='boot.js'){content=appBoot;mime='text/javascript';}
-   else if(['app.js','flow.js','generation-ui.js','media.js','video-capability.mjs','style.css'].includes(route)){content=await readFile(new URL(route,frontend));mime=route.endsWith('.css')?'text/css':'text/javascript';}
-   else if(/^[AB]\.(mp4|jpg)$/.test(route)){content=route==='A.mp4'?fixtureVideo:await readFile(join(temporary,route));mime=route.endsWith('jpg')?'image/jpeg':'video/mp4';}
-   else{res.writeHead(404).end();return;}
+   const item=resources.get(req.url.split('?')[0]);
+   if(!item){res.writeHead(404).end();return;}
+   const [content,mime]=item;
    res.setHeader('content-type',mime);res.setHeader('content-security-policy',"default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'");res.end(content);
   }catch(error){notice.push(error.stack);res.writeHead(500).end('{}');}
  });
@@ -90,37 +95,51 @@ try{
  const {targetId}=await call('Target.createTarget',{url:'about:blank'}),{sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
  await call('Runtime.enable',{},sessionId);await call('Page.enable',{},sessionId);await call('Page.bringToFront',{},sessionId);
  async function run(expression){const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId);if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;}
- for(const [a,b] of [['image','image'],['video','image'],['image','video'],['video','video']]){
+ for(const [a,b,refused] of [['image','image'],['video','image'],['image','video'],['video','video'],['image','image',true]]){
+  insufficient=refused===true;
   const assetCount=assets.length,quoteCount=quotes.length,jobCount=jobs.length,trial=a==='image'&&b==='image',twoClips=a==='video'&&b==='video',outputSeconds=twoClips?30:8;
   await call('Page.navigate',{url:origin+'/?case='+a+b},sessionId);
   for(let i=0;i<120&&!await run('window.fixtureReady===true');i++)await new Promise(r=>setTimeout(r,40));
   assert.equal(await run('window.fixtureReady===true'),true,notice.join('\n'));
   const text=await run(`(async()=>{
    const el=id=>document.getElementById(id);
-   const wait=async fn=>{for(let i=0;i<600;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+document.body.dataset.flowView+' '+[...document.querySelectorAll('dialog[open]')].map(d=>d.textContent.slice(-580)).join(' ')+' '+el('pairIssue').textContent+' '+el('status').textContent);};
+   const wait=async fn=>{for(let i=0;i<600;i++){if(fn())return;const feedback=el('briefFeedback');if(feedback&&!feedback.hidden&&el('confirmBrief').textContent==='Bekijk de prijs'&&el('briefDialog').open&&feedback.textContent)throw Error(feedback.textContent);await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+document.body.dataset.flowView+' '+[...document.querySelectorAll('dialog[open]')].map(d=>d.textContent.slice(-580)).join(' ')+' '+el('pairIssue').textContent+' '+el('status').textContent);};
    el('prepare').click();
    for(const [label,kind] of [['A',${JSON.stringify(a)}],['B',${JSON.stringify(b)}]]){
     const path=label+(kind==='video'?'.mp4':'.jpg'),blob=await (await fetch('/'+path)).blob(),input=el('pairFile'+label),dt=new DataTransfer();
     dt.items.add(new File([blob],path,{type:blob.type}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(()=>kind==='video'?!el('pairClip'+label).hidden:el('pairImage'+label).complete&&el('pairImage'+label).naturalWidth>0);
-    if(kind==='video'){el('pairLength'+label).value='${twoClips?15:4}';el('pairLength'+label).dispatchEvent(new Event('input',{bubbles:true}));el('pairStart'+label).value='0.5';el('pairStart'+label).dispatchEvent(new Event('input',{bubbles:true}));}
+    if(kind==='video'){el('pairLength'+label).value='${twoClips?15:b==='video'?3:4}';el('pairLength'+label).dispatchEvent(new Event('input',{bubbles:true}));el('pairStart'+label).value='0.5';el('pairStart'+label).dispatchEvent(new Event('input',{bubbles:true}));}
+   }
+   if(${trial}){
+    el('pairCropA').click();if(!el('cropDialog').open)throw Error('Source crop missing');el('cropW').value='90';el('cropW').dispatchEvent(new Event('input',{bubbles:true}));el('applyCrop').click();if(el('cropDialog').open)throw Error('Source crop not applied');
    }
    if(${twoClips}){
     el('pairLengthB').value='16';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));if(!el('prepare').disabled||!el('pairIssue').textContent.includes('30'))throw Error('Overlong source pair accepted');
     el('pairLengthB').value='15';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));
    }
-   await wait(()=>!el('prepare').disabled);el('prepare').click();if(document.body.dataset.flowView!=='where')throw Error('Sources did not open review');
+   await wait(()=>!el('prepare').disabled);el('prepare').click();if(document.body.dataset.flowView!=='where'||el('pairThumbA').hidden||el('pairThumbB').hidden)throw Error('Source previews missing from review');
    el('pairOutput').value='${outputSeconds}';el('pairOutput').dispatchEvent(new Event('input',{bubbles:true}));el('prepare').click();
    el('editPrompt').value='Maak bron B het onderwerp en gebruik de kleuren van bron A.';el('editPrompt').dispatchEvent(new Event('input',{bubbles:true}));
    el(${trial?"'tryShortVideo'":"'chooseFullVideo'"}).click();el('confirmBrief').click();
    await wait(()=>el('uploadDialog').open);el('confirmUpload').click();
-   await wait(()=>el('quoteDialog').open&&!el('confirmGeneration').hidden);
+   await wait(()=>el('quoteDialog').open&&(${insufficient} ? el('quoteMessage').textContent.includes('onvoldoende RIG-tegoed') : !el('confirmGeneration').hidden));
    return el('quoteMessage').textContent;
   })()`);
+  if(insufficient){
+   assert.match(text,/6,99/);assert.equal(await run("document.getElementById('confirmGeneration').hidden"),true);assert.equal(jobs.length,jobCount);assert.equal(quotes.length,quoteCount);
+   console.log('PASS insufficient balance → actual refused price shown, confirmation unavailable, zero jobs');continue;
+  }
+  if(trial&&process.env.RIG_PAIR_SCREENSHOTS){
+   await mkdir(process.env.RIG_PAIR_SCREENSHOTS,{recursive:true});
+   const capture=await call('Page.captureScreenshot',{format:'png'},sessionId);
+   await writeFile(join(process.env.RIG_PAIR_SCREENSHOTS,'website-prijs-lokale-simulatie.png'),Buffer.from(capture.data,'base64'));
+  }
   assert.match(text,/1,51/);assert.equal(jobs.length,jobCount,'zero generations until explicit consent');assert.deepEqual(assets.slice(assetCount).map(s=>s.kind),[a,b]);
   const quoted=quotes[quoteCount].request;assert.deepEqual(quoted.sources,assets.slice(assetCount));assert.equal(quoted.durationSeconds,trial?5:outputSeconds);assert.equal(quoted.prompt,'Maak bron B het onderwerp en gebruik de kleuren van bron A.');
   await run("document.querySelector('#confirmGeneration').click()");
   for(let i=0;i<150&&jobs.length===jobCount;i++)await new Promise(r=>setTimeout(r,20));assert.equal(jobs.length,jobCount+1);
+  await run(`(async()=>{for(let i=0;i<220;i++){if(document.body.dataset.flowView==='result'&&!document.querySelector('#resultVideo').hidden&&!window.rigGenerationBusy()&&!sessionStorage.getItem('rig-generation-job')&&!sessionStorage.getItem('rig-generation-pending'))return;await new Promise(r=>setTimeout(r,25));}throw Error('Result delivery: '+document.querySelector('#quoteMessage').textContent+' '+document.querySelector('#status').textContent);})()`);
   if(trial){
    await run(`(async()=>{const wait=async fn=>{for(let i=0;i<180;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Vervolg ontbreekt: '+document.querySelector('#status').textContent);};
    const el=id=>document.getElementById(id);await wait(()=>document.body.dataset.flowView==='result'&&!el('prepare').hidden&&!el('prepare').disabled);el('prepare').click();

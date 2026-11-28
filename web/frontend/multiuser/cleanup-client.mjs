@@ -1,3 +1,4 @@
+export {prepareReferenceClip} from './reference-clip.mjs';
 import * as Mediabunny from 'mediabunny';
 import {CleanupError,sourceManifest,selection,sha256,stableJson,MAX_BYTES,MAX_MASK_BYTES} from './cleanup-contract.mjs';
 import {selectionGuard} from './cleanup-selection-guard.mjs';

@@ -1,3 +1,5 @@
+import {handleOwnerTesterCreditCodes,handleTesterCreditCodeRedeem,TESTER_CODE_CAMPAIGN} from './tester-credit-codes.mjs';
+import {ownerSecurityHash} from './owner-security.mjs';
 import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL,REFERENCE_PAIR_CONFIG_PATH,REFERENCE_PAIR_CONTRACT} from './reference-pair-contract.mjs';
 import {testCheckoutFunding,seedVerifiedPaidCredit} from './funding-test-support.mjs';
 import test from 'node:test';
@@ -20,7 +22,15 @@ const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site';
 const BRIDGE='https://rig-api.shortcut-computerguy.workers.dev';
 const ALICE='u-12345678-1234-4123-8123-123456789abc',BOB='u-22345678-1234-4123-8123-123456789abc';
 const quoteArgs={model:'fal-ai/kling-video/v3/pro/motion-control',priceCents:100,pricingVersion:'paid-v1',durationSeconds:4,input:{data:{quality:'pro'},providerEstimateUsdMicros:400000}};
-async function migrate(db,file){const sql=(await readFile(new URL(file,import.meta.url),'utf8')).replace(/^\s*--.*$/gm,'');for(const q of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(q).run()}
+async function migrate(db,file){
+ let sql=(await readFile(new URL(file,import.meta.url),'utf8')).replace(/^\s*--.*$/gm,'').trim();
+ while(sql){
+  const end=sql.startsWith('CREATE TRIGGER')?sql.indexOf('END;')+3:sql.indexOf(';');
+  assert.ok(end>0,'Missing SQL statement terminator in '+file);
+  await db.prepare(sql.slice(0,end)).run();
+  sql=sql.slice(end+1).trim();
+ }
+}
 async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}){
  const mf=new Miniflare({cf:false,modules:true,script:'export default {fetch(){return new Response(null,{status:404})}}',compatibilityDate:'2026-01-01',d1Databases:{DB:'test',PRODUCTION_DB:'production'},r2Buckets:['BUCKET']});
  const db=await mf.getD1Database('PRODUCTION_DB'),legacy=await mf.getD1Database('DB'),bucket=await mf.getR2Bucket('BUCKET');
@@ -817,5 +827,42 @@ test('reference pair requires fresh consent, a current quote, sufficient provide
   await f.db.prepare('UPDATE rig_generation_quotes SET input_json=? WHERE id=?').bind(JSON.stringify(saved),quote.id).run();
   assert.equal((await post({...confirm,transferConsent:policy})).status,409);
   assert.equal(f.stats().dispatches,0);assert.equal(f.providerUploads(),0);
+ }finally{await f.mf.dispose()}
+});
+
+test('reference pair displays an unaffordable price before accepting a redeemed Android tester code as real backing',async()=>{
+ const f=await fixture();try{
+  const now=Date.now(),owner=BOB,env={...f.env,RIG_PRODUCTION_OWNER_USER_ID:owner,RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32),RIG_REFERENCE_PAIR_ENABLED:'yes',RIG_PROMPT_EDIT_ENABLED:'yes'};
+  const h=await f.service(ALICE,env),policy='fal-temporary-links-v1';
+  const select={quality:REFERENCE_PAIR,sources:[{id:f.imageId,kind:'image'},{id:f.videoId,kind:'video'}],durationSeconds:3,prompt:'Borrow the colors of A and use the framing of B.',transferPolicy:policy};
+  const unpaid=await f.call(h,'/api/generation-quotes',select);
+  assert.equal(unpaid.status,402);const preview=await unpaid.json();assert.equal(preview.code,'insufficient_credits');
+  assert.equal(preview.currency,'EUR');assert.equal(preview.durationSeconds,3);assert.ok(preview.priceCents>0);
+  assert.equal(preview.id,undefined);assert.equal(preview.providerEstimateUsdMicros,undefined);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_quotes').first()).n,0);
+  for(const file of ['0019_native_auth','0025_tester_credit_grants','0026_tester_credit_extra_slot','0027_tester_credit_codes'])await migrate(f.db,'./production-migrations/'+file+'.sql');
+  for(const [i,id] of [ALICE,owner].entries())await f.db.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES(?,?,?,?)').bind(env.RIG_PRODUCTION_SITE_ID,String(i+1).repeat(64),id,now).run();
+  const code='RIG-'+crypto.randomUUID().replaceAll('-','').toUpperCase();
+  const payload={idempotencyKey:crypto.randomUUID(),codeId:crypto.randomUUID(),codeHash:await ownerSecurityHash(code),amountCents:500,campaign:TESTER_CODE_CAMPAIGN};
+  const req=(path,data)=>new Request(SITE+path,{method:'POST',headers:{origin:SITE,'content-type':'application/json'},body:JSON.stringify(data)});
+  const verification=await verificationFor(f.db,owner,'tester-code-issue',payload,now,{env});
+  const issued=await handleOwnerTesterCreditCodes(req('/api/owner/tester-credit-codes',{...payload,verification}),env,{userId:owner,now});
+  assert.equal(issued.status,201,await issued.clone().text());
+  const redeemed=await handleTesterCreditCodeRedeem(req('/api/tester-credit-codes/redeem',{code}),env,{userId:ALICE,now});
+  assert.equal(redeemed.status,200,await redeemed.clone().text());assert.equal(await f.balance(),500);
+  const cfg=await(await f.call(h,REFERENCE_PAIR_CONFIG_PATH)).json();assert.ok(cfg.qualities.includes(REFERENCE_PAIR));assert.ok(cfg.qualities.includes('prompt-edit'));
+  const quote=await(await f.call(h,'/api/generation-quotes',select)).json();assert.equal(quote.priceCents,preview.priceCents);
+  const queued=await f.call(h,'/api/generations',{quoteId:quote.id,idempotencyKey:'voucher-pair',transferConsent:policy});
+  assert.equal(queued.status,202,await queued.clone().text());assert.equal((await queued.json()).state,'queued');
+  assert.equal(f.stats().dispatches,1);assert.equal(await f.balance(),500-quote.priceCents);
+ }finally{await f.mf.dispose()}
+});
+test('legacy invitation keeps its bounded prompt-edit option on the reference-pair config path',async()=>{
+ const f=await fixture();try{
+  await seedFirstTester(f);
+  const h=await f.service(ALICE,{RIG_REFERENCE_PAIR_ENABLED:'yes',RIG_PROMPT_EDIT_ENABLED:'yes'});
+  const config=await(await f.call(h,REFERENCE_PAIR_CONFIG_PATH)).json();
+  assert.ok(config.qualities.includes('prompt-edit'));assert.ok(!config.qualities.includes(REFERENCE_PAIR));
+  assert.equal(config.invitationLimits.promptEditMaxDurationSeconds,6);assert.equal(config.invitationLimits.remainingAttempts,2);
  }finally{await f.mf.dispose()}
 });

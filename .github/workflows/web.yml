@@ -62,3 +62,9 @@ jobs:
         run: npm run build -- --out-dir dist/site
       - name: Run isolated regression tests
         run: npm run test:${{ matrix.suite }}
+      - name: Test all four ordered source combinations in Chrome
+        if: matrix.suite == 'media'
+        timeout-minutes: 6
+        env:
+          CHROME_BIN: google-chrome
+        run: npm run test:reference-browser

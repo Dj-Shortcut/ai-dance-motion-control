@@ -48,7 +48,7 @@ data class RigScreenState(
     // A null quality keeps an explicit in-video selection until account capabilities are known.
     val quality: String? = REFERENCE_PAIR, val prompt: String = "", val keepSound: Boolean = true,
     val trial: Boolean = false, val busy: Boolean = false, val stage: String = "", val progress: Int? = null,
-    val error: String? = null, val quote: RigQuote? = null, val job: RigJob? = null,
+    val error: String? = null, val priceShortfall: RigPriceShortfall? = null, val quote: RigQuote? = null, val job: RigJob? = null,
     val pendingSubmission: Boolean = false,
     val quotedReference: NativeMediaSource? = null,
     val canRefineReference: Boolean = false, val rejectedReference: NativeMediaSource? = null,
@@ -174,7 +174,7 @@ class RigViewModel internal constructor(
             }
             session?.let { repository.store.pending(it.userId) }
         } catch (e: RigStorageUnavailable) {
-            mutable.update { it.copy(error = e.message) }
+            mutable.update { it.copy(error = e.message, priceShortfall = null) }
             return
         }
         val uncertain = pending != null && pending.jobId == null
@@ -182,6 +182,7 @@ class RigViewModel internal constructor(
             it.copy(
                 quote = if (uncertain) null else it.quote,
                 pendingSubmission = uncertain,
+                priceShortfall = (error as? RigApiException)?.shortfall?.takeUnless { uncertain },
                 error = if (uncertain) "De ontvangst van je videoaanvraag is nog niet bevestigd. Controleer de status."
                         else if (error is RigApiException && error.code == "reference_pair_format") "Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden."
                         else error.message?.take(350) ?: "Dit lukte niet. Probeer het opnieuw.",
@@ -209,7 +210,7 @@ class RigViewModel internal constructor(
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("Je video kon niet worden bewaard.")
         }
     }
-    fun clearError() { mutable.update { it.copy(error = null) } }
+    fun clearError() { mutable.update { it.copy(error = null, priceShortfall = null) } }
 
     fun openAccountDeletionRequest() {
         val dialog = openAccountRequest(ACCOUNT_DELETION_REQUEST) ?: return
@@ -811,7 +812,7 @@ class RigViewModel internal constructor(
     private fun work(stage: String, block: suspend () -> Unit) {
         if (running?.isActive == true || mutable.value.busy) return
         running = viewModelScope.launch {
-            mutable.update { it.copy(busy = true, stage = stage, progress = null, error = null) }
+            mutable.update { it.copy(busy = true, stage = stage, progress = null, error = null, priceShortfall = null) }
             try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) }
             finally { mutable.update { it.copy(busy = false, progress = null) } }
         }

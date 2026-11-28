@@ -14,4 +14,5 @@
     <string name="pair_other_too_long">Ramenez d’abord l’autre extrait à 27 secondes maximum.</string>
     <string name="pair_need_both">Choisissez les deux fichiers.</string>
     <string name="pair_format">Vérifiez les deux sources. Chaque extrait vidéo doit durer entre 3 et 30 secondes, pour un total de 30 secondes maximum.</string>
+    <string name="pair_insufficient">Une vidéo de %1$d secondes coûte %2$s. Votre solde RIG est insuffisant.</string>
 </resources>

@@ -201,7 +201,17 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         // request payloads or a stack trace in the customer's interface.
         val message = body.optString("error").takeIf { it.length in 1..400 && !it.contains("https://") && !it.contains("http://") }
             ?: if (status == 401) "Meld je opnieuw aan om verder te gaan." else "RIG is tijdelijk niet beschikbaar. Controleer de bestaande opdracht voordat je opnieuw begint."
-        return RigApiException(status, body.optString("code").takeIf { it.isNotBlank() }, message)
+        val code = body.optString("code").takeIf { it.isNotBlank() }
+        val shortfall = if (status == 402 && code == "insufficient_credits" && body.optString("currency") == "EUR" &&
+            request.url.encodedPath == "/api/native/generation-quotes") {
+            runCatching {
+                val cents = body.safeInteger("priceCents")
+                val seconds = body.safeInteger("durationSeconds")
+                require(cents > 0 && seconds in 3L..30L)
+                RigPriceShortfall(cents, seconds.toInt())
+            }.getOrNull()
+        } else null
+        return RigApiException(status, code, message, shortfall)
     }
 
 }

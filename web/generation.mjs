@@ -189,7 +189,12 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         return fail('Prijs is tijdelijk niet beschikbaar.',503)
       }
       if (!Number.isSafeInteger(cents) || cents<=0) return fail('Prijs is niet beschikbaar.',503);
-      if(services.trialGuard && !await services.trialGuard.permits({durationSeconds,priceCents:cents}))return fail(services.trialGuard.limitMessage||'Deze video past niet binnen het beschikbare testbudget.',400);
+      if(services.trialGuard){
+        const args={durationSeconds,priceCents:cents},guard=services.trialGuard;
+        const availability=pair&&typeof guard.quoteAvailability==='function'?await guard.quoteAvailability(args):await guard.permits(args);
+        if(pair&&availability==='insufficient_credits')return respond({code:'insufficient_credits',error:'Onvoldoende tegoed.',priceCents:cents,currency:'EUR',durationSeconds},402);
+        if(availability!==true)return fail(guard.limitMessage||'Deze video past niet binnen het beschikbare testbudget.',400);
+      }
       if(services.mode!=='live'&&services.trialGuard){try{providerEstimateUsdMicros=await services.trialGuard.estimate(data.quality,durationSeconds,refs)}catch{return fail('De actuele fal-prijs is niet beschikbaar of valt buiten de testlimiet.',503)}}
       // Store only owned asset identifiers and hashes; sending bytes to fal is
       // deferred until the customer confirms the quote and funds are reserved.
@@ -211,7 +216,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if(quote?.userId===user.id&&quote.model===PROMPT_EDIT_MODEL&&(quote.input?.providerContract!==PROMPT_EDIT_CONTRACT||quote.input?.prompt!==promptEditInstruction(quote.input?.data?.prompt)||quote.input?.refs?.length!==2))return fail('Vraag opnieuw de prijs op om deze videobewerking te bevestigen.',409);
       if(quote?.userId===user.id&&quote.model===RECAST_MODEL&&(quote.input?.providerContract!==RECAST_PROVIDER_CONTRACT||!validRecastSettings(quote.input?.providerSettings)||quote.input?.prompt!==quote.input?.data?.prompt||quote.input?.refs?.length!==2))return fail('Vraag opnieuw de prijs op om deze personenvervanging te bevestigen.',409);
       if (!quote || quote.userId!==user.id || !Object.values(MODEL).includes(quote.model) || !Number.isSafeInteger(quote.priceCents) || quote.priceCents<=0 || !Number.isFinite(quote.expiresAt) || quote.expiresAt<=Date.now() || !quote.input || !inputData(quote.input.data) || !Array.isArray(quote.input.refs) || quote.input.refs.length<2 || quote.input.refs.length>6) return fail('Prijsopgave is niet geldig of verlopen.',409);
-      if(quote.model===REFERENCE_PAIR_MODEL&&!matchesPairQuote(quote))return fail('Vraag de prijs opnieuw op voor deze twee bestanden.',409);
+      if(quote.model===REFERENCE_PAIR_MODEL&&!matchesPairQuote(quote))return fail('Vraag de prijs opnieuw op en bevestig die opnieuw.',409);
       if (quote.model!==MODEL[quote.input.data.quality] || !qualityEnabled(services,quote.input.data.quality)) return fail('Dit videomodel is niet beschikbaar. Vraag opnieuw de prijs op.',409);
       if(services.mode==='live'&&quote.input.data.quality==='edit-standard'&&quote.input.data.transferPolicy!==TEMPORARY_FAL_LINKS)return fail('Bevestig de tijdelijke Fal-bestandslinks voor deze videobewerking.',409);
       const temporaryLinks=[MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL,REFERENCE_PAIR_MODEL].includes(quote.model)&&quote.input.data.transferPolicy===TEMPORARY_FAL_LINKS;

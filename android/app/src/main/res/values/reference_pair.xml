@@ -14,4 +14,5 @@
     <string name="pair_other_too_long">Verkort eerst het andere fragment tot maximaal 27 seconden.</string>
     <string name="pair_need_both">Kies beide bestanden.</string>
     <string name="pair_format">Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden.</string>
+    <string name="pair_insufficient">Een video van %1$d seconden kost %2$s. Je hebt hiervoor te weinig RIG-tegoed.</string>
 </resources>

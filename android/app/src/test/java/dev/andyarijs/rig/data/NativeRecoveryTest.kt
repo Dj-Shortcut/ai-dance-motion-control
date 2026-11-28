@@ -82,6 +82,18 @@ class NativeRecoveryTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test fun referencePairShortfallShowsTheServersPriceAndCannotBeSubmitted() = runBlocking {
+        val request = RigQuoteRequest.pair(listOf(RigSourceRef("first","video"), RigSourceRef("second","image")), "Light A with B", 8)
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["reference-pair"]}""")))
+        server.enqueue(response(JSONObject().put("error","Onvoldoende tegoed.").put("code","insufficient_credits")
+            .put("currency","EUR").put("priceCents",184).put("durationSeconds",8), 402))
+        val error = runCatching { repository().quote(request) }.exceptionOrNull()
+        assertTrue(error is RigApiException)
+        assertEquals(RigPriceShortfall(184,8), (error as RigApiException).shortfall)
+        assertNull(store.pending(user))
+        assertEquals(2, server.requestCount)
+    }
+
     @Test fun unavailablePromptEditingNeverQuotesALegacyModel() = runBlocking {
         val request = RigQuoteRequest("image-1", "video-1", PROMPT_EDIT, "Put my apple on the table.")
         server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["pro","human-recast"]}""")))

@@ -49,9 +49,9 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
   try{
    if(!await verifyTenant())return unavailable();
    if(url.pathname==='/api/video-config'){
-    const promptClient=url.pathname+url.search===PROMPT_EDIT_CONFIG_PATH;
     const pairClient=url.pathname+url.search===REFERENCE_PAIR_CONFIG_PATH;
-    if(req.method!=='GET'||(url.search&&!promptClient&&!pairClient))return reply({error:'Aanvraag geweigerd.'},400);
+    const promptClient=pairClient||url.pathname+url.search===PROMPT_EDIT_CONFIG_PATH;
+    if(req.method!=='GET'||(url.search&&!promptClient))return reply({error:'Aanvraag geweigerd.'},400);
     const invitationLimits=await invitationRenderLimits(mapped.DB,trustedUserId);
     return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(pairClient&&!invitationLimits&&referencePairEnabled(mapped)?[REFERENCE_PAIR]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[])],...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
    }

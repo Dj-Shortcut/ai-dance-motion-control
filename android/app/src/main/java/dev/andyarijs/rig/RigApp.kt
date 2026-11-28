@@ -206,7 +206,12 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
             val screenScroll = key(s.step, s.showHistory, s.showCredits) { rememberScrollState() }
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(screenScroll).padding(horizontal = 20.dp)) {
                 if (s.error != null && s.quote == null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    Column(Modifier.padding(16.dp)) { Text(rigMessage(s.error!!), color = Ink); TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) } }
+                    Column(Modifier.padding(16.dp)) {
+                        val shortfall = s.priceShortfall
+                        Text(if (shortfall == null) rigMessage(s.error!!) else rigString(R.string.pair_insufficient,
+                            shortfall.durationSeconds, euro(shortfall.priceCents)), color = Ink)
+                        TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) }
+                    }
                 }
                 if (s.showHistory) {
                     PageTitle(rigString(R.string.rig_history), rigString(R.string.screen_history_help), onBack = { model.history(false) })

@@ -31,20 +31,8 @@ function valid(env,{productionContext}={}){
 // Only provider hosts required by existing transfer/queue code. Redirects are
 // never followed: particularly important for Authorization and signed URLs.
 function providerTransport(fetcher){return async(input,init={})=>{const u=new URL(String(input));if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!['fal.ai','fal.run','fal.media'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))||init.redirect!=='manual')throw Error('Untrusted provider endpoint');const r=await fetcher(input,init);if(r.status>=300&&r.status<400)throw Error('Provider redirect refused');return r;};}
-function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){const recastAvailable=recastEnabled(env,{trustedUserId,accessMode,productionContext});return {
- async quoteCurrent(quote){
-  const policy=await loadProfitPolicy(env.DB),snapshot=quote?.input?.profitSnapshot;
-  if(env.RIG_MODE==='live'&&await invitationRenderLimits(env.DB,trustedUserId)&&(!invitationPolicyPermitted(policy)||!validInvitationRenderContract(quote)))return false;
-  return validProfitSnapshot(snapshot,{policy,fundingKind:quote?.fundingKind,retailPriceCents:quote?.priceCents,providerEstimateUsdMicros:quote?.input?.providerEstimateUsdMicros})&&profitable(snapshot);
- },
- async retailPrice(quality,durationSeconds,providerEstimateUsdMicros){
-  if(quality===RECAST_QUALITY&&!recastAvailable)throw Error('Recast unavailable');
-  const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT||quality===REFERENCE_PAIR)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
-  return retailPriceCents(await loadProfitPolicy(env.DB),{quality,billedSeconds:Math.ceil(durationSeconds),rateCents:rate,providerEstimateUsdMicros,
-   fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
- },
- limitMessage:accessMode==='sponsored'?'Je gratis testtegoed is hiervoor niet voldoende. Kies een kortere video of Standaard.':productionFundingKind(productionContext,trustedUserId)==='owner-provider'?'Deze video valt buiten de ingestelde videolimiet of je account wordt gecontroleerd.':'Je beschikbare RIG-tegoed is hiervoor niet voldoende of je account wordt gecontroleerd.',
- async permits({durationSeconds,priceCents,quote}){
+function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){const recastAvailable=recastEnabled(env,{trustedUserId,accessMode,productionContext});
+ async function availability({durationSeconds,priceCents,quote}){
   if(!Number.isFinite(durationSeconds)||durationSeconds<3||durationSeconds>30||!Number.isSafeInteger(priceCents)||priceCents<=0||priceCents>+env.RIG_CLOSED_VIDEO_MAX_CENTS)return false;
   if(env.RIG_MODE==='live'){
    const invitation=await invitationRenderLimits(env.DB,trustedUserId);
@@ -63,10 +51,26 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){cons
   }
   if(accessMode!=='sponsored'){
    const row=await env.DB.prepare('SELECT COALESCE(SUM(delta),0) AS cents,NOT EXISTS(SELECT 1 FROM rig_frozen_accounts WHERE user_id=?) AS unfrozen FROM rig_ledger WHERE user_id=?').bind(trustedUserId,trustedUserId).first();
-   return row?.unfrozen===1&&Number.isSafeInteger(row.cents)&&row.cents>=priceCents;
+   if(row?.unfrozen!==1||!Number.isSafeInteger(row.cents))return false;
+   return row.cents>=priceCents?true:'insufficient_credits';
   }
   try{const state=await createSponsoredInvitationStore(env.DB).eligibility(trustedUserId);return state.state==='eligible'&&state.remainingCents>=priceCents}catch{return false}
+ }
+ return {
+ async quoteCurrent(quote){
+  const policy=await loadProfitPolicy(env.DB),snapshot=quote?.input?.profitSnapshot;
+  if(env.RIG_MODE==='live'&&await invitationRenderLimits(env.DB,trustedUserId)&&(!invitationPolicyPermitted(policy)||!validInvitationRenderContract(quote)))return false;
+  return validProfitSnapshot(snapshot,{policy,fundingKind:quote?.fundingKind,retailPriceCents:quote?.priceCents,providerEstimateUsdMicros:quote?.input?.providerEstimateUsdMicros})&&profitable(snapshot);
  },
+ async retailPrice(quality,durationSeconds,providerEstimateUsdMicros){
+  if(quality===RECAST_QUALITY&&!recastAvailable)throw Error('Recast unavailable');
+  const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT||quality===REFERENCE_PAIR)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
+  return retailPriceCents(await loadProfitPolicy(env.DB),{quality,billedSeconds:Math.ceil(durationSeconds),rateCents:rate,providerEstimateUsdMicros,
+   fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
+ },
+ limitMessage:accessMode==='sponsored'?'Je gratis testtegoed is hiervoor niet voldoende. Kies een kortere video of Standaard.':productionFundingKind(productionContext,trustedUserId)==='owner-provider'?'Deze video valt buiten de ingestelde videolimiet of je account wordt gecontroleerd.':'Je beschikbare RIG-tegoed is hiervoor niet voldoende of je account wordt gecontroleerd.',
+ quoteAvailability:availability,
+ async permits(request){return await availability(request)===true;},
  async estimate(quality,durationSeconds,refs){
   const recast=quality===RECAST_QUALITY,pair=quality===REFERENCE_PAIR;
   if(pair){

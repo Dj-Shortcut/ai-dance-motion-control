@@ -177,6 +177,7 @@ function refreshButton(){
   const filesReady=pairEditor.ready()&&!issue;
   const ready=enabled&&filesReady&&pairEditor.validDuration()&&!busy&&!blocked;
   $('pairIssue').textContent=issue;
+  $('pairDurationIssue').textContent=pairEditor.validDuration()?'':'Kies een hele duur van 3 tot 30 seconden.';
   $('prepare').disabled=continuing?blocked:!ready;
   $('confirmBrief').disabled=!ready||!$('editPrompt').value.trim();
   $('confirmBrief').textContent=busy?'Bestanden voorbereiden…':'Bekijk de prijs';
@@ -675,7 +676,15 @@ function createPairEditor(){
   $('pairName'+label).textContent='';$('pairFile'+label).value='';
  }
  function updateSummary(){
-  $('pairSummary').textContent=slots.flatMap((s,i)=>s?.ready?['Bron '+labels[i]+' · '+(s.name??(s.kind==='video'?'Video':'Foto'))]:[]).join(' / ');
+  for(const [i,s] of slots.entries()){
+   const label=labels[i],canvas=$('pairThumb'+label);
+   $('pairCaption'+label).textContent='Bron '+label+(s?.ready?' · '+(s.name??(s.kind==='video'?'Video':'Foto')):'');
+   canvas.hidden=!s?.ready||!!s.id;
+   if(!canvas.hidden){
+    const source=$(s.kind==='video'?'pairVideo'+label:'pairImage'+label);
+    if(s.kind!=='video'||source.readyState>=2)window.rigMedia.paint(canvas,source,s.crop,480,320);
+   }
+  }
  }
  function issue(){
   let total=0;
@@ -686,7 +695,7 @@ function createPairEditor(){
    total+=seconds;
   }
   if(total>30)return 'Je twee videofragmenten mogen samen maximaal 30 seconden duren.';
-  if(slots.some(s=>s?.kind==='video'&&!s.id)){
+  if(slots.some(s=>s?.kind==='video'&&!s.id)&&(!window.VideoEncoder||!window.VideoDecoder)){
    const capability=window.rigMedia.preparationCapability({keepSound:true});
    if(!capability.supported)return capability.message;
   }
@@ -694,6 +703,7 @@ function createPairEditor(){
  }
  for(const [i,label] of labels.entries()){
   const fileInput=$('pairFile'+label),video=$('pairVideo'+label),image=$('pairImage'+label);
+  video.addEventListener('seeked',updateSummary);video.addEventListener('loadeddata',updateSummary);
   fileInput.addEventListener('change',()=>{
    const file=fileInput.files[0];
    if(!file)return;
@@ -735,7 +745,7 @@ function createPairEditor(){
  return {
   source(label){const s=slots[labels.indexOf(label)];return $(s?.kind==='image'?'pairImage'+label:'pairVideo'+label);},
   videoFile(label){const s=slots[labels.indexOf(label)];return s?.kind==='video'?s.file:null;},
-  setCrop(label,crop){const s=slots[labels.indexOf(label)];s.crop=crop;s.prepared=null;$('pairCrop'+label).textContent=Object.entries(fullCrop()).every(([k,v])=>crop[k]===v)?'Bijsnijden':'Uitsnede wijzigen';},
+  setCrop(label,crop){const s=slots[labels.indexOf(label)];s.crop=crop;s.prepared=null;updateSummary();$('pairCrop'+label).textContent=Object.entries(fullCrop()).every(([k,v])=>crop[k]===v)?'Bijsnijden':'Uitsnede wijzigen';},
   ready,issue,validDuration:()=>Number.isInteger(output.valueAsNumber)&&output.valueAsNumber>=3&&output.valueAsNumber<=30,
   reset(){for(let i=0;i<slots.length;i++)resetSlot(i);output.value='6';updateSummary();},
   restore(sources,seconds){
@@ -752,7 +762,16 @@ function createPairEditor(){
     if(!s.prepared){
      const duration=$('pairLength'+label).valueAsNumber;
      briefFeedback('Bron '+label+' voorbereiden…');
-     const data=s.kind==='image'?await window.rigMedia.prepareImage($('pairImage'+label),s.crop):await window.rigMedia.prepareVideo($('pairVideo'+label),s.crop,$('pairStart'+label).valueAsNumber,duration,true,p=>briefFeedback('Bron '+label+' voorbereiden… '+Math.round(p*100)+'% · Houd RIG in beeld.'),{maxDuration:30});
+     let data;
+     if(s.kind==='image')data=await window.rigMedia.prepareImage($('pairImage'+label),s.crop);
+     else {
+      const video=$('pairVideo'+label),start=$('pairStart'+label).valueAsNumber;
+      const progress=p=>briefFeedback('Bron '+label+' voorbereiden… '+Math.round(p*100)+'%');
+      const encoder=window.VideoEncoder&&window.VideoDecoder?await loadCleanup().catch(()=>null):null;
+      check();data=encoder?.prepareReferenceClip
+       ?await encoder.prepareReferenceClip({file:s.file,video,crop:s.crop,start,duration,onProgress:progress,check})
+       :await window.rigMedia.prepareVideo(video,s.crop,start,duration,true,progress,{maxDuration:30});
+     }
      check();s.prepared={kind:s.kind,blob:data.blob,...(s.kind==='video'?{duration}:{})};
     }
     results.push(s.prepared);

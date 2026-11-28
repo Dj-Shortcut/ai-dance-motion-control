@@ -71,7 +71,7 @@ data class RigQuoteRequest(
 ) {
     fun toJson(): JSONObject {
         if (quality == REFERENCE_PAIR) {
-            require(sources.size == 2 && durationSeconds != null && durationSeconds in 3..30)
+            require(sources.size == 2 && sources[0].id != sources[1].id && durationSeconds != null && durationSeconds in 3..30)
             require(prompt.trim().length in 1..1900)
             return JSONObject().put("quality", REFERENCE_PAIR).put("sources", JSONArray(sources.map { it.toJson() }))
                 .put("prompt", prompt.trim()).put("durationSeconds", durationSeconds).put("transferPolicy", TEMPORARY_TRANSFER)
@@ -122,14 +122,14 @@ data class RigQuoteRequest(
                 }, value.getString("prompt"), value.getInt("durationSeconds")).also { it.toJson() }
             }
             return RigQuoteRequest(
-            imageId = value.getString("imageId"),
-            videoId = value.getString("videoId"),
-            quality = value.getString("quality"),
-            prompt = value.getString("prompt"),
-            keepSound = value.getBoolean("keepSound"),
-            steadyCamera = value.optBoolean("steadyCamera"),
-            faceId = if (value.isNull("faceId")) null else value.getString("faceId"),
-            angleIds = value.optJSONArray("angleIds").strings(),
+                imageId = value.getString("imageId"),
+                videoId = value.getString("videoId"),
+                quality = value.getString("quality"),
+                prompt = value.getString("prompt"),
+                keepSound = value.getBoolean("keepSound"),
+                steadyCamera = value.optBoolean("steadyCamera"),
+                faceId = if (value.isNull("faceId")) null else value.getString("faceId"),
+                angleIds = value.optJSONArray("angleIds").strings(),
             )
         }
     }
@@ -218,4 +218,6 @@ internal fun JSONObject.safeInteger(name: String): Long {
     return value.toLong()
 }
 
-class RigApiException(val status: Int, val code: String?, message: String) : Exception(message)
+data class RigPriceShortfall(val priceCents: Long, val durationSeconds: Int)
+
+class RigApiException(val status: Int, val code: String?, message: String, val shortfall: RigPriceShortfall? = null) : Exception(message)
