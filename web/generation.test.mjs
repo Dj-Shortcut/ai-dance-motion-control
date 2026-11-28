@@ -102,6 +102,21 @@ test('ambiguous provider result responses remain retryable and a verified later 
  assert.equal(settles,0);f.setResultResponse(null);
  assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'completed');
 });
+test('a signed result URL follows the stored transfer policy for temporary and private jobs',async()=>{
+ for(const temporary of [true,false]){
+  const f=temporary?temporaryFixture():fixture();
+  await quote(f,temporary?temporarySelection:body);
+  assert.equal((await submit(f,temporary?temporaryConfirmation:undefined)).status,202);
+  const url='https://v3b.fal.media/files/b/fixture/out.mp4?identity=signed-fixture';
+  f.setResultResponse(()=>Response.json({video:{url}}));
+  let stores=0;
+  f.services.results.store=async(_job,actual)=>{
+   stores++;assert.equal(actual,url);return 'private-key';
+  };
+  const result=await (await f.handler(get('/api/generations/job1'))).json();
+  assert.equal(result.state,temporary?'failed':'completed');assert.equal(stores,temporary?0:1);
+ }
+});
 test('concurrent status polling returns processing without duplicate result download',async()=>{
  const f=fixture();await quote(f);await submit(f);
  let held=false,downloads=0,release;let ready;const started=new Promise(r=>ready=r);const gate=new Promise(r=>release=r);

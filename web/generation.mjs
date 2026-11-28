@@ -467,7 +467,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
            typeof result.video?.url!=='string' || !result.video.url.trim()){
           throw Error('Unverified provider result');
         }
-        if(!isFalMedia(result.video.url)){
+        if(!isFalMedia(result.video.url) || (resultTransferPolicy && new URL(result.video.url).search)){
           throw new InvalidResultMp4Error('Unsupported result URL');
         }
         const key=await services.results.store(job,result.video.url,{signal,...(resultTransferPolicy?{transferPolicy:resultTransferPolicy}:{})});
