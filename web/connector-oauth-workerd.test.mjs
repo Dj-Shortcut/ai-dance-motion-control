@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare} from 'miniflare';
 import {signSitesBridgeRequest} from './sites-bridge-protocol.mjs';
-import {connectorPkceChallenge,CONNECTOR_ACCESS_TTL} from './connector-oauth.mjs';
+import {connectorPkceChallenge,CONNECTOR_ACCESS_TTL,CONNECTOR_REFRESH_TTL,refreshConnectorGrant,issueConnectorAuthorization} from './connector-oauth.mjs';
 import {CONNECTOR_TOOLS} from './connector-api.mjs';
 const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',BRIDGE='https://rig-api.shortcut-computerguy.workers.dev',PROJECT='appgprj_6aeec13b50448191b88da670dac8aa98',KEY='ad'.repeat(32),OWNER='u-32345678-1234-4123-8123-123456789abc';
 const CALLBACK='https://claude.ai/api/mcp/auth_callback',HOSTED='rig-connector-hosted';
@@ -179,5 +179,57 @@ test('reusing or revoking an old connector pair disconnects only its own family,
   const winner=await (first.ok?first:second).json();
   assert.equal(await readStatus(winner),401,'both concurrent calls have finished and the reused family is disconnected');
   assert.equal((await refresh(winner)).status,400);
+ }finally{await f.dispose();}
+});
+
+async function seedRetainedGrants(db,row,count,createdAt){
+ await db.prepare(`WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<?)
+  INSERT INTO rig_connector_grants(token_hash, refresh_hash, client_id, site_id, subject_hash, user_id, created_at, expires_at, refresh_expires_at, revoked_at)
+  SELECT lower(hex(randomblob(32))),lower(hex(randomblob(32))),?,?,?,?,?,?,?,? FROM sequence`)
+  .bind(count,HOSTED,row.site_id,row.subject_hash,row.user_id,createdAt,createdAt+CONNECTOR_ACCESS_TTL,row.refresh_expires_at,createdAt).run();
+}
+
+test('account refresh limits survive concurrent clients and allow retry; family expiry collects its retained pairs',async()=>{
+ const f=await fixture();
+ try{
+  const first=await f.connect('alice'),second=await f.connect('alice');
+  const alice=await f.db.prepare('SELECT * FROM rig_connector_grants ORDER BY created_at LIMIT 1').first();
+  const bob=await f.connect('bob');
+  await seedRetainedGrants(f.db,alice,57,alice.created_at-1000);
+  const refresh=pair=>f.post('/oauth/token',{grant_type:'refresh_token',refresh_token:pair.refresh_token,client_id:HOSTED});
+  const concurrent=await Promise.all([refresh(first),refresh(second)]);
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,429]);
+  const index=concurrent.findIndex(r=>r.status===429);
+  assert.equal(concurrent[index].headers.get('retry-after'),'3600');
+  assert.deepEqual(await concurrent[index].json(),{error:'temporarily_unavailable'});
+  assert.equal((await refresh(bob)).status,200,'other customers have their own allowance');
+  const saved=[first,second][index];
+  const afterHour=await refreshConnectorGrant(f.db,{refreshToken:saved.refresh_token,clientId:HOSTED},{now:alice.created_at+CONNECTOR_ACCESS_TTL+1000});
+  assert.ok(afterHour.access_token,'throttling did not consume the token');
+  const previousExpiry=(await f.db.prepare('SELECT refresh_expires_at FROM rig_connector_grants WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1').bind(alice.user_id).first()).refresh_expires_at;
+  const last=await refreshConnectorGrant(f.db,{refreshToken:afterHour.refresh_token,clientId:HOSTED},{now:previousExpiry-12000});
+  assert.equal(last.expires_in,12,'a final access token cannot outlive the original consent');
+  assert.equal(await refreshConnectorGrant(f.db,{refreshToken:last.refresh_token,clientId:HOSTED},{now:previousExpiry}),null);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM rig_connector_assertions').first()).count,0);
+  const later=alice.created_at+CONNECTOR_REFRESH_TTL+60000;
+  const fresh=await issueConnectorAuthorization(f.db,{siteId:alice.site_id,subjectHash:alice.subject_hash,userId:alice.user_id,challenge:'v'.repeat(43),clientId:HOSTED,redirectUri:CALLBACK,now:later});
+  assert.ok(fresh.code);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM rig_connector_grants').first()).count,0);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM rig_connector_codes').first()).count,1);
+ }finally{await f.dispose();}
+});
+
+test('all roots and rotations share a hard retained-grant ceiling independent of the hourly limit',async()=>{
+ const f=await fixture();
+ try{
+  const pair=await f.connect(),row=await f.db.prepare('SELECT * FROM rig_connector_grants').first();
+  await seedRetainedGrants(f.db,row,2047,row.created_at-2*CONNECTOR_ACCESS_TTL);
+  const limited=await f.post('/oauth/token',{grant_type:'refresh_token',refresh_token:pair.refresh_token,client_id:HOSTED});
+  assert.equal(limited.status,429);
+  assert.equal((await f.mcp(pair.access_token,'tools/list')).status,200);
+  const consent=await f.authorize(),exchange=await f.post('/oauth/token',{grant_type:'authorization_code',code:consent.code,code_verifier:consent.verifier,client_id:HOSTED,redirect_uri:CALLBACK});
+  assert.equal(exchange.status,400);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM rig_connector_grants').first()).count,2048);
+  assert.equal((await f.connect('bob')).scope,'rig.read');
  }finally{await f.dispose();}
 });
