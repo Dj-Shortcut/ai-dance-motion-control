@@ -4,23 +4,34 @@ import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesRequestBodyLimit,sitesPath
 import {productionTenantTesting} from './production-tenant.mjs';
 import {nativePath,nativeApiPath} from './native-api.mjs';
 import {START_PHOTO_BODY_MAX} from './native-start-photo.mjs';
+import {connectorPath,connectorBodyLimit,connectorEnabled} from './connector-api.mjs';
+import {connectorAccessToken,connectorChallengeHeader} from './connector-oauth.mjs';
 const {BRIDGE_ORIGIN,SITE_ORIGIN}=productionTenantTesting;
 const deny=status=>Response.json({error:'Deze RIG-aanvraag is tijdelijk niet beschikbaar.'},{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 const provider=/^\/provider-inputs\/[A-Za-z0-9_-]{32,1536}\.[a-f0-9]{64}\/[0-9a-f-]{36}\.(?:jpg|mp4)$/;
 export default {async fetch(req,env){
  try{
   if(env.RIG_PRODUCTION_RELAY_ENABLED!=='yes'||env.RIG_PRODUCTION_BRIDGE_ORIGIN!==BRIDGE_ORIGIN||typeof env.CLOSED_VIDEO_SERVICE?.fetch!=='function'||['DB','PRODUCTION_DB','BUCKET','FAL_KEY','MOLLIE_API_KEY','MOLLIE_LIVE_API_KEY','RIG_MEDIA_SECRET','RIG_PRODUCTION_SITES_BRIDGE_KEY','GOOGLE_PLAY_SERVICE_ACCOUNT_JSON','RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY','RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON','RIG_OPENAI_IMAGES_KEY','RIG_PLAY_REVIEW_CREDENTIAL_SHA256'].some(k=>env[k]))return deny(503);
-  const u=new URL(req.url),hook=u.pathname==='/api/payments/webhook',googleHook=u.pathname==='/api/payments/google-play/rtdn',input=provider.test(u.pathname),native=nativePath(u.pathname+u.search,req.method);
-  if(u.origin!==BRIDGE_ORIGIN||u.username||u.password||u.hash||(hook||googleHook)&&(u.search||req.method!=='POST')||input&&(u.search||!['GET','HEAD'].includes(req.method))||!hook&&!googleHook&&!input&&!native&&!sitesPath(u.pathname+u.search,req.method))return deny(404);
+  const u=new URL(req.url),hook=u.pathname==='/api/payments/webhook',googleHook=u.pathname==='/api/payments/google-play/rtdn',input=provider.test(u.pathname),native=nativePath(u.pathname+u.search,req.method),connector=connectorEnabled(env)?connectorPath(u.pathname+u.search,req.method):null;
+  if(u.origin!==BRIDGE_ORIGIN||u.username||u.password||u.hash||(hook||googleHook)&&(u.search||req.method!=='POST')||input&&(u.search||!['GET','HEAD'].includes(req.method))||!hook&&!googleHook&&!input&&!native&&!connector&&!sitesPath(u.pathname+u.search,req.method))return deny(404);
   if(native&&req.headers.has('origin'))return deny(403);
-  if(!hook&&!googleHook&&!input&&!native&&req.method==='POST'&&req.headers.get('origin')!==SITE_ORIGIN)return deny(403);
+  if(!hook&&!googleHook&&!input&&!native&&!connector&&req.method==='POST'&&req.headers.get('origin')!==SITE_ORIGIN)return deny(403);
   const ip=req.headers.get('cf-connecting-ip');
   if(!ip||ip.length>45||!/^[a-fA-F0-9:.]+$/.test(ip)||typeof env.RIG_PUBLIC_LIMITER?.limit!=='function')return deny(503);
   if((await env.RIG_PUBLIC_LIMITER.limit({key:ip}))?.success!==true)return deny(429);
-  const max=native&&u.pathname==='/api/native/start-photo'&&req.method==='POST'?START_PHOTO_BODY_MAX:hook?2048:googleHook?49152:native&&u.pathname.startsWith('/api/native/auth/')?1024:sitesRequestBodyLimit(native?nativeApiPath(u.pathname+u.search,req.method):u.pathname,req.method),length=req.headers.get('content-length');
+  const max=connector?connectorBodyLimit(connector):native&&u.pathname==='/api/native/start-photo'&&req.method==='POST'?START_PHOTO_BODY_MAX:hook?2048:googleHook?49152:native&&u.pathname.startsWith('/api/native/auth/')?1024:sitesRequestBodyLimit(native?nativeApiPath(u.pathname+u.search,req.method):u.pathname,req.method),length=req.headers.get('content-length');
   if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))return deny(413);
   const headers=new Headers();
-  if(hook){
+  if(connector){
+   // Assistant connector: only a content type and, for MCP, a well-formed
+   // connector bearer cross the relay. No cookie, origin or identity header does.
+   const type=req.headers.get('content-type');if(type!==null){if(type.length>100)return deny(400);headers.set('content-type',type);}
+   if(connector==='mcp'&&req.method==='POST'){
+    const authorization=req.headers.get('authorization');
+    if(typeof authorization!=='string'||!authorization.startsWith('Bearer ')||!connectorAccessToken(authorization.slice(7)))return Response.json({error:'Meld je aan bij RIG om verder te gaan.'},{status:401,headers:{'cache-control':'no-store','x-content-type-options':'nosniff','www-authenticate':connectorChallengeHeader(BRIDGE_ORIGIN)}});
+    headers.set('authorization',authorization);
+   }
+  }else if(hook){
    if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return deny(400);
    headers.set('content-type','application/x-www-form-urlencoded');
   }else if(googleHook){
@@ -46,7 +57,7 @@ export default {async fetch(req,env){
   if(length!==null)headers.set('content-length',length);
   const result=await env.CLOSED_VIDEO_SERVICE.fetch(new Request(req,{headers,redirect:'manual'}));
   if(!(result instanceof Response)||result.status>=300&&result.status<400)return deny(503);
-  const out=new Headers();for(const name of ['content-type','content-length','content-disposition','content-range','accept-ranges','retry-after']){const v=result.headers.get(name);if(v!==null)out.set(name,v)}
+  const out=new Headers();for(const name of ['content-type','content-length','content-disposition','content-range','accept-ranges','retry-after',...(connector?['www-authenticate','allow']:[])]){const v=result.headers.get(name);if(v!==null)out.set(name,v)}
   out.set('cache-control','private, no-store');out.set('x-content-type-options','nosniff');out.set('referrer-policy','no-referrer');
   if(req.method==='HEAD'&&result.body)void result.body.cancel().catch(()=>{});
   return new Response(req.method==='HEAD'?null:result.body,{status:result.status,headers:out});

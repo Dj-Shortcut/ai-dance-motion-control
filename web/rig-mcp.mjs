@@ -103,12 +103,22 @@ async function pluginGeneration(context){
  return capability;
 }
 
-export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}]}={}){
+// Optional connector settings keep the ChatGPT Site behaviour as the default:
+// toolNames narrows the advertised and callable tools, studioOrigin is where a
+// customer opens Studio and results, assistantName is used in customer copy,
+// and protocolVersions enables version negotiation for other MCP clients.
+export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}],toolNames,studioOrigin=appOrigin,assistantName='ChatGPT',protocolVersions,instructions}={}){
  const origin=new URL(appOrigin);if(origin.origin!==appOrigin||origin.protocol!=='https:'||origin.username||origin.password||typeof authenticate!=='function')throw Error('Invalid MCP dependencies');
+ const studio=new URL(studioOrigin);if(studio.origin!==studioOrigin||studio.protocol!=='https:'||studio.username||studio.password)throw Error('Invalid Studio origin');
+ if(typeof assistantName!=='string'||!/^[A-Za-z][A-Za-z ]{1,30}$/.test(assistantName))throw Error('Invalid assistant name');
+ if(protocolVersions!==undefined&&(!Array.isArray(protocolVersions)||!protocolVersions.length||protocolVersions.some(v=>typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))))throw Error('Invalid protocol versions');
+ if(instructions!==undefined&&(typeof instructions!=='string'||!instructions.length||instructions.length>2000))throw Error('Invalid instructions');
+ if(toolNames!==undefined&&(!Array.isArray(toolNames)||!toolNames.length||toolNames.some(n=>!Object.hasOwn(OUTPUTS,n))))throw Error('Invalid tool selection');
  if(prepareFiles!==undefined&&typeof prepareFiles!=='function'||issueApproval!==undefined&&typeof issueApproval!=='function'||consumeApproval!==undefined&&typeof consumeApproval!=='function')throw Error('Invalid MCP adapter');
  if(!Array.isArray(qualities)||!qualities.length||qualities.some(x=>!['standard','pro','edit-standard'].includes(x))||new Set(qualities).size!==qualities.length)throw Error('Invalid qualities');
  const confirmation=typeof issueApproval==='function'&&typeof consumeApproval==='function';
- const tools=structuredClone([...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]);
+ const tools=structuredClone([...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]).filter(tool=>!toolNames||toolNames.includes(tool.name));
+ const later=`Genereren vanuit ${assistantName} volgt later.`;
  for(const tool of tools){tool.outputSchema=structuredClone(OUTPUTS[tool.name]);if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];}
  const resource={uri:RESOURCE,name:'RIG-videoprijs',mimeType:'text/html;profile=mcp-app',description:'Bekijk de prijs en bevestig je RIG-video met je gratis tegoed.'};
  const workflowData=structuredClone(workflows);
@@ -125,7 +135,7 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
   }
   if(name==='rig_get_capabilities'){
    if(!empty(a))fail('Controleer je aanvraag.');const cap=await videoConfig(context);
-   return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},cap.websiteOnly?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. Genereren vanuit ChatGPT volgt later.':'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
+   return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},cap.websiteOnly||toolNames?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. '+later:'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
   }
   if(name==='rig_activate_invitation'){
    if(!exact(a,['code'])||!CODE.test(a.code||''))fail('Controleer je uitnodiging.');
@@ -137,7 +147,7 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
   }
   if(name==='rig_open_studio'){
    if(!empty(a))fail('Controleer je aanvraag.');
-   return textResult({studioUrl:appOrigin+'/',requiresAuthentication:true},`Open RIG Studio met dezelfde account: ${appOrigin}/`);
+   return textResult({studioUrl:studioOrigin+'/',requiresAuthentication:true},`Open RIG Studio met dezelfde account: ${studioOrigin}/`);
   }
   if(name==='rig_prepare_files'&&prepareFiles){
    if(!exact(a,['reference_file','motion_file','seconds','startSeconds','quality','prompt','steadyCamera','keepSound'])||!file(a.reference_file)||!file(a.motion_file)||!Number.isInteger(a.seconds)||a.seconds<3||a.seconds>30||a.startSeconds!==undefined&&(!Number.isFinite(a.startSeconds)||a.startSeconds<0||a.startSeconds>3600||Math.round(a.startSeconds*1000)/1000!==a.startSeconds)||a.quality!==undefined&&!qualities.includes(a.quality)||a.prompt!==undefined&&(typeof a.prompt!=='string'||a.prompt.length>1900)||a.steadyCamera!==undefined&&typeof a.steadyCamera!=='boolean'||a.keepSound!==undefined&&typeof a.keepSound!=='boolean')fail('Kies een foto, een bewegingsvideo en een fragment van 3 tot 30 seconden.');
@@ -182,7 +192,7 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
    const value=await api(context,`/api/generations/${encodeURIComponent(a.jobId)}`),job=safeJob(value);if(job.jobId!==a.jobId)throw Error('Wrong job');
    if(job.state==='completed'){
     if(value.videoPath!==`/api/generations/${a.jobId}/video`)throw Error('Wrong result path');
-    return textResult({...job,videoUrl:appOrigin+value.videoPath,requiresAuthentication:true},`Je video is klaar. Open het beveiligde resultaat via RIG: ${appOrigin+value.videoPath}`);
+    return textResult({...job,videoUrl:studioOrigin+value.videoPath,requiresAuthentication:true},`Je video is klaar. Open het beveiligde resultaat via RIG: ${studioOrigin+value.videoPath}`);
    }
    return textResult(job,'Dit is de huidige status van dezelfde RIG-opdracht. Start niet opnieuw bij een onzekere status.');
   }
@@ -196,16 +206,21 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
   let message;try{message=await boundedJson(req.body,32768)}catch{return rpcError(null,-32700,'Ongeldige JSON.',400)}
   const requestId=typeof message?.id==='string'&&message.id.length<=100||Number.isSafeInteger(message?.id)?message.id:null;
   if(!object(message)||message.jsonrpc!=='2.0'||typeof message.method!=='string'||message.id!==undefined&&requestId===null)return rpcError(null,-32600,'Ongeldige MCP-aanvraag.',400);
-  if(message.method==='notifications/initialized'&&message.id===undefined)return new Response(null,{status:204});
+  if(message.method==='notifications/initialized'&&message.id===undefined)return new Response(null,{status:protocolVersions?202:204});
+  if(protocolVersions&&message.id===undefined&&message.method.startsWith('notifications/'))return new Response(null,{status:202});
   if(message.id===undefined)return rpcError(null,-32600,'Een aanvraag-ID is vereist.',400);
   const params=message.params??{};
   if(message.method==='server/discover')return rpc(requestId,{supportedVersions:[VERSION],capabilities:{tools:{},resources:{}}});
-  if(message.method==='initialize')return rpc(requestId,{protocolVersion:VERSION,capabilities:{tools:{},resources:{}},serverInfo:{name:'RIG',version:'0.2.0'}});
+  if(message.method==='initialize'){
+   const requested=object(message.params)?message.params.protocolVersion:undefined;
+   return rpc(requestId,{protocolVersion:protocolVersions?(protocolVersions.includes(requested)?requested:protocolVersions[0]):VERSION,capabilities:{tools:{},resources:{}},serverInfo:{name:'RIG',version:'0.2.0'},...(instructions?{instructions}:{})});
+  }
   if(message.method==='ping')return rpc(requestId,{});
   if(message.method==='tools/list')return rpc(requestId,{tools});
-  if(message.method==='resources/list')return rpc(requestId,{resources:[resource]});
+  const widget=tools.some(tool=>tool.name==='rig_create_quote');
+  if(message.method==='resources/list')return rpc(requestId,{resources:widget?[resource]:[]});
   if(message.method==='resources/read'){
-   if(!exact(params,['uri'])||params.uri!==RESOURCE)return rpcError(requestId,-32602,'Onbekende resource.');
+   if(!widget||!exact(params,['uri'])||params.uri!==RESOURCE)return rpcError(requestId,-32602,'Onbekende resource.');
    return rpc(requestId,{contents:[{...resource,text:rigQuoteWidget(appOrigin),_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDescription':'Toont de RIG-prijs en laat de gebruiker vóór generatie expliciet bevestigen.'}}]});
   }
   if(message.method!=='tools/call')return rpcError(requestId,-32601,'Onbekende methode.');

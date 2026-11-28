@@ -8,6 +8,7 @@ bevat nu de website, de bestaande Mac-app en de oorspronkelijke Node-CLI.
 | Website en private backend | [web/](web/) | lokale UI-, provider-, betaal- en mediacontroles |
 | Android-app | [android/](android/) | Kotlin-tests en Android-emulatortests |
 | ChatGPT-plugin | [plugins/rig/](plugins/rig/) en [MCP-server](web/rig-mcp.mjs) | plugininstallatie, accountmogelijkheden, prijsbevestiging en opdrachtstatus |
+| Claude-connector (uit tot activatie) | [docs/claude-connector.md](docs/claude-connector.md) en [web/connector-api.mjs](web/connector-api.mjs) | aanmelding met toestemming, alleen-lezen tools, tokenwissel en intrekking |
 | Mac-app | [macos/](macos/) | volledige build en offline Fal-clienttests |
 | Oorspronkelijke CLI | `render.mjs` | syntaxcontrole en offline tests voor sleutelinvoer en videodownloads |
 
