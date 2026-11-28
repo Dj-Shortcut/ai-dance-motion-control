@@ -39,7 +39,6 @@ class RecastAvailabilityUiTest : DutchRigUiTest() {
                 fixture.model.step(2)
             }
             assertEquals(listOf("pro", "human-recast"), fixture.model.state.value.config!!.qualities)
-            fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
             compose.setContent {
                 RigApp(fixture.model, onLogin = { fail("No login is part of this test") },
                     onConfirm = { fail("No video may be submitted") }, onRegister = { fail("No device registration may start") },

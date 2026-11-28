@@ -62,6 +62,7 @@ data class RigScreenState(
 ) {
     val placementAvailable: Boolean get() = config == null || (config.enabled && quality in config.qualities)
     val prompted: Boolean get() = quality == PROMPT_EDIT
+    val showPromptClip: Boolean get() = prompted && (config == null || !config.enabled || config.qualities.isEmpty() || PROMPT_EDIT in config.qualities)
     val inVideo: Boolean get() = prompted || quality == null || quality == "human-recast" || quality == "edit-standard"
 
     val fragmentIssue: String? get() = when {

@@ -269,12 +269,12 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         if (s.subject?.isVideo == true) Text(rigString(R.string.screen_pause_to_select), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(20.dp))
                         MediaCard(rigString(R.string.rig_reference_video), s.motion, s.startMs, { _, _ -> }, { motionPicker.launch(arrayOf("video/*")) })
-                        if (!s.prompted) ClipControls(s, model::timing)
+                        if (!s.showPromptClip) ClipControls(s, model::timing)
                         TextButton(onClick = { options = true }, modifier = Modifier.padding(vertical = 12.dp)) { Text(rigString(R.string.screen_more_actions)) }
                     }
                     2 -> {
                         Progress(2)
-                        if (s.prompted) {
+                        if (s.showPromptClip) {
                             PageTitle(rigString(R.string.prompt_clip_title), rigString(R.string.prompt_clip_help), { model.step(1) })
                             s.motion?.let { motion ->
                                 MediaThumbnail(motion, s.startMs, Modifier.fillMaxWidth().height(200.dp), s.motionCrop)
@@ -283,11 +283,13 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                             if (!s.placementAvailable) Text(rigString(R.string.screen_generation_unavailable), color = Muted)
                             TextButton(onClick = { options = true }) { Text(rigString(R.string.screen_more_actions)) }
                         } else {
-                            PageTitle(rigString(R.string.screen_placement_title), rigString(R.string.screen_placement_help), { model.step(1) })
                             val config = s.config
+                            val help = if (s.prompted) R.string.prompt_legacy_choices else R.string.screen_placement_help
+                            PageTitle(rigString(R.string.screen_placement_title), rigString(help), { model.step(1) })
+                            val motionQuality = if (config == null) "pro" else listOf("pro", "standard").firstOrNull { config.enabled && it in config.qualities }
                             val editing = s.quality?.takeIf { s.inVideo && s.placementAvailable } ?: config?.videoEditQuality
                             ChoiceCard(rigString(R.string.screen_on_photo), rigString(R.string.screen_on_photo_help),
-                                !s.inVideo, { model.quality("pro") }, s.subject, enabled = config == null || (config.enabled && "pro" in config.qualities),
+                                !s.inVideo, { model.quality(motionQuality) }, s.subject, enabled = motionQuality != null,
                                 frameMs = s.frameMs, crop = s.subjectCrop)
                             val description = when {
                                 config == null -> rigString(R.string.screen_video_scene_help)
@@ -296,9 +298,9 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                                 editing == "human-recast" -> rigString(R.string.screen_recast_help)
                                 else -> rigString(R.string.screen_edit_scene_help)
                             }
-                            ChoiceCard(rigString(R.string.screen_in_video), description, s.inVideo, { model.quality(editing) }, s.motion,
+                            ChoiceCard(rigString(R.string.screen_in_video), description, s.inVideo && !s.prompted, { model.quality(editing) }, s.motion,
                                 enabled = config == null || editing != null, frameMs = s.startMs, crop = s.motionCrop)
-                            if (s.inVideo && !s.placementAvailable && editing != null) {
+                            if (s.inVideo && !s.prompted && !s.placementAvailable && editing != null) {
                                 Text(rigString(R.string.screen_previous_edit_unavailable), color = Muted, fontSize = 14.sp)
                             }
                             s.fragmentIssue?.let { issue ->

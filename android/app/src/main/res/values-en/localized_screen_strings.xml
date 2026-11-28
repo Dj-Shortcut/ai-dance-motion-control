@@ -136,6 +136,7 @@
     <string name="crop_portrait_suggest">Frame my portrait</string>
     <string name="crop_portrait_finding">Finding your portrait…</string>
     <string name="crop_portrait_manual">Drag the corners to frame your portrait.</string>
+    <string name="prompt_legacy_choices">Free-form editing is unavailable. Choose an available edit below.</string>
     <string name="prompt_clip_title">Choose your clip.</string>
     <string name="prompt_clip_help">Choose where your video starts and how long it lasts.</string>
     <string name="prompt_edit_hint">What would you like to make with this photo and video?</string>
