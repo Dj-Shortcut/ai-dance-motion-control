@@ -1,6 +1,8 @@
 import {authenticateProductionSites} from './production-bridge-auth.mjs';
 import {validateProductionTenant} from './production-tenant.mjs';
 import {sitesDigest, sitesSocialAuthPath, SOCIAL_SERVICE_SUBJECT} from './sites-bridge-protocol.mjs';
+import {socialPolicy} from './social-policy.mjs';
+import {playReviewSubject} from './native-play-review.mjs';
 import {isNativeTransport} from './native-passkey.mjs';
 import {linkOptions,verifyLinkProof} from './social-link-proof.mjs';
 import {beginSocialSession, resolveSocialSession, revokeSocialSession} from './social-store.mjs';
@@ -20,7 +22,9 @@ function fields(value, names) {
 // subject. Browser cookies are opaque bearer tokens whose lookup remains here.
 export async function handleSocialStoreRequest(req,env) {
   const url = new URL(req.url);
-  if ((env.RIG_SOCIAL_LOGIN_ENABLED !== 'yes' && url.pathname !== '/api/internal/social/revoke') || isNativeTransport(env) ||
+  const policy=socialPolicy(env);
+  const revoke=url.pathname==='/api/internal/social/revoke';
+  if ((policy.mode==='off' && !revoke) || isNativeTransport(env) ||
       !sitesSocialAuthPath(url.pathname+url.search,req.method)) return reply({error:'not_found'},404);
 
   try {
@@ -36,7 +40,8 @@ export async function handleSocialStoreRequest(req,env) {
     const service = signed.subjectHash === serviceHash;
     const create = url.pathname === '/api/internal/social/session';
     const getOptions = url.pathname === '/api/internal/social/link-options';
-    if ((getOptions && service) || (!create && !getOptions && !service)) return reply({error:'not_allowed'},403);
+    const pilotAccount=url.pathname==='/api/internal/social/pilot-account';
+    if ((pilotAccount && !policy.pilotUserId) || ((getOptions||pilotAccount) && service) || (!create && !getOptions && !pilotAccount && !service)) return reply({error:'not_allowed'},403);
     // authenticateProductionSites has already checked the HMAC, nonce and the
     // route-specific maximum on the exact bytes supplied in this request.
     if (!/^application\/json(?:\s*;|$)/i.test(signed.request.headers.get('content-type') || '')) {
@@ -44,9 +49,24 @@ export async function handleSocialStoreRequest(req,env) {
     }
     let input;
     try { input = await signed.request.json(); } catch { return reply({error:'invalid_request'},400); }
-    const options = {siteId:signed.siteId, protectedUserIds:reviewer ? [owner,reviewer] : [owner]};
+    const options = {siteId:signed.siteId, protectedUserIds:reviewer ? [owner,reviewer] : [owner],pilotUserId:policy.pilotUserId};
+    // Require both independently configured services to agree before writing
+    // any account data. The marker is inside the signed server request.
+    if (!revoke) {
+      if (!input || typeof input!=='object' || Array.isArray(input) || input.pilotUserId!==policy.pilotUserId) return reply({error:'not_allowed'},403);
+      if (policy.pilotUserId) {
+        if (options.protectedUserIds.includes(policy.pilotUserId) || signed.subjectHash===await playReviewSubject(policy.pilotUserId) || ((create||getOptions) && input.provider!=='google')) return reply({error:'not_allowed'},403);
+        delete input.pilotUserId;
+      }
+    }
     const account = {...options,subjectHash:signed.subjectHash};
     const invalid = () => reply({error:'invalid_request'},400);
+    if(pilotAccount) {
+      if(!fields(input,[])) return reply({error:'not_allowed'},403);
+      const existing=await live.DB.prepare('SELECT user_id FROM rig_sites_identities WHERE site_id=? AND subject_hash=? AND user_id=?')
+        .bind(signed.siteId,signed.subjectHash,policy.pilotUserId).first();
+      return existing ? reply({userId:existing.user_id}) : reply({error:'not_allowed'},403);
+    }
     if(getOptions || (create && !service)){
       if(!input || !['google','apple'].includes(input.provider) || !/^[A-Za-z0-9_-]{43}$/.test(input.state||''))return invalid();
       if(getOptions){

@@ -61,7 +61,8 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
  const direct=el('rigDirectLogin'),copy=socialLoginCopy(direct?.lang);
  function showSignIn(show){login.hidden=!show;if(direct)direct.hidden=!show;}
  const returnPath=googlePlay?'/android/':'/';
- const logoutRoute=direct?'/auth/signout':'/signout-with-chatgpt';
+ const confirmLogout=Boolean(direct || el('rigPilotSignout'));
+ const logoutRoute=confirmLogout?'/auth/signout':'/signout-with-chatgpt';
  const login=anchor('authLogin','/signin-with-chatgpt?return_to='+encodeURIComponent(returnPath),copy.signIn+' ChatGPT');
  const logout=anchor('authLogout',logoutRoute+(googlePlay?'?return_to=%2Fandroid%2F':''),copy.signOut);
  auth??=createNativeSiteAuth({browser,fetchImpl:browser.fetch.bind(browser)});
@@ -78,7 +79,7 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
   }else status.textContent=copy.changed;
  }
  // Direct sign-out asks for confirmation before ending the session.
- if(!direct)logout.addEventListener('click',()=>{binding?.dispose({logout:true});endSession();});
+ if(!confirmLogout)logout.addEventListener('click',()=>{binding?.dispose({logout:true});endSession();});
  const enable=async()=>{const ready=await enableVideoIfAvailable({binding,window:browser,document,loadScript});if(binding?.isActive())el('videoAvailabilityNote').textContent=browser.rigVideoAvailabilityMessage??(browser.rigVideoUnavailableReason==='owner_test_limit'?'Je eenmalige eigenaarstest is gebruikt. Je bestaande video-opdracht blijft bereikbaar.':browser.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':browser.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':browser.rigVideoFunding==='sponsored'?'Je video’s worden betaald uit je gratis testtegoed. Je ziet de prijs vóór je bevestigt.':ready?'Je ziet de prijs vóór je bevestigt. Een bevestigde video gebruikt echt fal-tegoed.':'Activeer je uitnodiging om een video te maken.');return ready;};
  try{
   if(!await auth.currentSession()){status.textContent=copy.signedOut;showSignIn(true);return {dispose:endSession};}

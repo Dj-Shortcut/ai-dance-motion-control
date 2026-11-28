@@ -93,3 +93,15 @@ test('hosted signout receipts bind a single account and local return to the orig
   assert.equal(await read(header.replace('signed-out=','complete='),'complete'),null);
   for(const bad of [{returnTo:'https://another.example'},{userId:'another'},{code:'extra'}])await assert.rejects(make({...receipt,...bad}));
 });
+
+
+test('pilot browser admission is limited to its own cookie, RIG account, site and five-minute window',async()=>{
+  const pilot={phase:'pilot',userId:'u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'};
+  const cookie=await make(pilot);assert.match(cookie,/Max-Age=300; Secure; HttpOnly; SameSite=Lax$/);
+  const header=pair(cookie);
+  assert.deepEqual(await read(header,'pilot'),pilot);
+  assert.equal(await read(header,'pilot',now+300000),null);
+  assert.equal(await readSocialTransactionCookie(env,'https://another.example',header,'pilot',{now}),null);
+  assert.equal(await read(header.replace('-pilot=','-complete='),'complete'),null);
+  for(const input of [{...pilot,userId:'google-id'},{...pilot,provider:'apple'},{...authorize,pilotUserId:pilot.userId}]) await assert.rejects(make(input));
+});
