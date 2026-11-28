@@ -27,6 +27,10 @@ try{
  const fixtureVideo=await readFile(join(temporary,'A.mp4'));
  const appBoot= `
  window.rigRequirePromptEdit=true;window.rigNativeSite=true;
+ if(new URLSearchParams(location.search).get('case')==='videovideo'){
+  const supported=AudioEncoder.isConfigSupported.bind(AudioEncoder);
+  AudioEncoder.isConfigSupported=config=>config.codec.startsWith('mp4a')?Promise.resolve({supported:false,config}):supported(config);
+ }
  window.rigScopedStorage=sessionStorage;window.rigSessionActive=()=>true;
  window.rigRequest=(path,options)=>{if(!path.startsWith('/api/'))throw Error('Unexpected route');return fetch(path,options);};
  window.rigOpenVideo=async()=>URL.createObjectURL(await (await fetch('/A.mp4')).blob());
@@ -77,6 +81,11 @@ try{
      const meta=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]));
      if(kind==='video'){
       assert.equal(req.headers['x-rig-keep-sound'],'true');const selected=Number(req.headers['x-rig-duration-seconds']);assert.ok([3,4,27].includes(selected));assert.equal(role,selected===27?'reference-video':'video');if(selected===3)assert.ok(Number(meta.format.duration)>=3.08,'minimum duration tail');
+      if(selected===27||req.headers['content-type']==='video/webm'){
+       assert.equal(req.headers['content-type'],'video/webm');
+       assert.equal(meta.streams.find(s=>s.codec_type==='audio')?.codec_name,'opus');
+       assert.equal(meta.streams.find(s=>s.codec_type==='video')?.codec_name,'vp8');
+      }
       assert.ok(Math.abs(Number(meta.format.duration)-selected)<.51,'chosen interval');
       assert.ok(meta.streams.some(s=>s.codec_type==='audio'),'audio stream retained');
       if(selected===3){
