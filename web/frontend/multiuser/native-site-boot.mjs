@@ -1,3 +1,4 @@
+import {socialLoginCopy} from '../../social-login-ui.mjs';
 import {protectPrivateHistory} from './history-privacy.mjs';
 import {createNativeSiteAuth} from './native-site-auth.mjs';
 import {prepareGuardedBinding} from './guarded-binding.mjs';
@@ -57,17 +58,30 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
  const googlePlay=document.querySelector('meta[name="rig-app-channel"]')?.getAttribute('content')==='google-play'&&androidPath;
  if(androidPath&&!googlePlay){status.textContent='De Android-versie is momenteel niet beschikbaar.';studio.hidden=true;gate.hidden=false;return {dispose(){}};}
  function anchor(id,href,text){const current=el(id);if(!current)throw Error('RIG-pagina ontbreekt.');let link=current;if(current.tagName!=='A'){link=document.createElement('a');link.id=id;link.className=current.className;link.hidden=current.hidden;current.replaceWith(link);}link.href=href;link.target='_top';link.textContent=text;return link;}
- const login=anchor('authLogin',googlePlay?'/signin-with-chatgpt?return_to=%2Fandroid%2F':'/signin-with-chatgpt?return_to=%2F','Inloggen met ChatGPT'),logout=anchor('authLogout',googlePlay?'/signout-with-chatgpt?return_to=%2Fandroid%2F':'/signout-with-chatgpt','Afmelden');
+ const direct=el('rigDirectLogin'),copy=socialLoginCopy(direct?.lang);
+ function showSignIn(show){login.hidden=!show;if(direct)direct.hidden=!show;}
+ const returnPath=googlePlay?'/android/':'/';
+ const logoutRoute=direct?'/auth/signout':'/signout-with-chatgpt';
+ const login=anchor('authLogin','/signin-with-chatgpt?return_to='+encodeURIComponent(returnPath),copy.signIn+' ChatGPT');
+ const logout=anchor('authLogout',logoutRoute+(googlePlay?'?return_to=%2Fandroid%2F':''),copy.signOut);
  auth??=createNativeSiteAuth({browser,fetchImpl:browser.fetch.bind(browser)});
  loadScript??=(name=>new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=`/multiuser/${name}`;script.onload=resolve;script.onerror=reject;document.body.appendChild(script);}));
  let binding=null,unsubscribe=()=>{},disposeAccount=()=>{},disposeStartPhoto=()=>{},invitationUi=null,ended=false;
  protectPrivateHistory(browser,()=>binding?.dispose());
  browser.rigNativeSite=true;browser.rigVideoEnabled=false;browser.rigPaymentChannel=googlePlay?'google-play':'mollie';
- function endSession(){if(ended)return;ended=true;disposeAccount();disposeStartPhoto();browser.rigGenerationDispose?.();browser.rigFlowDispose?.();browser.rigOwnerVerification?.dispose();browser.rigCustomerVerification?.dispose();browser.rigFinanceDispose?.();browser.rigOwnerAdministration?.dispose();browser.rigPaymentsDispose?.();invitationUi?.dispose();binding?.dispose();unsubscribe();auth.dispose?.();studio.hidden=true;gate.hidden=false;login.hidden=false;logout.hidden=true;status.textContent='Je aanmelding is gewijzigd. Meld je opnieuw aan.';}
- logout.addEventListener('click',()=>{binding?.dispose({logout:true});endSession();});
+ function endSession(reason){if(ended)return;ended=true;disposeAccount();disposeStartPhoto();browser.rigGenerationDispose?.();browser.rigFlowDispose?.();browser.rigOwnerVerification?.dispose();browser.rigCustomerVerification?.dispose();browser.rigFinanceDispose?.();browser.rigOwnerAdministration?.dispose();browser.rigPaymentsDispose?.();invitationUi?.dispose();binding?.dispose();unsubscribe();auth.dispose?.();studio.hidden=true;gate.hidden=false;showSignIn(true);logout.hidden=true;
+  if(reason==='session_conflict'){
+   status.textContent=copy.conflict;
+   login.href='/auth/signout'+(googlePlay?'?return_to=%2Fandroid%2F':'');login.textContent=copy.signOut;
+   if(direct)direct.hidden=true;
+   for(const link of gate.querySelectorAll('.rig-connect-link'))link.hidden=true;
+  }else status.textContent=copy.changed;
+ }
+ // Direct sign-out asks for confirmation before ending the session.
+ if(!direct)logout.addEventListener('click',()=>{binding?.dispose({logout:true});endSession();});
  const enable=async()=>{const ready=await enableVideoIfAvailable({binding,window:browser,document,loadScript});if(binding?.isActive())el('videoAvailabilityNote').textContent=browser.rigVideoAvailabilityMessage??(browser.rigVideoUnavailableReason==='owner_test_limit'?'Je eenmalige eigenaarstest is gebruikt. Je bestaande video-opdracht blijft bereikbaar.':browser.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':browser.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':browser.rigVideoFunding==='sponsored'?'Je video’s worden betaald uit je gratis testtegoed. Je ziet de prijs vóór je bevestigt.':ready?'Je ziet de prijs vóór je bevestigt. Een bevestigde video gebruikt echt fal-tegoed.':'Activeer je uitnodiging om een video te maken.');return ready;};
  try{
-  if(!await auth.currentSession()){status.textContent='Meld je aan om RIG te gebruiken.';login.hidden=false;return {dispose:endSession};}
+  if(!await auth.currentSession()){status.textContent=copy.signedOut;showSignIn(true);return {dispose:endSession};}
   const guarded=await prepareGuardedBinding({auth,browser,onChanged:endSession});binding=guarded.binding;unsubscribe=guarded.stop;
   if(ended){binding.dispose();unsubscribe();return {dispose:endSession};}
   browser.rigScopedStorage=binding.scopedStorage;browser.rigDraftStorage=binding.draftStorage;
@@ -86,7 +100,7 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
    if(!binding.isActive())throw Error('Je aanmelding is gewijzigd. Meld je opnieuw aan.');
    browser.location.assign(new URL(value).href);
   };
-  logout.hidden=false;login.hidden=true;gate.hidden=true;studio.hidden=false;status.textContent='Aangemeld bij RIG.';
+  logout.hidden=false;showSignIn(false);gate.hidden=true;studio.hidden=false;status.textContent=copy.signedIn;
   for(const name of ['media.js','app.js','flow.js']){await loadScript(name);if(!binding.isActive())throw Error('Aanmelding gewijzigd.');}
   disposeStartPhoto=mountStartPhoto({browser,document,binding,selection:browser.rigStartPhotoSelection});
   await loadScript('owner-security.js');if(!binding.isActive())throw Error('Aanmelding gewijzigd.');
@@ -99,6 +113,6 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
   if(!binding.isActive())throw Error('Aanmelding gewijzigd.');
   invitationUi=mountSponsorInvitation({invitation,binding,document,onRedeemed:enable});
   return {binding,dispose:endSession};
- }catch{if(!ended)(studio.hidden?status:inlineStatus).textContent='Aanmelden is momenteel niet beschikbaar. Probeer opnieuw.';return {dispose:endSession};}
+ }catch(error){if(error?.code==='session_conflict')endSession(error.code);else if(!ended)(studio.hidden?status:inlineStatus).textContent=copy.failed;return {dispose:endSession};}
 }
 if(typeof window!=='undefined'&&window.document)void startNativeSiteApp({window});

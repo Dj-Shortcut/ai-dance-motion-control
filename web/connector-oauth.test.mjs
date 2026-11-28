@@ -121,3 +121,16 @@ test('the Studio page offers the secondary Claude action only while the switch i
  assert.match(await(await get('/connect/claude?lang=en',env)).text(),/Connect RIG to Claude/);assert.match(await(await get('/connect/claude',env,{'accept-language':'fr-BE'})).text(),/Connecter RIG à Claude/);
  assert.equal((await get('/connect/claude?lang=de',env)).status,404);assert.equal((await get('/connect/claude',{...env,RIG_CONNECTOR_ENABLED:'no'})).status,404);assert.equal((await get('/connect/unknown',env)).status,404);
 });
+
+test('Claude consent can resume the exact account authorization after a direct provider login',async()=>{
+ const configured={...env,RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',
+  RIG_GOOGLE_CLIENT_SECRET:'fixture-only',RIG_SOCIAL_COOKIE_KEY:'ab'.repeat(32),
+  RIG_SITES_PROJECT_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32)};
+ const path='/connect/authorize'+query;
+ const response=await handleConnectorSiteLogin(new Request(SITE+path,{headers:{'accept-language':'en'}}),configured,{context:async()=>null,readBytes});
+ const html=await response.text();
+ assert.equal(response.status,200);
+ assert.match(html,/Choose a sign-in method/);
+ assert.ok(html.includes('/auth/signin?return_to='+encodeURIComponent(path)));
+ assert.doesNotMatch(html,/href="\/oauth\/token|type="hidden" name="code"/);
+});

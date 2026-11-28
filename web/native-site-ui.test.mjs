@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {createNativeSiteAuth} from './frontend/multiuser/native-site-auth.mjs';
+import {renderStudioSocialLogin} from './social-login-ui.mjs';
 import {startNativeSiteApp} from './frontend/multiuser/native-site-boot.mjs';
 import {mountStartPhoto} from './frontend/multiuser/start-photo.mjs';
 import {prepareGuardedBinding} from './frontend/multiuser/guarded-binding.mjs';
@@ -13,8 +14,8 @@ const payments=readFileSync(new URL('./frontend/multiuser/payments.js',import.me
 const alice='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',bob='u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const waitFor=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,5));}throw Error('UI did not settle');};
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve};};
-function page(url='https://rig.example.chatgpt.site/'){
- const dom=new JSDOM(html,{url,runScripts:'outside-only'}),w=dom.window;
+function page(url='https://rig.example.chatgpt.site/',source=html){
+ const dom=new JSDOM(source,{url,runScripts:'outside-only'}),w=dom.window;
  installCustomerVerificationStub(w);
  for(const dialog of w.document.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;};}
  return {dom,w,d:w.document};
@@ -45,13 +46,13 @@ test('native account changes abort the bound UI and cannot authorize a write as 
  }finally{stop();binding.dispose();auth.dispose();dom.window.close();}
 });
 
-for(const failure of ['503','network','timeout'])test(`a native session watcher ${failure} pauses requests without discarding the recoverable studio`,async()=>{
+for(const failure of ['503','unknown409','network','timeout'])test(`a native session watcher ${failure} pauses requests without discarding the recoverable studio`,async()=>{
  const {dom,w,d}=page();let sessionState='ok',sessionReads=0,writes=0,disposed=0,tick;
  w.setInterval=fn=>{tick=fn;return 1;};w.clearInterval=()=>{};w.rigGenerationDispose=()=>{disposed++;};
  const media={image:{blob:new Blob(['local portrait'])},video:{blob:new Blob(['local selected clip'])}};w.rigPreparedMedia=()=>media;
  const auth=createNativeSiteAuth({browser:w,fetchImpl:async(url,init)=>{
   const path=new URL(url).pathname;
-  if(path==='/api/session'){sessionReads++;if(sessionState==='network')throw TypeError('Offline');if(sessionState==='timeout')throw new DOMException('Timed out','TimeoutError');if(sessionState==='503')return Response.json({error:'Temporary failure'},{status:503});return Response.json({userId:alice});}
+  if(path==='/api/session'){sessionReads++;if(sessionState==='network')throw TypeError('Offline');if(sessionState==='timeout')throw new DOMException('Timed out','TimeoutError');if(sessionState==='503')return Response.json({error:'Temporary failure'},{status:503});if(sessionState==='unknown409')return Response.json({code:'unrelated_conflict'},{status:409});return Response.json({userId:alice});}
   if(path==='/api/video-config')return Response.json({enabled:false});
   if(init.method==='POST')writes++;return Response.json({id:'owned-response'});
  }});
@@ -392,5 +393,103 @@ test('account references remain absent while signed out and ignore caller-suppli
  try{
   d.getElementById('accountButton').click();assert.equal(d.getElementById('accountReference').textContent,'RIG-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');assert.ok(!d.getElementById('accountReference').textContent.includes(bob));assert.equal(calls.some(path=>path.includes('owner/')||path.includes('tester-credits')),false);
   app.dispose();assert.equal(d.getElementById('accountReference').textContent,'');assert.equal(d.getElementById('accountReferenceRow').hidden,true);
+ }finally{app.dispose();dom.window.close();}
+});
+
+test('a signed-out visitor can start each configured direct login from the first screen',async()=>{
+ for(const [lang,chatgpt,google,apple,methods] of [
+  ['nl','Inloggen met ChatGPT','Inloggen met Google','Inloggen met Apple','Aanmeldmethoden'],
+  ['en','Sign in with ChatGPT','Sign in with Google','Sign in with Apple','Sign-in methods'],
+  ['fr','Se connecter avec ChatGPT','Se connecter avec Google','Se connecter avec Apple','Modes de connexion']
+ ]){
+  for(const providers of [['google'],['apple'],['google','apple']]){
+   const android=lang==='fr',path=android?'/android/':'/';
+   const initial=android?html.replace('<head>','<head><meta name="rig-app-channel" content="google-play">'):html;
+   const {dom,w,d}=page('https://rig.example.chatgpt.site'+path,renderStudioSocialLogin(initial,{providers,language:lang,android}));
+   const app=await startNativeSiteApp({window:w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>assert.fail('A signed-out page does not load Studio')});
+   try{
+    assert.equal(d.querySelector('#authGate').hidden,false);
+    const hosted=d.querySelector('#authLogin');
+    assert.equal(hosted.hidden,false);
+    assert.equal(hosted.textContent,chatgpt);
+    assert.equal(hosted.getAttribute('href'),'/signin-with-chatgpt?return_to='+encodeURIComponent(path));
+    const group=d.querySelector('#rigDirectLogin');
+    assert.equal(group.hidden,false);
+    assert.deepEqual([...group.querySelectorAll('form')].map(form=>[
+     form.getAttribute('method'),form.getAttribute('action'),form.elements.return_to.value,
+     form.querySelector('button').textContent,form.elements.link??null
+    ]),providers.map(key=>['post','/auth/start/'+key,path,key==='google'?google:apple,null]));
+    assert.equal(d.querySelector('#accountOverview a[href="/auth/methods"]').textContent,methods);
+    assert.equal(d.querySelector('#authLogout').getAttribute('href'),android?'/auth/signout?return_to=%2Fandroid%2F':'/auth/signout');
+   }finally{app.dispose();dom.window.close();}
+  }
+ }
+ assert.equal(renderStudioSocialLogin(html,{providers:[],language:'en'}),html);
+});
+
+test('direct sign-out opens the confirmation without clearing the active Studio session on click',async()=>{
+ const direct=renderStudioSocialLogin(html,{providers:['google'],language:'en'});
+ const {dom,w,d}=page('https://rig.example.chatgpt.site/',direct);
+ let disposed=false;
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose:()=>{disposed=true;},api:async path=>Response.json(path==='/api/session'?{userId:alice}:{enabled:false})};
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+ try{
+  assert.equal(d.querySelector('#rigDirectLogin').hidden,true);
+  d.querySelector('#accountButton').click();
+  const logout=d.querySelector('#accountDialog #authLogout');
+  assert.equal(logout.textContent,'Sign out');
+  assert.equal(logout.getAttribute('href'),'/auth/signout');
+  logout.addEventListener('click',event=>event.preventDefault(),{once:true});
+  logout.click();
+  assert.equal(disposed,false);
+  assert.equal(d.querySelector('#rigStudio').hidden,false);
+  assert.equal(app.binding.isActive(),true);
+ }finally{app.dispose();dom.window.close();}
+});
+
+for(const [lang,label,message,path] of [
+ ['nl','Afmelden',/twee RIG-accounts/,'/'],
+ ['en','Sign out',/Two RIG accounts/,'/'],
+ ['fr','Se déconnecter',/Deux comptes RIG/,'/android/']
+])test('a confirmed conflict on first load offers only localized sign-out, '+lang,async()=>{
+ const android=path==='/android/';
+ const initial=(android?html.replace('<head>','<head><meta name="rig-app-channel" content="google-play">'):html).replace('<!--rig-connect-signin-->','<a class="rig-connect-link" href="/connect/claude">Claude</a>');
+ const {dom,w,d}=page('https://rig.example.chatgpt.site'+path,renderStudioSocialLogin(initial,{providers:['google'],language:lang,android}));
+ const auth=createNativeSiteAuth({browser:w,fetchImpl:async url=>{
+  assert.equal(new URL(url).pathname,'/api/session');
+  return Response.json({code:'session_conflict'},{status:409});
+ }});
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>assert.fail('Conflicting accounts must not enter Studio')});
+ try{
+  assert.equal(d.querySelector('#rigStudio').hidden,true);
+  assert.match(d.querySelector('#authStatus').textContent,message);
+  const recovery=d.querySelector('#authLogin');
+  assert.equal(recovery.hidden,false);assert.equal(recovery.textContent,label);
+  assert.equal(recovery.getAttribute('href'),android?'/auth/signout?return_to=%2Fandroid%2F':'/auth/signout');
+  assert.equal(d.querySelector('#rigDirectLogin').hidden,true);
+  assert.equal(d.querySelector('#authGate .rig-connect-link').hidden,true);
+ }finally{app.dispose();dom.window.close();}
+});
+
+test('a verified session conflict closes the current Studio and invalidates its private binding',async()=>{
+ const {dom,w,d}=page('https://rig.example.chatgpt.site/',renderStudioSocialLogin(html,{providers:['apple'],language:'en'}));
+ let conflict=false,disposals=0,writes=0;
+ w.rigGenerationDispose=()=>{disposals++;};
+ const auth=createNativeSiteAuth({browser:w,fetchImpl:async (url,init)=>{
+  if(new URL(url).pathname==='/api/session')return conflict?Response.json({code:'session_conflict'},{status:409}):Response.json({userId:alice});
+  if(init.method==='POST')writes++;
+  return Response.json({enabled:false});
+ }});
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+ try{
+  assert.equal(app.binding.isActive(),true);
+  conflict=true;w.dispatchEvent(new w.Event('focus'));
+  await waitFor(()=>!app.binding.isActive());
+  assert.equal(disposals,1);assert.equal(d.querySelector('#rigStudio').hidden,true);
+  assert.equal(d.querySelector('#authLogin').getAttribute('href'),'/auth/signout');
+  assert.match(d.querySelector('#authStatus').textContent,/Two RIG accounts/);
+  assert.equal(d.querySelector('#rigDirectLogin').hidden,true);
+  await assert.rejects(app.binding.request('/api/generations',{method:'POST',body:'{}'}));
+  assert.equal(writes,0);
  }finally{app.dispose();dom.window.close();}
 });

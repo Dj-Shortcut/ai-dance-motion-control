@@ -1,0 +1,247 @@
+import {sitesProtocolConfig} from './sites-bridge-protocol.mjs';
+import {socialProviders, socialAuthorizeUrl, socialExchange} from './social-providers.mjs';
+import {clearSocialSessionCookie, clearSocialTransactionCookie, makeSocialSessionCookie, makeSocialTransactionCookie,
+  randomSocialToken, readSocialSessionCookie, readSocialTransactionCookie, socialCookieReady} from './social-transaction.mjs';
+
+const text = {
+  nl:{choose:'Kies hoe je wilt inloggen',methods:'Aanmeldmethoden',signin:'Inloggen met',link:'Koppel',logout:'Afmelden bij RIG',back:'Terug naar RIG',
+    confirm:'Bevestig met je apparaat',explain:'Voeg deze aanmeldmethode toe aan je huidige RIG-account.',device:'Gebruik de passkey van je huidige RIG-account. Heb je er nog geen, stel die dan eerst in bij Account in RIG.',
+    unavailable:'Aanmelden is tijdelijk niet beschikbaar. Probeer straks opnieuw.',retry:'Aanmelden is niet gelukt. Begin opnieuw vanuit RIG.',signed:'Je bent al aangemeld. Je kunt een andere aanmeldmethode toevoegen bij Aanmeldmethoden.'},
+  en:{choose:'Choose how to sign in',methods:'Sign-in methods',signin:'Sign in with',link:'Link',logout:'Sign out of RIG',back:'Back to RIG',
+    confirm:'Confirm with your device',explain:'Add this sign-in method to your current RIG account.',device:'Use the passkey for your current RIG account. If you need one, set it up under Account in RIG first.',
+    unavailable:'Sign-in is temporarily unavailable. Try again later.',retry:'Sign-in did not finish. Start again from RIG.',signed:'You are already signed in. You can add another sign-in method under Sign-in methods.'},
+  fr:{choose:'Choisissez comment vous connecter',methods:'Modes de connexion',signin:'Se connecter avec',link:'Associer',logout:'Se déconnecter de RIG',back:'Retour à RIG',
+    confirm:'Confirmer avec votre appareil',explain:'Ajoutez ce mode de connexion à votre compte RIG actuel.',device:'Utilisez la clé d’accès de votre compte RIG actuel. Si vous n’en avez pas, configurez-la d’abord sous Compte dans RIG.',
+    unavailable:'La connexion est temporairement indisponible. Réessayez plus tard.',retry:'La connexion a échoué. Recommencez depuis RIG.',signed:'Vous êtes déjà connecté. Vous pouvez ajouter un autre mode de connexion sous Modes de connexion.'},
+};
+const labels = {google:'Google',apple:'Apple'};
+const hashPattern = /^[a-f0-9]{64}$/;
+const userPattern = /^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const productionSite = 'https://rig-motion-studio.shortcutcomputerguy.chatgpt.site';
+const productionProject = 'appgprj_6aeec13b50448191b88da670dac8aa98';
+const productionBridge = 'https://rig-api.shortcut-computerguy.workers.dev';
+const commonHeaders = {'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
+  'content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self' https://accounts.google.com https://appleid.apple.com; frame-ancestors 'none'; base-uri 'none'"};
+const htmlEscape = value => value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll("'",'&#39;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+
+export function enabledSocialProviders(env) {
+  if (env?.RIG_SOCIAL_LOGIN_ENABLED !== 'yes' || env.RIG_PRODUCTION_PAYMENTS_ENABLED !== 'yes' ||
+      env.RIG_SITES_PRODUCER_ORIGIN !== productionSite || env.RIG_SITES_PROJECT_ID !== productionProject ||
+      env.RIG_PRODUCTION_BRIDGE_ORIGIN !== productionBridge || !socialCookieReady(env) ||
+      !sitesProtocolConfig({...env,RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_SITES_BRIDGE_KEY:env.RIG_PRODUCTION_SITES_BRIDGE_KEY})) return [];
+  return socialProviders(env);
+}
+
+function language(header) {
+  const candidates = (header ?? '').slice(0,512).split(',').map(part => {
+    const match = /^\s*(nl|en|fr)(?:-[a-z0-9]+)*(?:\s*;\s*q=(0(?:\.\d{1,3})?|1(?:\.0{1,3})?))?\s*$/i.exec(part);
+    return match && {lang:match[1].toLowerCase(), weight:Number(match[2] ?? 1)};
+  }).filter(item => item && item.weight > 0);
+  return candidates.sort((a,b) => b.weight-a.weight)[0]?.lang ?? 'nl';
+}
+
+function page(lang,title,body,status=200) {
+  const html = '<!doctype html><html lang="'+lang+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+
+    ' · RIG</title><style>body{margin:3rem auto;padding:0 1.25rem;max-width:28rem;background:#111617;color:#f4f6f5;font:1rem/1.5 system-ui}form{margin:.75rem 0}button,a{font:inherit}button{cursor:pointer;background:#252d2e;border:1px solid #697675;border-radius:.65rem;color:inherit;padding:.65rem 1rem}a{color:#a5dfbd}</style><main><h1>'+
+    title+'</h1>'+body+'</main></html>';
+  return new Response(html,{status, headers:{...commonHeaders,'referrer-policy':'same-origin','content-type':'text/html; charset=utf-8'}});
+}
+
+function redirect(location, cookies=[]) {
+  const response = new Response(null,{status:303,headers:{...commonHeaders,location}});
+  for (const value of cookies) response.headers.append('set-cookie',value);
+  return response;
+}
+
+function strictOrigin(req,origin) {
+  return req.headers.get('origin') === origin && [null,'same-origin','none'].includes(req.headers.get('sec-fetch-site'));
+}
+
+function exact(params,names) {
+  return [...params].length === names.length && names.every(name => params.getAll(name).length === 1);
+}
+
+async function readForm(req,limit) {
+  if (!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers.get('content-type') ?? '')) throw Error();
+  const size = req.headers.get('content-length');
+  if (size !== null && (!/^\d+$/.test(size) || Number(size)>limit)) throw Error();
+  const reader = req.body?.getReader();
+  if (!reader) return new URLSearchParams();
+  const chunks = [];
+  let count = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      count += chunk.value.byteLength;
+      if (count > limit) { await reader.cancel(); throw Error(); }
+      chunks.push(chunk.value);
+    }
+  } finally {reader.releaseLock();}
+  const bytes = new Uint8Array(count);
+  let offset=0;
+  for (const chunk of chunks) {bytes.set(chunk,offset);offset+=chunk.length;}
+  return new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+}
+
+function validReturn(value,origin) {
+  if (typeof value !== 'string' || value.length > 1024 || !/^\/(?!\/)/.test(value) || /[\\#\x00-\x20\x7f]/.test(value)) return false;
+  const url = URL.parse(value,origin);
+  if (!url || url.origin !== origin || url.pathname+url.search !== value) return false;
+  if (['/','/android/','/multiuser/','/auth/methods'].includes(url.pathname)) return !url.search;
+  // The existing Android and Claude consent routes validate their own clients and
+  // show their original confirmation screen after sign-in.
+  return ['/native/signin','/connect/authorize'].includes(url.pathname) && Boolean(url.search);
+}
+
+function form(path,label,back) {
+  const hidden = back ? '<input type="hidden" name="return_to" value="'+htmlEscape(back)+'">' : '';
+  return '<form method="post" action="'+path+'">'+hidden+'<button type="submit">'+label+'</button></form>';
+}
+
+async function lookup(action) {
+  try { return await action(); }
+  catch (cause) {
+    const status = [401,403,409].includes(cause?.status) ? cause.status : 503;
+    throw Object.assign(Error('Account service unavailable.'), {status});
+  }
+}
+
+const signedAccount = ctx => Boolean(ctx && ['sites','social'].includes(ctx.authSource) &&
+  typeof ctx.subjectHash === 'string' && hashPattern.test(ctx.subjectHash) && userPattern.test(ctx.userId ?? ''));
+
+export async function handleSocialLogin(req,env,{context,store,authorizeUrl=socialAuthorizeUrl,exchange=socialExchange}) {
+  const url = new URL(req.url), path = url.pathname, origin=url.origin;
+  if (!path.startsWith('/auth/') || path === '/auth/link-proof.js') return null;
+  const lang=language(req.headers.get('accept-language')), t=text[lang];
+  const backLink='<p><a href="/">'+t.back+'</a></p>';
+  const failure = (status=400,message=status===503?t.unavailable:t.retry) => page(lang,message,backLink,status);
+  if (origin!==productionSite || env.RIG_SITES_PRODUCER_ORIGIN!==origin) return failure(404);
+  const choices=enabledSocialProviders(env);
+  const cookieHeader=req.headers.get('cookie');
+  // An already issued local session can still be removed from this browser if
+  // direct sign-in has been switched off or a provider's credentials changed.
+  if (path==='/auth/signout') {
+    const allowed = value => value==='/' || value==='/android/' || value==='/multiuser/';
+    if (req.method==='GET') {
+      const back=url.searchParams.get('return_to') ?? '/';
+      if ((url.search && !exact(url.searchParams,['return_to'])) || !allowed(back)) return failure();
+      return page(lang,t.logout,form('/auth/signout',t.logout,back)+backLink);
+    }
+    if (req.method!=='POST' || url.search || !strictOrigin(req,origin)) return failure(403);
+    let back='/';
+    try {
+      if (req.body!==null) {
+        const fields=await readForm(req,1024);
+        back=fields.get('return_to');
+        if (!exact(fields,['return_to']) || !allowed(back)) return failure();
+      }
+    } catch { return failure(); }
+    const token=readSocialSessionCookie(cookieHeader);
+    let result;
+    try {
+      // Resolve only Sites here: two conflicting sessions must still be removable.
+      const hosted=await context(req,env,{allowSocial:false});
+      if (token) await store('revoke',{token},null);
+      result=redirect(hosted?.authSource==='sites'?'/signout-with-chatgpt?return_to='+encodeURIComponent(back):back);
+    } catch {
+      // A retry needs the existing opaque token until the private store confirms
+      // revocation. Local logout must not report an unconfirmed server change.
+      return page(lang,t.unavailable,form('/auth/signout',t.logout,back)+backLink,503);
+    }
+    for (const clear of [clearSocialSessionCookie(),clearSocialTransactionCookie('authorize'),clearSocialTransactionCookie('complete')]) result.headers.append('set-cookie',clear);
+    return result;
+  }
+  if (!choices.length) return failure(404);
+  const callback = provider => origin+'/auth/callback/'+provider;
+  const sameSitePost = () => req.method==='POST' && !url.search && strictOrigin(req,origin);
+  try {
+    if (path==='/auth/signin' && req.method==='GET') {
+      if (url.search && !exact(url.searchParams,['return_to'])) return failure();
+      const back=url.searchParams.get('return_to') ?? '/';
+      if (!validReturn(back,origin)) return failure();
+      const ctx=await lookup(()=>context(req,env));
+      if (ctx) return signedAccount(ctx) ? redirect(back) : failure(403);
+      const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
+      return page(lang,t.choose,'<a href="'+htmlEscape(hosted)+'">'+t.signin+' ChatGPT</a>'+
+        choices.map(p=>form('/auth/start/'+p,t.signin+' '+labels[p],back)).join(''));
+    }
+    if (path==='/auth/methods' && req.method==='GET' && !url.search) {
+      const ctx=await lookup(()=>context(req,env));
+      if (!signedAccount(ctx)) return redirect('/auth/signin?return_to='+encodeURIComponent(path));
+      const options=choices.map(p=>form('/auth/link/'+p,t.link+' '+labels[p],path)).join('');
+      return page(lang,t.methods,'<p>'+t.explain+'</p>'+options+form('/auth/signout',t.logout,'/')+backLink);
+    }
+    const start=/^\/auth\/(start|link)\/(google|apple)$/.exec(path);
+    if (start) {
+      if (!choices.includes(start[2])) return failure(404);
+      if (!sameSitePost()) return failure(403);
+      const params=await readForm(req,4096);
+      if (!exact(params,['return_to']) || !validReturn(params.get('return_to'),origin)) return failure();
+      const ctx=await lookup(()=>context(req,env)), linking=start[1]==='link';
+      if (linking && !signedAccount(ctx)) return failure(401);
+      if (!linking && ctx) return page(lang,t.signed,'<a href="/auth/methods">'+t.methods+'</a>',409);
+      const tx={provider:start[2],phase:'authorize',state:randomSocialToken(),nonce:randomSocialToken(),verifier:randomSocialToken(),
+        returnTo:params.get('return_to'),linkHash:linking?ctx.subjectHash:null};
+      return redirect(await authorizeUrl(tx.provider,env,{...tx,redirectUri:callback(tx.provider)}),
+        [await makeSocialTransactionCookie(env,origin,tx),clearSocialTransactionCookie('complete')]);
+    }
+    const incoming=/^\/auth\/callback\/(google|apple)$/.exec(path);
+    if (incoming) {
+      const p=incoming[1];
+      if (!choices.includes(p) || (p==='google' ? req.method!=='GET' : req.method!=='POST' || url.search)) return failure();
+      const appleOrigin=req.headers.get('origin');
+      if (p==='apple' && appleOrigin && !['null','https://appleid.apple.com'].includes(appleOrigin)) return failure(403);
+      const params=p==='apple'?await readForm(req,8192):url.searchParams;
+      const tx=await readSocialTransactionCookie(env,origin,cookieHeader,'authorize');
+      if (!tx || tx.provider!==p || params.getAll('state').length!==1 || params.get('state')!==tx.state ||
+          params.has('error') || params.getAll('code').length!==1 ||
+          (params.has('iss') && (params.getAll('iss').length!==1 || params.get('iss')!==(p==='google'?'https://accounts.google.com':'https://appleid.apple.com')))) return failure();
+      const sealed=await makeSocialTransactionCookie(env,origin,{...tx,phase:'complete',code:params.get('code')});
+      return redirect('/auth/complete',[sealed,clearSocialTransactionCookie('authorize')]);
+    }
+    if (path!=='/auth/complete' && path!=='/auth/link-options') return failure(404);
+    const options=path==='/auth/link-options';
+    if (url.search || (options ? !sameSitePost() : req.method!=='GET' && !sameSitePost())) return failure(403);
+    const tx=await readSocialTransactionCookie(env,origin,cookieHeader,'complete');
+    if (!tx || !choices.includes(tx.provider) || !validReturn(tx.returnTo,origin)) return failure();
+    const ctx=await lookup(()=>context(req,env));
+    const linking=tx.linkHash!==null;
+    // A browser arriving from Apple might not carry its Lax/Strict Sites
+    // cookies on the form POST. Bind the original account again here.
+    if (linking ? !signedAccount(ctx) || ctx.subjectHash!==tx.linkHash : Boolean(ctx)) return failure(403);
+    if (options) {
+      if (!linking || req.body !== null) return failure(403);
+      try {
+        const result=await lookup(()=>store('link-options',{provider:tx.provider,state:tx.state},ctx));
+        if (!result || typeof result !== 'object') return failure(403,t.device);
+        return Response.json(result,{headers:commonHeaders});
+      } catch (error) { return error.status===503 ? failure(503) : failure(403,t.device); }
+    }
+    if (linking && req.method==='GET') {
+      const proofForm='<form method="post" action="/auth/complete" id="rigLinkProof"><input type="hidden" name="verification"><button type="submit">'+
+        t.confirm+'</button></form><script src="/auth/link-proof.js" defer></script>';
+      return page(lang,t.confirm,'<p>'+t.explain+'</p><p>'+t.device+'</p>'+proofForm+backLink);
+    }
+    if (!linking && req.method!=='GET') return failure(403);
+    let proof;
+    if (linking) {
+      const params=await readForm(req,49152);
+      const input=params.get('verification');
+      if (!exact(params,['verification']) || !input || new TextEncoder().encode(input).length>16384) return failure(403,t.device);
+      try { proof=JSON.parse(input); } catch { return failure(403,t.device); }
+      if (!proof || typeof proof!=='object' || Array.isArray(proof) || !Object.keys(proof).length) return failure(403,t.device);
+    }
+    const identity=await exchange(tx.provider,env,{code:tx.code,nonce:tx.nonce,verifier:tx.verifier,redirectUri:callback(tx.provider)});
+    const payload={provider:tx.provider,issuer:identity.issuer,subject:identity.subject};
+    if (linking) {payload.state=tx.state;payload.verification=proof;}
+    const session=await lookup(()=>store('session',payload,linking?ctx:null));
+    if (!session || !userPattern.test(session.userId ?? '') || !hashPattern.test(session.subjectHash ?? '') ||
+        (linking && (session.subjectHash!==tx.linkHash || session.userId!==ctx.userId))) return failure(403);
+    if (linking) {
+      if (session.linked!==true || Object.hasOwn(session,'token')) return failure(503);
+      return redirect(tx.returnTo,[clearSocialTransactionCookie('complete')]);
+    }
+    return redirect(tx.returnTo,[makeSocialSessionCookie(session.token),clearSocialTransactionCookie('complete')]);
+  } catch (error) { return failure(error.status ?? 400); }
+}

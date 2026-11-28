@@ -4,8 +4,8 @@ export async function bindSessionGuard({auth,binding,onChanged}){
  const subject=await auth.sessionSubject();
  if(!subject){binding.dispose();throw Error('Missing session');}
  let ended=false,unsubscribe=()=>{};
- const end=()=>{if(ended)return;ended=true;binding.dispose();unsubscribe();onChanged();};
- unsubscribe=auth.watchSession(next=>{if(next!==subject)end();});
+ const end=reason=>{if(ended)return;ended=true;binding.dispose();unsubscribe();onChanged(reason);};
+ unsubscribe=auth.watchSession((next,reason)=>{if(next!==subject)end(reason);});
  if(ended)unsubscribe();
  async function checkCurrent(){if(await auth.sessionSubject()!==subject)end();return !ended;}
  await checkCurrent();

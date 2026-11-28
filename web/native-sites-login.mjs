@@ -1,3 +1,5 @@
+import {enabledSocialProviders} from './social-login.mjs';
+import {consentSignIn} from './social-login-ui.mjs';
 import {NATIVE_CALLBACK,NATIVE_CODE_TTL,validNativeChallenge} from './native-auth.mjs';
 const STATE=/^[A-Za-z0-9_-]{43,128}$/;
 const USER=/^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -195,7 +197,7 @@ export async function handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl
   // transaction for an explicit retry rather than starting another login.
   if(account.status==='rejected')return page(language,'<h1>'+t.unavailable+'</h1><p>'+t.checkUnavailable+'</p><a href="'+escape(url.pathname+url.search)+'">'+t.recheck+'</a>'+reviewContent,503,review?'same-origin':'no-referrer');
   const ctx=account.value;
-  if(!ctx){const back=url.pathname+url.search;return page(language,'<h1>'+t.signin+'</h1><p>'+t.signinHelp+'</p><a href="'+escape('/signin-with-chatgpt?return_to='+encodeURIComponent(back))+'">'+t.withChatGPT+'</a>'+reviewContent,200,review?'same-origin':'no-referrer');}
+  if(!ctx){const signIn=consentSignIn(url.pathname+url.search,enabledSocialProviders(env),language.lang,t.withChatGPT);return page(language,'<h1>'+t.signin+'</h1><p>'+t.signinHelp+'</p><a href="'+escape(signIn.href)+'">'+signIn.label+'</a>'+reviewContent,200,review?'same-origin':'no-referrer');}
   // Chrome turns a navigational form POST Origin into null under no-referrer.
   // same-origin preserves the real Origin here and sends no cross-site Referer.
   // Keep no-referrer on the code-bearing callback page below.

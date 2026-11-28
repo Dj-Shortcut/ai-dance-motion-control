@@ -34,7 +34,7 @@ test('every public page works without an account and has restrictive document he
   const html=await response.text();
   assert.match(html,/^<!doctype html><html lang="nl">/);
   assert.match(html,/<meta name="viewport"/);
-  assert.match(html,path==='/privacy'?/Versie rig-privacy-2026-11-28-v1 · 28 november 2026/:/Versie rig-commerce-2026-11-09-v2/);
+  assert.match(html,path==='/privacy'?/Versie rig-privacy-2026-11-28-v2 · 28 november 2026/:/Versie rig-commerce-2026-11-09-v2/);
   for(const link of ['/',...paths])assert.ok(html.includes('href="'+link+'"'),path+' links '+link);
   assert.doesNotMatch(html,/<script|<iframe|<form|on(?:load|error|click)=/i);
   assert.match(html,/info@andyarijs\.dev/);
@@ -45,7 +45,7 @@ test('account visibility disclosure has its own version without changing purchas
  const privacy=await commerceDocument('/privacy').text(),terms=await commerceDocument('/voorwaarden').text();
  assert.match(privacy,/aanmeldplatform je naam en e-mailadres/);assert.match(privacy,/eerste bezoek/);assert.match(privacy,/laatst actief/);
  assert.match(privacy,/Alleen de beheerder/);assert.match(privacy,/Een sessiecontrole geldt niet als een nieuwe login/);
- assert.match(terms,new RegExp('Versie '+COMMERCE_VERSION));assert.doesNotMatch(terms,/rig-privacy-2026-11-28-v1/);
+ assert.match(terms,new RegExp('Versie '+COMMERCE_VERSION));assert.doesNotMatch(terms,/rig-privacy-2026-11-28-v2/);
 });
 
 test('Android privacy describes actual account storage, Play proof and manual data requests separately from website payments',async()=>{
@@ -159,7 +159,7 @@ test('English and French Android documents retain the published version, disclos
    assert.equal(html.match(/<p>/g)?.length,dutch.match(/<p>/g)?.length,path);
    for(const route of documents)assert.ok(html.includes('href="'+route+'?lang='+language+'"'),route);
    for(const marker of dutch.matchAll(/href="(https?:[^"]+|mailto:[^"]+)"/g))assert.ok(html.includes(marker[1]),marker[1]);
-   assert.match(html,path==='/privacy'?/rig-privacy-2026-11-28-v1/:path==='/account/verwijderen'?/rig-account-deletion-2026-11-20-v1/:new RegExp(COMMERCE_VERSION));
+   assert.match(html,path==='/privacy'?/rig-privacy-2026-11-28-v2/:path==='/account/verwijderen'?/rig-account-deletion-2026-11-20-v1/:new RegExp(COMMERCE_VERSION));
    assert.equal(response.headers.get('content-security-policy'),commerceDocument(path).headers.get('content-security-policy'));
    assert.doesNotMatch(html,/Hulp nodig|Je kunt|Wat RIG verwerkt|Je factuur|Tegoed en prijzen|Accountverwijdering/);
    if(path==='/privacy'){

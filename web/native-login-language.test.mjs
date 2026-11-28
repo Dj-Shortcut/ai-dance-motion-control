@@ -101,3 +101,25 @@ test('retry and review failures use the selected language, without exposing cred
  assert.ok(text.includes('Review sign-in was not accepted'));
  assert.ok(!text.includes(review.get('credential')));
 });
+
+test('native sign-in returns to the same app transaction through the direct provider chooser',async()=>{
+ const configured={
+  RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',
+  RIG_GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',RIG_GOOGLE_CLIENT_SECRET:'fixture-only',
+  RIG_SOCIAL_COOKIE_KEY:'ab'.repeat(32),RIG_SITES_PRODUCER_ORIGIN:site,
+  RIG_SITES_PROJECT_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32),
+  RIG_PRODUCTION_BRIDGE_ORIGIN:'https://rig-api.shortcut-computerguy.workers.dev'
+ };
+ for(const [lang,label] of [['nl','Aanmeldmethode kiezen'],['en','Choose a sign-in method'],['fr','Choisir un mode de connexion']]){
+  const response=await handleNativeSiteLogin(get(path,lang),configured,{context:async()=>null,fetchImpl:ready,readBytes});
+  const dom=new JSDOM(await response.text(),{url:site+path});
+  try{
+   const link=dom.window.document.querySelector('a');
+   assert.equal(link.textContent,label);
+   const next=new URL(link.href);
+   assert.equal(next.origin,site);
+   assert.equal(next.pathname,'/auth/signin');
+   assert.equal(next.searchParams.get('return_to'),path);
+  }finally{dom.window.close();}
+ }
+});
