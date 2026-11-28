@@ -1,8 +1,9 @@
+import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 // Owned continuation metadata only. Never quotes, reserves credit or calls Fal.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const USER=/^[A-Za-z0-9_-]{1,100}$/,SHA=/^[a-f0-9]{64}$/;
 const PREFIX='rig-video-drafts/v1/',TTL=86400000,MAX=16384;
-const kinds=['standard','pro','edit-standard','human-recast'];
+const kinds=['standard','pro','edit-standard','human-recast',PROMPT_EDIT];
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'"};
 const json=(body,status=200)=>Response.json(body,{status,headers});
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
@@ -13,7 +14,7 @@ async function bytes(body,max=MAX){if(!body)throw fail('invalid_request',400);co
 async function bodyJSON(body){try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(body)));}catch(e){if(e?.status)throw e;throw fail('invalid_request',400);}}
 function selection(raw,quote){
  const required=['quoteId','fullVideoId','imageId','selectedSeconds','quality','keepSound','prompt','cleanup','originalStartSeconds'];
- if(!exact(raw,required,['faceId','angleIds','steadyCamera','transferPolicy'])||![raw.quoteId,raw.fullVideoId,raw.imageId].every(x=>UUID.test(x||''))||!kinds.includes(raw.quality)||typeof raw.keepSound!=='boolean'||typeof raw.cleanup!=='boolean'||typeof raw.prompt!=='string'||raw.prompt.length>1900||!Number.isInteger(raw.selectedSeconds)||raw.selectedSeconds<3||raw.selectedSeconds>(['standard','pro'].includes(raw.quality)?30:15)||!Number.isFinite(raw.originalStartSeconds)||raw.originalStartSeconds<0||raw.originalStartSeconds>604800)throw fail('invalid_request',400);
+ if(!exact(raw,required,['faceId','angleIds','steadyCamera','transferPolicy'])||![raw.quoteId,raw.fullVideoId,raw.imageId].every(x=>UUID.test(x||''))||!kinds.includes(raw.quality)||typeof raw.keepSound!=='boolean'||typeof raw.cleanup!=='boolean'||typeof raw.prompt!=='string'||raw.prompt.length>1900||!Number.isInteger(raw.selectedSeconds)||raw.selectedSeconds<3||raw.selectedSeconds>(['standard','pro',PROMPT_EDIT].includes(raw.quality)?30:15)||!Number.isFinite(raw.originalStartSeconds)||raw.originalStartSeconds<0||raw.originalStartSeconds>604800)throw fail('invalid_request',400);
  const d=quote?.input?.data;if(!d||quote.id!==raw.quoteId)throw fail('quote_mismatch');
  const request={imageId:raw.imageId,videoId:raw.fullVideoId,faceId:raw.faceId??null,angleIds:raw.angleIds??[],quality:raw.quality,keepSound:raw.keepSound,steadyCamera:raw.steadyCamera??d.steadyCamera,prompt:raw.prompt,...(raw.transferPolicy!==undefined?{transferPolicy:raw.transferPolicy}:{})};
  if(!Array.isArray(request.angleIds)||request.angleIds.length>3||![request.faceId,...request.angleIds].every(x=>x===null||UUID.test(x||''))||typeof request.steadyCamera!=='boolean')throw fail('invalid_request',400);
@@ -27,7 +28,7 @@ function validAsset(a,id,kind,now){return a?.id===id&&a.kind===kind&&a.verified=
 async function verifiedRefs(assets,user,s,quote,now){
  const list=[['image',s.request.imageId,'image'],['video',s.request.videoId,'video'],...(s.request.faceId?[['face',s.request.faceId,'image']]:[]),...s.request.angleIds.map((id,i)=>['angle'+i,id,'image'])],refs={};
  for(const [role,id,kind] of list){const a=await assets.getOwned(user,id);if(!validAsset(a,id,kind,now))throw fail('source_unavailable');if(role!=='video'&&!quote.input.refs?.some(ref=>ref.id===id&&ref.kind===kind&&ref.sha256===a.sha256))throw fail('quote_mismatch');refs[role]=descriptor(a);}
- const video=refs.video,max=['standard','pro'].includes(s.request.quality)?30:15;
+ const video=refs.video,max=['standard','pro',PROMPT_EDIT].includes(s.request.quality)?30:15;
  if(video.durationSeconds<=quote.durationSeconds||s.selectedSeconds<=Math.ceil(quote.durationSeconds)||Math.ceil(quote.durationSeconds)>(s.request.quality==='human-recast'?6:5)||video.durationSeconds>max||Math.ceil(video.durationSeconds)!==s.selectedSeconds||s.request.quality==='human-recast'&&video.durationSeconds<5)throw fail('invalid_full_duration');
  return refs;
 }

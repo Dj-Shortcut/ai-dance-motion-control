@@ -157,6 +157,7 @@ class RigMediaPreparer(context: Context) {
         keepSound: Boolean = true,
         minSide: Int = 0,
         maxDurationSeconds: Int = 30,
+        minimumFps: Double = 19.9,
         onProgress: (Int?) -> Unit = {}
     ): PreparedAsset {
         require(source.isVideo) { "Kies een bewegingsvideo." }
@@ -170,7 +171,7 @@ class RigMediaPreparer(context: Context) {
             return withContext(Dispatchers.IO) {
                 coroutineContext.ensureActive()
                 normalizeBoundedMp4(output)
-                val verified = verifyVideo(output, plan, keepSound && source.hasAudio)
+                val verified = verifyVideo(output, plan, keepSound && source.hasAudio, minimumFps)
                 seal(output, "video/mp4", verified.first, verified.second, durationSeconds, keepSound && source.hasAudio)
             }
         } finally { if (output.exists()) output.delete() }
@@ -239,7 +240,7 @@ class RigMediaPreparer(context: Context) {
         }
     }
 
-    private fun verifyVideo(file: File, plan: NativeVideoPlan, requireAudio: Boolean): Pair<Int, Int> {
+    private fun verifyVideo(file: File, plan: NativeVideoPlan, requireAudio: Boolean, minimumFps: Double): Pair<Int, Int> {
         require(file.length() in 1..RigMediaLimits.MAX_ASSET_BYTES) { "Het gekozen fragment is te groot na voorbereiding. Kies een korter fragment." }
         val extractor = MediaExtractor()
         try {
@@ -265,7 +266,7 @@ class RigMediaPreparer(context: Context) {
                 if (!extractor.advance()) break
             }
             val fps = samples * 1000.0 / durationMs
-            require(fps in 19.9..30.2) { "Het fragment heeft geen geschikte beeldsnelheid." }
+            require(fps in minimumFps..30.2) { "Het fragment heeft geen geschikte beeldsnelheid." }
             // Media3 may encode portrait frames as landscape with an MP4
             // rotation matrix to match the device encoder's capabilities.
             val rotation = if (format.containsKey(MediaFormat.KEY_ROTATION)) format.getInteger(MediaFormat.KEY_ROTATION) else 0

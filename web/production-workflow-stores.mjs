@@ -1,3 +1,4 @@
+import {isPolledFailure} from './generation-failure.mjs';
 // PRIVATE PROPOSAL. No route, flag, provider choice, submission or automatic retry.
 // The trusted orchestrator must validate the exact provider contract and media.
 import {isProductionGenerationContext,productionFundingKind} from './production-generation-context.mjs';
@@ -133,7 +134,7 @@ export function createProductionWorkflowStores(db,{productionContext,readCurrent
    const now=clock(),r=await db.prepare("UPDATE rig_generation_workflow_steps SET state='completed',result_key=?,output_sha256=?,output_metadata_json=?,failure_code=NULL,finalized_at=?,poll_token=NULL,poll_lease_until=NULL WHERE job_id=? AND step_id=? AND state='queued' AND fal_request_id=? AND poll_token=? AND poll_lease_until>?").bind(resultKey,outputHash,canonical(outputMetadata),now,jobId,stepId,requestId,token,now).run();if(r.meta?.changes!==1)throw Error('Completion requires reconciliation');
   },
   async markFailed({userId,jobId,stepId,requestId,token,reason='provider_failed'}){
-   const b=await state(userId,jobId),s=b.steps.find(s=>s.step_id===stepId);if(!s||s.fal_request_id!==requestId||!['provider_failed','provider_input_unavailable','output_invalid'].includes(reason))throw Error('Invalid terminal failure');if(s.state==='failed'&&s.failure_code===reason)return;
+   const b=await state(userId,jobId),s=b.steps.find(s=>s.step_id===stepId);if(!s||s.fal_request_id!==requestId||!isPolledFailure(reason))throw Error('Invalid terminal failure');if(s.state==='failed'&&s.failure_code===reason)return;
    const now=clock(),r=await db.prepare("UPDATE rig_generation_workflow_steps SET state='failed',failure_code=?,finalized_at=?,poll_token=NULL,poll_lease_until=NULL WHERE job_id=? AND step_id=? AND state='queued' AND fal_request_id=? AND poll_token=? AND poll_lease_until>?").bind(reason,now,jobId,stepId,requestId,token,now).run();if(r.meta?.changes!==1)throw Error('Failure requires reconciliation');
   },
   async skipStep({userId,jobId,stepId,reason='not_dispatched'}){

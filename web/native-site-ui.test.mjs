@@ -53,7 +53,7 @@ for(const failure of ['503','unknown409','network','timeout'])test(`a native ses
  const auth=createNativeSiteAuth({browser:w,fetchImpl:async(url,init)=>{
   const path=new URL(url).pathname;
   if(path==='/api/session'){sessionReads++;if(sessionState==='network')throw TypeError('Offline');if(sessionState==='timeout')throw new DOMException('Timed out','TimeoutError');if(sessionState==='503')return Response.json({error:'Temporary failure'},{status:503});if(sessionState==='unknown409')return Response.json({code:'unrelated_conflict'},{status:409});return Response.json({userId:alice});}
-  if(path==='/api/video-config')return Response.json({enabled:false});
+  if(path==='/api/video-config?promptEdit=1')return Response.json({enabled:false});
   if(init.method==='POST')writes++;return Response.json({id:'owned-response'});
  }});
  const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
@@ -92,7 +92,7 @@ for(const path of ['/api/assets','/api/generations'])test(`an unknown post-write
 test('native boot reuses the studio, keeps native sign-in anchors and mounts the gift invitation',async()=>{
  const code='x'.repeat(43),{dom,w,d}=page('https://rig.example.chatgpt.site/#invite='+code),loaded=[],calls=[];
  let listener,disposed=false,generationDisposed=0;w.rigGenerationDispose=()=>{generationDisposed++;};
- const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:fn=>{listener=fn;return ()=>{};},dispose:()=>{disposed=true;},api:async(path)=>{calls.push(path);if(path==='/api/session')return Response.json({userId:alice});if(path==='/api/video-config')return Response.json({enabled:true,funding:'sponsored'});throw Error('unexpected request');}};
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:fn=>{listener=fn;return ()=>{};},dispose:()=>{disposed=true;},api:async(path)=>{calls.push(path);if(path==='/api/session')return Response.json({userId:alice});if(path==='/api/video-config?promptEdit=1')return Response.json({enabled:true,funding:'sponsored'});throw Error('unexpected request');}};
  const started=await startNativeSiteApp({window:w,auth,loadScript:async name=>{loaded.push(name);}});
  try{
   assert.deepEqual(loaded,['media.js','app.js','flow.js','owner-security.js','customer-security.js','generation-ui.js','payments.js','owner-administration.js','finance.js']);assert.equal(w.rigNativeSite,true);assert.equal(w.rigVideoFunding,'sponsored');assert.equal(d.getElementById('rigStudio').hidden,false);
@@ -127,7 +127,7 @@ for(const remainingAttempts of [2,0])test(`native boot retains the bounded invit
  const {dom,w,d}=page(),loaded=[];
  const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose(){},api:async path=>{
   if(path==='/api/session')return Response.json({userId:alice});
-  if(path==='/api/video-config')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR',qualities:['standard','pro'],invitationLimits:{version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts,referenceImages:1,orientation:'image'}});
+  if(path==='/api/video-config?promptEdit=1')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR',qualities:['standard','pro'],invitationLimits:{version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts,referenceImages:1,orientation:'image'}});
   throw Error('Unexpected request');
  }};
  const app=await startNativeSiteApp({window:w,auth,loadScript:async name=>loaded.push(name)});try{
