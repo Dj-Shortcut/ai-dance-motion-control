@@ -69,9 +69,10 @@ Authorization headers are rejected. The existing fixed callback, PKCE verifier,
 one-use five-minute code and normal 30-day native session remain unchanged.
 The review password has no automatic calendar expiry; revoke it explicitly.
 
-The private login budget is ten attempts per minute across this one account,
-with the existing trusted edge rate limit in front. At most five pending codes
-and twelve active reviewer sessions can exist. New successful login attempts
+The private login budget is ten authenticated attempts per minute across this
+one account, with the existing source-keyed trusted edge rate limit covering
+rejected public attempts. At most five pending codes and twelve active reviewer
+sessions can exist. New successful login attempts
 collect expired reviewer codes and expired/revoked sessions; cascading deletion
 also removes their credentials and challenges. The one fixed wallet persists.
 These limits apply to Google's demo account, not to closed-test recruitment.

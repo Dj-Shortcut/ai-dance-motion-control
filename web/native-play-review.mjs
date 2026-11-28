@@ -21,14 +21,15 @@ export async function enabledPlayReviewer(db,env){
 const equal=(a,b)=>{if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;};
 export async function authenticatePlayReviewer(db,env,data,{now=Date.now()}={}){
  const config=await enabledPlayReviewer(db,env);if(!config)return null;
- // One global D1 bucket remains bounded even behind a bypassed edge limiter.
+ if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==3||!['username','credential','challenge'].every(k=>Object.hasOwn(data,k))||typeof data.username!=='string'||typeof data.credential!=='string'||!/^[A-Za-z0-9_-]{43,128}$/.test(data.credential)||typeof data.challenge!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(data.challenge))return null;
+ const digest=await sitesDigest(encode(data.credential));
+ if(!equal(digest,config.credentialHash)||!equal(data.username,config.username))return null;
+ // Only an authenticated reviewer can spend the shared D1 budget; rejected
+ // public attempts remain bounded by the source-keyed ingress limiter.
  const allowed=await db.prepare(`INSERT INTO rig_play_review_login_limit(id,window_start,requests) VALUES(1,?,1)
   ON CONFLICT(id) DO UPDATE SET requests=CASE WHEN window_start<=? THEN 1 ELSE requests+1 END,window_start=CASE WHEN window_start<=? THEN excluded.window_start ELSE window_start END
   WHERE window_start<=? OR requests<10 RETURNING requests`).bind(now,now-60000,now-60000,now-60000).first();
- if(!allowed)return null;
- if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==3||!['username','credential','challenge'].every(k=>Object.hasOwn(data,k))||typeof data.username!=='string'||typeof data.credential!=='string'||!/^[A-Za-z0-9_-]{43,128}$/.test(data.credential)||typeof data.challenge!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(data.challenge))return null;
- const digest=await sitesDigest(encode(data.credential));
- return equal(digest,config.credentialHash)&&equal(data.username,config.username)?config:null;
+ return allowed?config:null;
 }
 // Used by the atomic passkey gate and the database's independent job trigger.
 // All values are server-owned, validated hashes and integers.
