@@ -32,7 +32,14 @@ data class RigSession(
 }
 
 internal const val PROMPT_EDIT = "prompt-edit"
-internal fun maxClipSeconds(quality: String?) = if (quality == "pro" || quality == PROMPT_EDIT) 30 else 15
+internal const val REFERENCE_PAIR = "reference-pair"
+
+data class RigSourceRef(val id: String, val kind: String) {
+    init { require(RIG_ID.matches(id) && kind in setOf("image", "video")) }
+    fun toJson() = JSONObject().put("id", id).put("kind", kind)
+}
+
+internal fun maxClipSeconds(quality: String?) = if (quality in setOf("pro", PROMPT_EDIT, REFERENCE_PAIR)) 30 else 15
 
 data class RigVideoConfig(val enabled: Boolean, val funding: String, val qualities: List<String>, val raw: JSONObject) {
     val videoEditQuality: String? get() = when {
@@ -45,7 +52,7 @@ data class RigVideoConfig(val enabled: Boolean, val funding: String, val qualiti
     companion object {
         fun fromJson(value: JSONObject): RigVideoConfig = RigVideoConfig(
             value.optBoolean("enabled"), value.optString("funding", "credits"),
-            value.optJSONArray("qualities").strings().filter { it in setOf("standard", "pro", "edit-standard", "human-recast", PROMPT_EDIT) }, value,
+            value.optJSONArray("qualities").strings().filter { it in setOf("standard", "pro", "edit-standard", "human-recast", PROMPT_EDIT, REFERENCE_PAIR) }, value,
         )
     }
 }
@@ -59,8 +66,16 @@ data class RigQuoteRequest(
     val steadyCamera: Boolean = false,
     val faceId: String? = null,
     val angleIds: List<String> = emptyList(),
+    val sources: List<RigSourceRef> = emptyList(),
+    val durationSeconds: Int? = null,
 ) {
     fun toJson(): JSONObject {
+        if (quality == REFERENCE_PAIR) {
+            require(sources.size == 2 && durationSeconds != null && durationSeconds in 3..30)
+            require(prompt.trim().length in 1..1900)
+            return JSONObject().put("quality", REFERENCE_PAIR).put("sources", JSONArray(sources.map { it.toJson() }))
+                .put("prompt", prompt.trim()).put("durationSeconds", durationSeconds).put("transferPolicy", TEMPORARY_TRANSFER)
+        }
         require(RIG_ID.matches(imageId) && RIG_ID.matches(videoId))
         require(faceId == null || RIG_ID.matches(faceId))
         require(angleIds.size <= 3 && angleIds.all(RIG_ID::matches) && (angleIds.isEmpty() || faceId != null))
@@ -93,7 +108,20 @@ data class RigQuoteRequest(
         }
 
     companion object {
-        fun fromJson(value: JSONObject) = RigQuoteRequest(
+        fun pair(sources: List<RigSourceRef>, prompt: String, seconds: Int) =
+            RigQuoteRequest("", "", REFERENCE_PAIR, prompt, sources = sources, durationSeconds = seconds)
+
+        fun fromJson(value: JSONObject): RigQuoteRequest {
+            if (value.optString("quality") == REFERENCE_PAIR) {
+                require(value.getString("transferPolicy") == TEMPORARY_TRANSFER)
+                val sources = value.getJSONArray("sources")
+                require(sources.length() == 2)
+                return pair((0..1).map {
+                    val source = sources.getJSONObject(it)
+                    RigSourceRef(source.getString("id"), source.getString("kind"))
+                }, value.getString("prompt"), value.getInt("durationSeconds")).also { it.toJson() }
+            }
+            return RigQuoteRequest(
             imageId = value.getString("imageId"),
             videoId = value.getString("videoId"),
             quality = value.getString("quality"),
@@ -102,7 +130,8 @@ data class RigQuoteRequest(
             steadyCamera = value.optBoolean("steadyCamera"),
             faceId = if (value.isNull("faceId")) null else value.getString("faceId"),
             angleIds = value.optJSONArray("angleIds").strings(),
-        )
+            )
+        }
     }
 }
 
@@ -129,7 +158,7 @@ data class RigQuote(
             val approval = value.getString("approvalToken")
             val intent = value.getString("idempotencyKey")
             val duration = value.getDouble("durationSeconds")
-            val edit = request.quality in setOf("edit-standard", "human-recast", PROMPT_EDIT)
+            val edit = request.quality in setOf("edit-standard", "human-recast", PROMPT_EDIT, REFERENCE_PAIR)
             require(configuredFunding in setOf("credits", "owner-provider", "sponsored"))
             val funding = value.optString("funding", configuredFunding)
             require(funding == configuredFunding)
@@ -137,7 +166,8 @@ data class RigQuote(
             require(duration.isFinite() && duration >= 3 && duration <= if (request.quality in setOf("edit-standard", "human-recast")) 15 else 30)
             require(request.quality != "human-recast" || duration >= 5)
             require(value.getInt("billedSeconds") == kotlin.math.ceil(duration).toInt())
-            require(if (request.quality == PROMPT_EDIT) value.optString("quality") == PROMPT_EDIT else !value.has("quality") || value.getString("quality") == request.quality)
+            require(request.quality != REFERENCE_PAIR || duration == request.durationSeconds?.toDouble())
+            require(if (request.quality in setOf(PROMPT_EDIT, REFERENCE_PAIR)) value.optString("quality") == request.quality else !value.has("quality") || value.getString("quality") == request.quality)
             require(!edit || value.optString("transferPolicy") == TEMPORARY_TRANSFER)
             require(edit || !value.has("transferPolicy"))
             require(request.quality != "human-recast" || value.optString("outputResolution") == "1080P")

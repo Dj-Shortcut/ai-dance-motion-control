@@ -40,7 +40,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
             val query = path.substringAfter('?', "")
             if ('?' in path && query.isEmpty()) return false
             if (query.isNotEmpty()) {
-                val knownQuery = plain == "/video-config" && query == "promptEdit=1" ||
+                val knownQuery = plain == "/video-config" && query in setOf("promptEdit=1", "referencePair=1") ||
                     plain == "/payments/google-play/status" && Regex("^intentId=[a-f0-9-]{36}$").matches(query)
                 if (!knownQuery) return false
             }

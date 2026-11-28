@@ -76,7 +76,7 @@ find("Language")
 find("Make a video")
 capture("04-english-after-cold-start")
 tap("Make a video")
-find("Choose your image.")
+find("Choose your files.")
 print("Passed Dutch to English, cold start persisted English, and the next screen is accessible.")
 PY
 
@@ -92,6 +92,7 @@ if [[ -n ${3:-} ]]; then
             failed=1
         fi
     }
+    run_group "$app_tests.ReferencePairFlowTest" reference-pair-flows 4
     run_group "$app_tests.PromptEditFlowTest" prompt-edit-flows 2
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
     run_group "$english_tests" english-workflows 15

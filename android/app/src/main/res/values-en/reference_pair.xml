@@ -1,0 +1,17 @@
+<resources>
+    <string name="pair_intro_title">Make your video.</string>
+    <string name="pair_intro_body">Choose two files and describe what to make with them.</string>
+    <string name="pair_source_a">Source A</string>
+    <string name="pair_source_b">Source B</string>
+    <string name="pair_choose">Choose your files.</string>
+    <string name="pair_choose_help">Each source can be a photo or a video.</string>
+    <string name="pair_settings">Choose the duration.</string>
+    <string name="pair_settings_help">Set the length of your result. For videos you can also select the clip to use.</string>
+    <string name="pair_output_seconds">Result length · %1$d seconds</string>
+    <string name="pair_prompt">What should happen with source A and source B?</string>
+    <string name="pair_crop_a">Crop source A</string>
+    <string name="pair_crop_b">Crop source B</string>
+    <string name="pair_other_too_long">First shorten the other clip to 27 seconds or less.</string>
+    <string name="pair_need_both">Choose both files.</string>
+    <string name="pair_format">Check both sources. Each video clip must be 3 to 30 seconds, with a maximum of 30 seconds in total.</string>
+</resources>

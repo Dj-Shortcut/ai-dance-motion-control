@@ -41,11 +41,12 @@ data class RigScreenState(
     val providerBalance: RigProviderBalance? = null, val providerBalanceLoading: Boolean = false,
     val subject: NativeMediaSource? = null, val motion: NativeMediaSource? = null,
     val subjectRevision: Long = 0,
+    val sourceAStartMs: Long = 0, val sourceASeconds: Int = 5, val sourceBSeconds: Int = 5,
     val frameMs: Long = 0, val startMs: Long = 0, val duration: Int = 5,
     val subjectCrop: NormalizedCrop = NormalizedCrop.FULL, val motionCrop: NormalizedCrop = NormalizedCrop.FULL,
     val face: NativeMediaSource? = null, val angles: List<NativeMediaSource> = emptyList(),
     // A null quality keeps an explicit in-video selection until account capabilities are known.
-    val quality: String? = PROMPT_EDIT, val prompt: String = "", val keepSound: Boolean = true,
+    val quality: String? = REFERENCE_PAIR, val prompt: String = "", val keepSound: Boolean = true,
     val trial: Boolean = false, val busy: Boolean = false, val stage: String = "", val progress: Int? = null,
     val error: String? = null, val quote: RigQuote? = null, val job: RigJob? = null,
     val pendingSubmission: Boolean = false,
@@ -61,8 +62,9 @@ data class RigScreenState(
     val startPhotoPreview: NativeMediaSource? = null,
 ) {
     val placementAvailable: Boolean get() = config == null || (config.enabled && quality in config.qualities)
+    val paired: Boolean get() = quality == REFERENCE_PAIR
     val prompted: Boolean get() = quality == PROMPT_EDIT
-    val inVideo: Boolean get() = prompted || quality == null || quality == "human-recast" || quality == "edit-standard"
+    val inVideo: Boolean get() = paired || prompted || quality == null || quality == "human-recast" || quality == "edit-standard"
 
     val fragmentIssue: String? get() = when {
         quality != "human-recast" || motion == null || !placementAvailable -> null
@@ -181,6 +183,7 @@ class RigViewModel internal constructor(
                 quote = if (uncertain) null else it.quote,
                 pendingSubmission = uncertain,
                 error = if (uncertain) "De ontvangst van je videoaanvraag is nog niet bevestigd. Controleer de status."
+                        else if (error is RigApiException && error.code == "reference_pair_format") "Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden."
                         else error.message?.take(350) ?: "Dit lukte niet. Probeer het opnieuw.",
             )
         }
@@ -329,6 +332,20 @@ class RigViewModel internal constructor(
     }
     fun frame(value: Long) = change { it.copy(frameMs = selectedFrame(it.subject, value)) }
     fun timing(start: Long, duration: Int) = change { it.copy(startMs = start, duration = duration.coerceIn(if(it.quality == "human-recast") 6 else 3, maxClipSeconds(it.quality))) }
+    fun sourceTiming(first: Boolean, start: Long, seconds: Int) = change {
+        val source = if (first) it.subject else it.motion
+        val other = if (first) it.motion else it.subject
+        val otherSeconds = if (first) it.sourceBSeconds else it.sourceASeconds
+        if (!it.paired || source?.isVideo != true) return@change it
+        val maxSeconds = minOf((source.durationMs / 1000).toInt(), 30 - if (other?.isVideo == true) otherSeconds else 0)
+        val length = seconds.coerceIn(3, maxSeconds)
+        val offset = start.coerceIn(0L, source.durationMs - RigMediaLimits.exportLengthMs(length))
+        if (first) it.copy(sourceAStartMs = offset, sourceASeconds = length) else it.copy(startMs = offset, sourceBSeconds = length)
+    }
+    fun outputDuration(seconds: Int) = change {
+        val length = seconds.coerceIn(3, 30)
+        it.copy(duration = length, trial = it.trial && length > 5)
+    }
     fun crop(subject: Boolean, crop: NormalizedCrop) = change { if (subject) it.copy(subjectCrop = crop) else it.copy(motionCrop = crop) }
     fun removeReference(index: Int) = change { if (index < 0) it.copy(face = null, angles = emptyList()) else it.copy(angles = it.angles.filterIndexed { n, _ -> n != index }) }
     fun history(visible: Boolean) { mutable.update { it.copy(showHistory = visible) }; if (visible) work("Video’s ophalen") { val jobs = repository.recent(); mutable.update { it.copy(history = jobs) } } }
@@ -336,6 +353,25 @@ class RigViewModel internal constructor(
     fun select(uri: Uri, target: String) = work("Bestand openen") {
         runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         val source = media.inspect(uri)
+        if (mutable.value.paired && target in setOf("subject", "motion")) {
+            if (source.isVideo) RigMediaLimits.requireMotionLength(source.durationMs, REFERENCE_PAIR)
+            mutable.update { current ->
+                val first = target == "subject"
+                val other = if (first) current.motion else current.subject
+                val otherLength = if (first) current.sourceBSeconds else current.sourceASeconds
+                // Both clips keep their own cuts; replacing one input never shortens the other silently.
+                val remaining = 30 - if (other?.isVideo == true) otherLength else 0
+                check(!source.isVideo || remaining >= 3) { "Verkort eerst het andere fragment tot maximaal 27 seconden." }
+                val length = if (source.isVideo) minOf(remaining, (source.durationMs / 1000).toInt(), 5) else 5
+                if (first) current.copy(subject = source, subjectRevision = current.subjectRevision + 1, subjectCrop = NormalizedCrop.FULL,
+                    frameMs = 0, sourceAStartMs = 0, sourceASeconds = length, quote = null)
+                else current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, sourceBSeconds = length, quote = null)
+            }
+            fullPrepared = null
+            restoredFullRequest = null
+            persistDraft()
+            return@work
+        }
         if (target == "motion") {
             check(source.isVideo) { "Kies een bewegingsvideo." }
             RigMediaLimits.requireMotionLength(source.durationMs, mutable.value.quality)
@@ -469,7 +505,12 @@ class RigViewModel internal constructor(
         }
         val state = mutable.value
         if (state.session?.userId != session.userId || state.config != config) return
-        val resolved = if (state.quality == null && config.videoEditQuality != null) state.withQuality(config.videoEditQuality) else state
+        val resolved = when {
+            state.subject == null && state.motion == null && state.prompt.isEmpty() && config.enabled && REFERENCE_PAIR in config.qualities -> state.withQuality(REFERENCE_PAIR)
+            state.paired && REFERENCE_PAIR !in config.qualities && state.subject == null && state.motion == null -> state.withQuality(PROMPT_EDIT)
+            state.quality == null && config.videoEditQuality != null -> state.withQuality(config.videoEditQuality)
+            else -> state
+        }
         val needsFragment = restoredFullRequest == null && resolved.fragmentIssue != null
         val next = if (resolved.step == 3 && (!resolved.placementAvailable || needsFragment)) resolved.copy(step = 2) else resolved
         if (next != state) {
@@ -520,6 +561,29 @@ class RigViewModel internal constructor(
             mutable.update { it.copy(stage = "Je volledige video berekenen") }
             readyQuote(repository.quote(request.copy(prompt = s.prompt), session), false, session,
                 s.subject.takeIf { request.quality == "human-recast" })
+            return@work
+        }
+        if (quality == REFERENCE_PAIR) {
+            val selected = listOfNotNull(s.subject, s.motion)
+            check(selected.size == 2) { "Kies beide bestanden." }
+            val refs = selected.mapIndexed { index, source ->
+                val crop = if (index == 0) s.subjectCrop else s.motionCrop
+                if (source.isVideo) {
+                    val start = if (index == 0) s.sourceAStartMs else s.startMs
+                    val seconds = if (index == 0) s.sourceASeconds else s.sourceBSeconds
+                    val clip = media.prepareMotion(source, start, seconds, crop) { progress -> mutable.update { it.copy(progress = progress) } }
+                    RigSourceRef(repository.upload("video", clip.file, clip.durationSeconds, clip.hasAudio, session), "video")
+                } else {
+                    val photo = media.prepareImage(source, crop)
+                    RigSourceRef(repository.upload("image", photo.file, session = session), "image")
+                }
+            }
+            val trial = s.trial && s.duration > 5
+            mutable.update { it.copy(stage = "Je prijs berekenen", progress = null) }
+            val quote = repository.quote(RigQuoteRequest.pair(refs, s.prompt, if (trial) 5 else s.duration), session)
+            if (trial) repository.saveDraft(JSONObject().put("trialQuoteId", quote.id)
+                .put("quality", REFERENCE_PAIR).put("fullDurationSeconds", s.duration), session)
+            readyQuote(quote, trial, session, null)
             return@work
         }
         val subject = s.subject ?: error("Kies je foto of een beeld uit je eigen video.")
@@ -690,13 +754,23 @@ class RigViewModel internal constructor(
         val request = RigQuoteRequest.fromJson(draft.getJSONObject("request"))
         check(!draft.optBoolean("cleanup")) { "Dit fragment gebruikt een verwerking die nog niet in Android beschikbaar is. Open het op de website." }
         val assets = draft.getJSONObject("assets")
-        val videoPath = assets.getJSONObject("video").getString("path")
+        val pairAssets = if (request.quality == REFERENCE_PAIR) assets.getJSONArray("sources") else null
+        if (pairAssets != null) require(pairAssets.length() == 2)
+        val refs = if (pairAssets != null) request.sources else listOf(RigSourceRef(request.imageId, "image"), RigSourceRef(request.videoId, "video"))
+        val videoPath = (pairAssets?.getJSONObject(1) ?: assets.getJSONObject("video")).getString("path")
         val match = Regex("^/api/(?:native/)?video-drafts/([a-f0-9-]{36})/assets/([a-f0-9-]{36})$").matchEntire(videoPath) ?: error("Dit bewaarde fragment kon niet worden gecontroleerd.")
-        check(match.groupValues[2] == request.videoId)
+        check(match.groupValues[2] == refs[1].id)
         val draftId = match.groupValues[1]
-        val imageFile = repository.downloadDraftAsset(draftId, request.imageId, "image", session)
-        val videoFile = repository.downloadDraftAsset(draftId, request.videoId, "video", session)
-        val subject = media.inspect(Uri.fromFile(imageFile)); val motion = media.inspect(Uri.fromFile(videoFile))
+        val sources = refs.mapIndexed { index, ref ->
+            if (pairAssets != null) {
+                val saved = pairAssets.getJSONObject(index)
+                require(saved.getString("id") == ref.id && saved.getString("kind") == ref.kind)
+            }
+            media.inspect(Uri.fromFile(repository.downloadDraftAsset(draftId, ref.id, ref.kind, session))).also {
+                require(it.isVideo == (ref.kind == "video"))
+            }
+        }
+        val (subject, motion) = sources
         val face = request.faceId?.let { media.inspect(Uri.fromFile(repository.downloadDraftAsset(draftId, it, "face", session))) }
         val angles = request.angleIds.map { media.inspect(Uri.fromFile(repository.downloadDraftAsset(draftId, it, "angle", session))) }
         currentCoroutineContext().ensureActive()
@@ -704,7 +778,9 @@ class RigViewModel internal constructor(
         restoredFullRequest = request
         mutable.update {
             val supported = it.config?.let { config -> config.enabled && request.quality in config.qualities } == true
-            it.copy(subject = subject, motion = motion, face = face, angles = angles, duration = draft.getInt("selectedSeconds"), startMs = 0, frameMs = 0, subjectCrop = NormalizedCrop.FULL, motionCrop = NormalizedCrop.FULL, prompt = request.prompt, quality = request.quality, keepSound = request.keepSound, trial = false, quote = null, step = if (supported) 3 else 2, result = null, job = null, fullAvailable = false, refiningJobId = null)
+            it.copy(subject = subject, motion = motion, face = face, angles = angles, duration = draft.getInt("selectedSeconds"), startMs = 0, frameMs = 0,
+                sourceAStartMs = 0, sourceASeconds = (subject.durationMs / 1000).toInt().coerceIn(3, 30),
+                sourceBSeconds = (motion.durationMs / 1000).toInt().coerceIn(3, 30), subjectCrop = NormalizedCrop.FULL, motionCrop = NormalizedCrop.FULL, prompt = request.prompt, quality = request.quality, keepSound = request.keepSound, trial = false, quote = null, step = if (supported) 3 else 2, result = null, job = null, fullAvailable = false, refiningJobId = null)
         }
         persistDraft()
     }
@@ -729,7 +805,7 @@ class RigViewModel internal constructor(
         }
     }
     fun newVideo() = change {
-        it.copy(quality = PROMPT_EDIT, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
+        it.copy(quality = if (it.config == null || REFERENCE_PAIR in it.config.qualities) REFERENCE_PAIR else PROMPT_EDIT, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
             refiningJobId = null, canRefineReference = false, rejectedReference = null)
     }
     private fun work(stage: String, block: suspend () -> Unit) {
@@ -749,6 +825,7 @@ class RigViewModel internal constructor(
     private fun draftSnapshot(s: RigScreenState): JSONObject =
         JSONObject().put("expiresAt", System.currentTimeMillis() + 86400000)
             .put("subject", s.subject?.uri?.toString()).put("motion", s.motion?.uri?.toString())
+            .put("sourceAStartMs", s.sourceAStartMs).put("sourceASeconds", s.sourceASeconds).put("sourceBSeconds", s.sourceBSeconds)
             .put("frameMs", s.frameMs).put("startMs", s.startMs).put("duration", s.duration).put("step", s.step.coerceIn(0,3))
             .put("subjectCrop", cropJson(s.subjectCrop)).put("motionCrop", cropJson(s.motionCrop))
             .put("prompt", s.prompt).put("quality", s.quality ?: JSONObject.NULL).put("keepSound", s.keepSound).put("trial", s.trial)
@@ -778,10 +855,11 @@ class RigViewModel internal constructor(
         val keepPreviousModel = restoredFullRequest != null || recovery != null ||
             d.optString("refiningJobId").takeIf { !d.isNull("refiningJobId") }?.matches(RIG_ID) == true
         val promptEditing = mutable.value.config?.qualities?.contains(PROMPT_EDIT) == true
-        val quality = restoredFullRequest?.quality ?: if (promptEditing && !keepPreviousModel) PROMPT_EDIT else existingQuality
+        val quality = restoredFullRequest?.quality ?: if (existingQuality != REFERENCE_PAIR && promptEditing && !keepPreviousModel) PROMPT_EDIT else existingQuality
         mutable.update {
             val restored = it.copy(step = if (hasSelection) d.optInt("step",1) else 0, subject = subject, motion = motion,
                 face = face, angles = if(face!=null) angles else emptyList(), frameMs = selectedFrame(subject, d.optLong("frameMs")),
+                sourceAStartMs = d.optLong("sourceAStartMs"), sourceASeconds = d.optInt("sourceASeconds", 5), sourceBSeconds = d.optInt("sourceBSeconds", 5),
                 startMs = if (originalMotion == null) 0L else d.optLong("startMs"), duration = d.optInt("duration",5),
                 subjectCrop = if (original == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("subjectCrop")),
                 motionCrop = if (originalMotion == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("motionCrop")),

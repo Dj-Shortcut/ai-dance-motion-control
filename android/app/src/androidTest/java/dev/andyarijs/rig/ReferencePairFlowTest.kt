@@ -1,0 +1,157 @@
+package dev.andyarijs.rig
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.andyarijs.rig.data.REFERENCE_PAIR
+import dev.andyarijs.rig.data.TEMPORARY_TRANSFER
+import kotlinx.coroutines.launch
+import okhttp3.Request
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Real Compose/editor/export/HTTP body on Android, with the server and provider isolated. */
+@RunWith(AndroidJUnit4::class)
+class ReferencePairFlowTest : DutchRigUiTest() {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun twoPhotos() = exercise("image", "image")
+    @Test fun photoThenVideo() = exercise("image", "video")
+    @Test fun videoThenPhoto() = exercise("video", "image")
+    @Test fun twoVideos() = exercise("video", "video")
+
+    private fun exercise(first: String, second: String) {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val dir = Files.createTempDirectory(instrument.targetContext.cacheDir.toPath(), "two-inputs").toFile()
+        val kinds = listOf(first, second)
+        val prompt = "Use the lighting from B and show A moving slowly to the right."
+        val jobId = "68516dc5-b68a-476a-a497-3e1e30d75e9d"
+        try {
+            val clip = File(dir, "fixture.mp4")
+            instrument.context.assets.open("native-media-fixture.mp4").use { input -> clip.outputStream().use { input.copyTo(it) } }
+            val media = kinds.mapIndexed { index, kind ->
+                if (kind == "video") clip else File(dir, "image-$index.jpg").also { target ->
+                    val bitmap = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(if (index == 0) Color.RED else Color.BLUE)
+                        target.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+                    } finally { bitmap.recycle() }
+                }
+            }
+            val uploaded = CopyOnWriteArrayList<String>()
+            val submissions = AtomicInteger()
+            val draftSaved = AtomicInteger()
+            NativeViewModelFixture(funding = "sponsored", qualities = listOf(REFERENCE_PAIR),
+                assessPhoto = { _, _, _ -> error("An arbitrary source must not trigger person detection") },
+                download = { request -> if (request.url.encodedPath.endsWith("/$jobId/video")) clip.readBytes() else null }
+            ) { request ->
+                when (val path = request.url.encodedPath.removePrefix("/api/native")) {
+                    "/assets" -> {
+                        val index = uploaded.size
+                        val kind = request.header("X-Rig-Asset-Kind")
+                        assertEquals(kinds[index], kind)
+                        val buffer = Buffer().also { requireNotNull(request.body).writeTo(it) }
+                        if (kind == "video") {
+                            assertEquals("video/mp4", request.body!!.contentType().toString())
+                            assertEquals(if (index == 0) "4" else "5", request.header("X-Rig-Duration-Seconds"))
+                            buffer.skip(4)
+                            assertEquals("ftyp", buffer.readUtf8(4))
+                        } else {
+                            assertEquals("image/jpeg", request.body!!.contentType().toString())
+                            assertEquals(0xffd8, buffer.readShort().toInt() and 0xffff)
+                        }
+                        uploaded.add("source-$index")
+                        201 to JSONObject().put("status", "ready").put("kind", kind).put("id", uploaded[index])
+                    }
+                    "/generation-quotes" -> {
+                        val input = request.json()
+                        assertEquals(setOf("sources","quality","prompt","durationSeconds","transferPolicy"), input.keys().asSequence().toSet())
+                        assertEquals(REFERENCE_PAIR, input.getString("quality"))
+                        assertEquals(prompt, input.getString("prompt"))
+                        assertEquals(TEMPORARY_TRANSFER, input.getString("transferPolicy"))
+                        assertEquals(5, input.getInt("durationSeconds"))
+                        val sources = input.getJSONArray("sources")
+                        assertEquals(2, sources.length())
+                        kinds.forEachIndexed { index, kind ->
+                            assertEquals(kind, sources.getJSONObject(index).getString("kind"))
+                            assertEquals(uploaded[index], sources.getJSONObject(index).getString("id"))
+                        }
+                        200 to JSONObject().put("id","quote-1").put("quality",REFERENCE_PAIR)
+                            .put("durationSeconds",5).put("billedSeconds",5).put("approvalToken","a".repeat(43))
+                            .put("idempotencyKey","intent-1").put("funding","sponsored")
+                            .put("priceCents",186).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
+                    }
+                    "/video-drafts" -> {
+                        val draft = request.json()
+                        assertEquals("quote-1", draft.getString("trialQuoteId"))
+                        assertEquals(REFERENCE_PAIR, draft.getString("quality"))
+                        assertEquals(9, draft.getInt("fullDurationSeconds"))
+                        draftSaved.incrementAndGet()
+                        201 to JSONObject().put("saved", true).put("expiresAt", System.currentTimeMillis() + 60_000)
+                    }
+                    "/generations" -> {
+                        assertEquals(TEMPORARY_TRANSFER, request.json().getString("transferConsent"))
+                        assertEquals(1, submissions.incrementAndGet())
+                        202 to JSONObject().put("id", jobId).put("state", "queued")
+                    }
+                    "/generations/$jobId" -> 200 to JSONObject().put("id", jobId).put("state", "completed")
+                    "/generations/$jobId/draft" -> 200 to JSONObject().put("available", true)
+                    else -> error("Unexpected request: $path")
+                }
+            }.use { fixture ->
+                compose.setContent {
+                    val scope = rememberCoroutineScope()
+                    RigApp(fixture.model, {}, { scope.launch { fixture.model.confirm(compose.activity) } }, {}, {})
+                }
+                compose.onNodeWithText("Taal").performClick()
+                compose.onNodeWithText("English").performClick()
+                compose.onNodeWithText("Make a video").performClick()
+                compose.onNodeWithText("Choose your files.").assertIsDisplayed()
+                listOf("subject", "motion").forEachIndexed { index, target ->
+                    fixture.onMain { fixture.model.select(Uri.fromFile(media[index]), target) }
+                    fixture.awaitState { !it.busy && (if (index == 0) it.subject else it.motion) != null }
+                }
+                compose.onNodeWithText("Continue").performClick()
+                compose.onNodeWithText("Choose the duration.").assertIsDisplayed()
+                fixture.onMain {
+                    if (first == "video") fixture.model.sourceTiming(true, 1_000, 4)
+                    if (second == "video") fixture.model.sourceTiming(false, 2_000, 5)
+                    fixture.model.outputDuration(9)
+                }
+                compose.onNodeWithText("Continue").performClick()
+                compose.onNodeWithText("See the price").assertIsNotEnabled()
+                compose.onNode(hasSetTextAction()).performTextReplacement(prompt)
+                compose.onNodeWithText("Try a short preview first").performScrollTo().performClick()
+                compose.onNodeWithText("See the price").performClick()
+                val priced = fixture.awaitState { !it.busy && (it.quote != null || it.error != null) }
+                assertNull(priced.error)
+                compose.onNodeWithText("€1.86").assertIsDisplayed()
+                assertEquals(1, draftSaved.get())
+                assertEquals(0, submissions.get())
+                compose.onNodeWithText("Confirm and generate", ignoreCase = true).assertIsNotEnabled()
+                compose.onNode(isToggleable()).performClick()
+                compose.onNodeWithText("Confirm and generate", ignoreCase = true).performClick()
+                val result = fixture.awaitState { it.result != null }
+                assertArrayEquals(clip.readBytes(), result.result!!.readBytes())
+                compose.onNodeWithText("Your video is ready.").assertIsDisplayed()
+                assertEquals(1, submissions.get())
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    private fun Request.json() = JSONObject(Buffer().also { requireNotNull(body).writeTo(it) }.readUtf8())
+}

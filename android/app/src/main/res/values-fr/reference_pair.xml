@@ -1,0 +1,17 @@
+<resources>
+    <string name="pair_intro_title">Créez votre vidéo.</string>
+    <string name="pair_intro_body">Choisissez deux fichiers et décrivez ce que vous voulez créer.</string>
+    <string name="pair_source_a">Source A</string>
+    <string name="pair_source_b">Source B</string>
+    <string name="pair_choose">Choisissez vos fichiers.</string>
+    <string name="pair_choose_help">Chaque source peut être une photo ou une vidéo.</string>
+    <string name="pair_settings">Choisissez la durée.</string>
+    <string name="pair_settings_help">Réglez la durée du résultat. Pour chaque vidéo, vous pouvez aussi choisir un extrait.</string>
+    <string name="pair_output_seconds">Durée du résultat · %1$d secondes</string>
+    <string name="pair_prompt">Que voulez-vous faire avec la source A et la source B ?</string>
+    <string name="pair_crop_a">Recadrer la source A</string>
+    <string name="pair_crop_b">Recadrer la source B</string>
+    <string name="pair_other_too_long">Ramenez d’abord l’autre extrait à 27 secondes maximum.</string>
+    <string name="pair_need_both">Choisissez les deux fichiers.</string>
+    <string name="pair_format">Vérifiez les deux sources. Chaque extrait vidéo doit durer entre 3 et 30 secondes, pour un total de 30 secondes maximum.</string>
+</resources>

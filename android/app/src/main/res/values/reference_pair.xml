@@ -1,0 +1,17 @@
+<resources>
+    <string name="pair_intro_title">Maak je video.</string>
+    <string name="pair_intro_body">Kies twee bestanden en beschrijf wat je ermee wilt maken.</string>
+    <string name="pair_source_a">Bron A</string>
+    <string name="pair_source_b">Bron B</string>
+    <string name="pair_choose">Kies je bestanden.</string>
+    <string name="pair_choose_help">Elke bron mag een foto of een video zijn.</string>
+    <string name="pair_settings">Kies de duur.</string>
+    <string name="pair_settings_help">Stel de lengte van je resultaat in. Bij video’s kun je ook je fragment kiezen.</string>
+    <string name="pair_output_seconds">Lengte van het resultaat · %1$d seconden</string>
+    <string name="pair_prompt">Wat moet er met bron A en bron B gebeuren?</string>
+    <string name="pair_crop_a">Bron A bijsnijden</string>
+    <string name="pair_crop_b">Bron B bijsnijden</string>
+    <string name="pair_other_too_long">Verkort eerst het andere fragment tot maximaal 27 seconden.</string>
+    <string name="pair_need_both">Kies beide bestanden.</string>
+    <string name="pair_format">Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden.</string>
+</resources>
