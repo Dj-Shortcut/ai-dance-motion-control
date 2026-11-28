@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.andyarijs.rig.data.REFERENCE_PAIR
@@ -98,8 +101,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         assertEquals(REFERENCE_PAIR, input.getString("quality"))
                         assertEquals(prompt, input.getString("prompt"))
                         assertEquals(TEMPORARY_TRANSFER, input.getString("transferPolicy"))
-                        val seconds = if (quoteDurations.isEmpty()) 5 else 9
-                        assertEquals(seconds, input.getInt("durationSeconds"))
+                        val seconds = input.getInt("durationSeconds")
                         quoteDurations.add(seconds)
                         val sources = input.getJSONArray("sources")
                         assertEquals(2, sources.length())
@@ -171,10 +173,16 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                 compose.onNodeWithText("Continue").performClick()
                 compose.onNodeWithText("See the price").assertIsNotEnabled()
                 compose.onNode(hasSetTextAction()).performTextReplacement(prompt)
-                compose.onNodeWithText("Try a short preview first").performScrollTo().performClick()
+                val window = compose.activity.window
+                val ime = WindowInsetsCompat.Type.ime()
+                compose.runOnIdle { WindowCompat.getInsetsController(window, window.decorView).hide(ime) }
+                compose.waitUntil(5_000) { ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(ime) == false }
+                compose.onNodeWithText("Try a short preview first").performScrollTo()
+                    .assertIsDisplayed().performClick().assertIsSelected()
                 compose.onNodeWithText("See the price").performClick()
                 val priced = fixture.awaitState { !it.busy && (it.quote != null || it.error != null) }
                 assertNull(priced.error)
+                assertEquals(listOf(5), quoteDurations)
                 compose.onNodeWithText("€1.86").assertIsDisplayed()
                 assertEquals(1, draftSaved.get())
                 assertEquals(0, submissions.get())
