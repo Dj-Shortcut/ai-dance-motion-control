@@ -1,4 +1,5 @@
 import {socialLoginCopy} from './social-login-ui.mjs';
+import {CONNECTOR_CLIENTS,connectorAuthorizationRequest} from './connector-oauth.mjs';
 import {socialPolicy} from './social-policy.mjs';
 import {sitesProtocolConfig} from './sites-bridge-protocol.mjs';
 import {socialProviders, socialAuthorizeUrl, socialExchange} from './social-providers.mjs';
@@ -33,6 +34,27 @@ export function enabledSocialProviders(env,{allowPilot=false}={}) {
       env.RIG_PRODUCTION_BRIDGE_ORIGIN !== productionBridge || !socialCookieReady(env) ||
       !sitesProtocolConfig({...env,RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_SITES_BRIDGE_KEY:env.RIG_PRODUCTION_SITES_BRIDGE_KEY})) return [];
   return socialProviders(env).filter(provider=>policy.mode==='public' || provider==='google');
+}
+
+async function hasPilotTicket(req,env,pilotUserId) {
+  if (!pilotUserId || new URL(req.url).origin!==productionSite) return false;
+  const ticket=await readSocialTransactionCookie(env,productionSite,req.headers.get('cookie'),'pilot');
+  return ticket?.userId===pilotUserId;
+}
+
+export async function connectorSignInProviders(req,env,tx) {
+  const {pilotUserId}=socialPolicy(env);
+  const allowPilot=tx.clientId===CONNECTOR_CLIENTS.hosted && await hasPilotTicket(req,env,pilotUserId);
+  return enabledSocialProviders(env,{allowPilot});
+}
+
+function pilotSignInReturn(back,env) {
+  if (back==='/') return true;
+  if (env.RIG_CONNECTOR_ENABLED!=='yes' || !validReturn(back,productionSite)) return false;
+  const url=new URL(back,productionSite);
+  if (url.pathname!=='/connect/authorize') return false;
+  const tx=connectorAuthorizationRequest(url.searchParams,{bridgeOrigin:env.RIG_PRODUCTION_BRIDGE_ORIGIN});
+  return tx?.clientId===CONNECTOR_CLIENTS.hosted;
 }
 
 function language(header) {
@@ -197,10 +219,9 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
   }
   if (!choices.length) return failure(404);
   const callback = provider => origin+'/auth/callback/'+provider;
-  const pilotTicket=pilotUserId ? await readSocialTransactionCookie(env,origin,cookieHeader,'pilot') : null;
-  const pilotBrowser=Boolean(pilotUserId && pilotTicket?.userId===pilotUserId);
+  const pilotBrowser=await hasPilotTicket(req,env,pilotUserId);
   const pilotHost=ctx=>signedAccount(ctx) && ctx.authSource==='sites' && ctx.userId===pilotUserId;
-  const permittedTx=tx=>tx?.pilotUserId===pilotUserId && (!pilotUserId || tx.linkHash!==null || pilotBrowser);
+  const permittedTx=tx=>tx?.pilotUserId===pilotUserId && (!pilotUserId || tx.linkHash!==null || (pilotBrowser && pilotSignInReturn(tx.returnTo,env)));
   const currentAccount=()=>lookup(()=>context(req,env,{pilotAdmission:Boolean(pilotUserId)}));
   const sameSitePost = () => req.method==='POST' && !url.search && strictOrigin(req,origin);
   try {
@@ -231,13 +252,17 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (!choices.includes(start[2])) return failure(404);
       if (!sameSitePost()) return failure(403);
       const params=await readForm(req,4096);
-      if (!exact(params,['return_to']) || !validReturn(params.get('return_to'),origin)) return failure();
+      const returnTo=params.get('return_to');
+      if (!exact(params,['return_to']) || !validReturn(returnTo,origin)) return failure();
       const ctx=await currentAccount(), linking=start[1]==='link';
-      if (pilotUserId && (linking ? !pilotHost(ctx) || params.get('return_to')!=='/auth/methods' : !pilotBrowser || params.get('return_to')!=='/')) return failure(403);
+      if (pilotUserId) {
+        const allowed=linking ? pilotHost(ctx) && returnTo==='/auth/methods' : pilotBrowser && pilotSignInReturn(returnTo,env);
+        if (!allowed) return failure(403);
+      }
       if (linking && !signedAccount(ctx)) return failure(401);
       if (!linking && ctx) return page(lang,t.signed,'<a href="/auth/methods">'+t.methods+'</a>',409);
       const tx={provider:start[2],phase:'authorize',state:randomSocialToken(),nonce:randomSocialToken(),verifier:randomSocialToken(),
-        returnTo:params.get('return_to'),linkHash:linking?ctx.subjectHash:null,...(pilotUserId?{pilotUserId}:{})};
+        returnTo,linkHash:linking?ctx.subjectHash:null,...(pilotUserId?{pilotUserId}:{})};
       return redirect(await authorizeUrl(tx.provider,env,{...tx,redirectUri:callback(tx.provider)}),
         [await makeSocialTransactionCookie(env,origin,tx),clearSocialTransactionCookie('complete')]);
     }

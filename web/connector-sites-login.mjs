@@ -1,11 +1,11 @@
-import {enabledSocialProviders,socialSignInPage} from './social-login.mjs';
+import {connectorSignInProviders,socialSignInPage} from './social-login.mjs';
 // Consent page for linking an assistant (Claude) to an existing RIG account.
 // It runs only on the Sites host, where the platform authenticates the account.
 // A browser never supplies a user ID, scope or token lifetime, and a code can
 // only be returned to an allow-listed redirect of the registered client.
-import {connectorClientRedirect,connectorRedirectKind,validConnectorChallenge,CONNECTOR_CODE_TTL} from './connector-oauth.mjs';
+import {connectorAuthorizationRequest,CONNECTOR_CONSENT_FIELDS,connectorRedirectKind,validConnectorChallenge,CONNECTOR_CODE_TTL} from './connector-oauth.mjs';
 const USER=/^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const FIELDS=['client_id','redirect_uri','code_challenge','state'];
+export {connectorAuthorizationRequest} from './connector-oauth.mjs';
 const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const copy={
  nl:{
@@ -64,17 +64,6 @@ function guidePage(lang,bridgeOrigin){
  const steps=g.steps.map((step,index)=>'<li>'+step+(index===1?'<code class="account-reference server-url">'+address+'</code>':'')+'</li>').join('');
  return page(lang,'<h1>'+g.title+'</h1><p>'+g.lead+'</p><p><small>'+g.test+'</small></p><ol>'+steps+'</ol><h2>'+g.try+'</h2><ul>'+g.examples.map(example=>'<li>'+example+'</li>').join('')+'</ul><p><small>'+g.limits+'</small></p><a class="primary" href="/">'+g.open+'</a>');
 }
-// Returns the validated transaction, or null. Unknown parameters are ignored;
-// a repeated or malformed known parameter rejects the whole request.
-export function connectorAuthorizationRequest(params,{bridgeOrigin,requireResponseType=true}={}){
- for(const key of [...FIELDS,'response_type','code_challenge_method','scope','resource'])if(params.getAll(key).length>1)return null;
- if(requireResponseType&&(params.get('response_type')!=='code'||params.get('code_challenge_method')!=='S256'))return null;
- const clientId=params.get('client_id'),redirectUri=params.get('redirect_uri'),challenge=params.get('code_challenge'),state=params.get('state')??'';
- if(typeof clientId!=='string'||!connectorClientRedirect(clientId,redirectUri)||!validConnectorChallenge(challenge)||state.length>512||/[\u0000-\u001f\u007f]/.test(state))return null;
- const scope=params.get('scope');if(scope!==null&&(scope.length>200||!/^[\x21\x23-\x5b\x5d-\x7e ]*$/.test(scope)))return null;
- const resource=params.get('resource');if(resource!==null&&resource!==bridgeOrigin+'/mcp')return null;
- return {clientId,redirectUri,challenge,state};
-}
 function returnUrl(tx,values){const url=new URL(tx.redirectUri);for(const [key,value]of Object.entries(values))url.searchParams.set(key,value);if(tx.state)url.searchParams.set('state',tx.state);return url.href;}
 const fields=tx=>Object.entries({client_id:tx.clientId,redirect_uri:tx.redirectUri,code_challenge:tx.challenge,state:tx.state}).map(([key,value])=>'<input type="hidden" name="'+key+'" value="'+escape(value)+'">').join('');
 
@@ -97,7 +86,7 @@ export async function handleConnectorSiteLogin(req,env,{context,readBytes}={}){
   if(!tx)return message('failed','retry',400);
   let ctx;try{ctx=await context(req,env);}catch{return message('unavailable','retryLater',503);}
   if(!ctx){
-   const back=url.pathname+url.search,providers=enabledSocialProviders(env);
+   const back=url.pathname+url.search,providers=await connectorSignInProviders(req,env,tx);
    if(providers.length)return socialSignInPage(lang,providers,back,{title:t.heading,intro:t.signinHelp});
    const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
    return page(lang,'<h1>'+t.signin+'</h1><p>'+t.signinHelp+'</p><a class="primary" href="'+escape(hosted)+'">'+t.withChatGPT+'</a>');
@@ -110,7 +99,7 @@ export async function handleConnectorSiteLogin(req,env,{context,readBytes}={}){
  }
  if(req.method!=='POST'||url.search||req.headers.get('origin')!==url.origin||!['same-origin','none',null].includes(req.headers.get('sec-fetch-site'))||!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return message('failed','retry',400);
  let params;try{if(Number(req.headers.get('content-length'))>4096)return message('failed','retry',400);params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(await readBytes(req.body,4096)));}catch{return message('failed','retry',400);}
- if([...params.keys()].some(key=>!FIELDS.includes(key)))return message('failed','retry',400);
+ if([...params.keys()].some(key=>!CONNECTOR_CONSENT_FIELDS.includes(key)))return message('failed','retry',400);
  const tx=connectorAuthorizationRequest(params,{bridgeOrigin,requireResponseType:false});if(!tx)return message('failed','retry',400);
  try{
   const ctx=await context(req,env);if(!ctx||ctx.session?.mode!=='live')return message('failed','retry',400);

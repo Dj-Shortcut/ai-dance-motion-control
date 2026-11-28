@@ -45,6 +45,18 @@ export function connectorClientRedirect(clientId,redirectUri){
  const kind=connectorRedirectKind(redirectUri);
  return kind!==null&&CONNECTOR_CLIENTS[kind]===clientId;
 }
+export const CONNECTOR_CONSENT_FIELDS=Object.freeze(['client_id','redirect_uri','code_challenge','state']);
+// Returns the validated transaction, or null. Unknown parameters are ignored;
+// a repeated or malformed known parameter rejects the whole request.
+export function connectorAuthorizationRequest(params,{bridgeOrigin,requireResponseType=true}={}){
+ for(const key of [...CONNECTOR_CONSENT_FIELDS,'response_type','code_challenge_method','scope','resource'])if(params.getAll(key).length>1)return null;
+ if(requireResponseType&&(params.get('response_type')!=='code'||params.get('code_challenge_method')!=='S256'))return null;
+ const clientId=params.get('client_id'),redirectUri=params.get('redirect_uri'),challenge=params.get('code_challenge'),state=params.get('state')??'';
+ if(typeof clientId!=='string'||!connectorClientRedirect(clientId,redirectUri)||!validConnectorChallenge(challenge)||state.length>512||/[\u0000-\u001f\u007f]/.test(state))return null;
+ const scope=params.get('scope');if(scope!==null&&(scope.length>200||!/^[\x21\x23-\x5b\x5d-\x7e ]*$/.test(scope)))return null;
+ const resource=params.get('resource');if(resource!==null&&resource!==bridgeOrigin+'/mcp')return null;
+ return {clientId,redirectUri,challenge,state};
+}
 // Registration is stateless: the redirect allow-list above is the control, so
 // a registration can never widen where a code may be sent.
 export function registerConnectorClient(data,{now=Date.now()}={}){
