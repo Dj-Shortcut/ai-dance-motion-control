@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "rig": {
+      "type": "streamable-http",
+      "url": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/mcp?profile=chatgpt-directory",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "resource": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/mcp",
+            "baseScopes": ["resource.invoke"]
+          }
+        }
+      }
+    }
+  }
+}
