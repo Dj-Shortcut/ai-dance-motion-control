@@ -44,7 +44,12 @@ async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}
  async function source(kind,owner=ALICE,mediaBytes){const bytes=mediaBytes??(kind==='image'?image:video),id=crypto.randomUUID(),sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');assets.set(id,{id,kind,bytes,owner,sha256});return id}
  const imageId=await source('image'),videoId=await source('video');
  const media={async fetch(req){mediaCalls++;const u=new URL(req.url);if(req.headers.get('authorization')!=='Bearer '+'x'.repeat(40))return new Response(null,{status:401});
-  if(req.method==='POST'&&u.pathname==='/v1/normalize/image'){const user=req.headers.get('x-rig-user'),id=await source('image',user),a=assets.get(id);return Response.json({id,ownerId:user,kind:'image',mime:'image/jpeg',sha256:a.sha256,size:a.bytes.length,width:360,height:360},{status:201})}
+  if(req.method==='POST'&&['/v1/normalize/image','/v1/normalize/video'].includes(u.pathname)){
+   const kind=u.pathname.endsWith('/image')?'image':'video',owner=req.headers.get('x-rig-user');
+   const id=await source(kind,owner,new Uint8Array(await req.arrayBuffer())),asset=assets.get(id);
+   return Response.json({id,ownerId:owner,kind,mime:kind==='video'?'video/mp4':'image/jpeg',sha256:asset.sha256,size:asset.bytes.length,
+    width:kind==='video'&&editVideo?1280:360,height:kind==='video'&&editVideo?720:360,...(kind==='video'?{durationSeconds:recastVideoDuration??(editVideo?5:4),fps:30}:{})},{status:201});
+  }
   const id=u.pathname.split('/').at(-1),a=assets.get(id);if(!a||req.headers.get('x-rig-user')!==a.owner)return new Response(null,{status:404});return new Response(a.bytes.slice(),{headers:{'content-type':a.kind==='image'?'image/jpeg':'video/mp4','content-length':String(a.bytes.length),'x-rig-asset-kind':a.kind,'x-rig-sha256':a.sha256,'x-rig-width':a.kind==='video'&&editVideo?'1280':'360','x-rig-height':a.kind==='video'&&editVideo?'720':'360',...(a.kind==='video'?{'x-rig-duration-seconds':String(recastVideoDuration??(editVideo?5:4)),'x-rig-fps':'30'}:{})}})}};
  const env={DB:legacy,PRODUCTION_DB:db,BUCKET:{get:(...args)=>bucket.get(...args),head:(...args)=>bucket.head(...args),put:(key,bytes,options)=>{assert.equal(options.onlyIf.get('If-None-Match'),'*');return bucket.put(key,bytes,{...options,onlyIf:{etagDoesNotMatch:'*'}})}},RIG_MEDIA:media,RIG_MEDIA_SECRET:'x'.repeat(40),FAL_KEY:'fake-provider-key',RIG_CLOSED_VIDEO_ENABLED:'yes',RIG_PRICE_STANDARD:'20',RIG_PRICE_PRO:'25',RIG_PRICE_EDIT:'20',RIG_EDIT_ENABLED:'yes',RIG_PRICE_VERSION:'paid-v1',RIG_CLOSED_VIDEO_MAX_CENTS:'800',RIG_CLOSED_VIDEO_MAX_USD_MICROS:'6000000',RIG_PRODUCTION_VIDEO_ENABLED:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',RIG_PRIVATE_SERVICE_ONLY:'yes',MOLLIE_LIVE_API_KEY:'live_fixture',RIG_PRODUCTION_MOLLIE_PROFILE:'pfl_TESTPROFILE',RIG_PRODUCTION_ENVIRONMENT_ID:'prod-fixture',RIG_PRODUCTION_SITE_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',RIG_PRODUCTION_SITE_ORIGIN:SITE,RIG_PRODUCTION_BRIDGE_ORIGIN:BRIDGE,RIG_PRODUCTION_WEBHOOK_URL:BRIDGE+'/api/payments/webhook',RIG_PRODUCTION_PACKAGES:'[{"id":"five","amountCents":500,"credits":500}]'};
  if(owner){env.RIG_PRODUCTION_OWNER_USER_ID=ALICE;await installTestOwnerCredential(db,ALICE);}
@@ -740,10 +745,17 @@ for(const kinds of [['image','image'],['video','video'],['image','video'],['vide
    const bytes=kinds.map((kind,i)=>{
      const base=kind==='image'?f.image:f.video;
      // Give the second normalized media fixture a distinct digest.
-     return i===0?base:new Uint8Array([...base,0,0,0,8,102,114,101,101]);
+     if(i===0)return base;
+     return kind==='image'?Buffer.concat([base.subarray(0,2),Buffer.from([255,254,0,4,111,107]),base.subarray(2)]):Buffer.concat([base,Buffer.from([0,0,0,8,102,114,101,101])]);
    });
    const sources=[];
-   for(const [i,kind] of kinds.entries())sources.push({kind,id:await f.source(kind,ALICE,bytes[i])});
+   for(const [i,kind] of kinds.entries()){
+    const headers={origin:SITE,'content-type':kind==='image'?'image/jpeg':'video/mp4','x-rig-asset-kind':kind,
+      ...(kind==='video'?{'x-rig-duration-seconds':'5','x-rig-keep-sound':'true'}:{})};
+    const uploaded=await handler(new Request(SITE+'/api/assets',{method:'POST',headers,body:bytes[i]}));
+    assert.equal(uploaded.status,201,await uploaded.clone().text());
+    const prepared=await uploaded.json();assert.equal(prepared.kind,kind);sources.push({id:prepared.id,kind});
+   }
    const policy='fal-temporary-links-v1',prompt='Use the colors of B as the lighting for A.';
    const selection={quality:REFERENCE_PAIR,sources,prompt,durationSeconds:4,transferPolicy:policy};
    const response=await f.call(handler,'/api/generation-quotes',selection);
@@ -762,7 +774,7 @@ for(const kinds of [['image','image'],['video','video'],['image','video'],['vide
    const counts={image:0,video:0},labels=[];
    for(const [i,kind] of kinds.entries()){
     const j=counts[kind]++,url=sent.body[kind+'_urls'][j];
-    assert.deepEqual(f.uploadedBytes(url),bytes[i]);
+    assert.deepEqual(f.uploadedBytes(url),new Uint8Array(bytes[i]));
     labels.push('Source '+(i?'B (second)':'A (first)')+' = @'+(kind==='video'?'Video':'Image')+(j+1));
    }
    assert.equal(sent.body.prompt,labels.join('\n')+'\n'+prompt);
