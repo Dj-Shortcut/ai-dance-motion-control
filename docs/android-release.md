@@ -120,7 +120,9 @@ Do not mark a gate complete without its observable evidence. Building locally, d
 
 Op scherm 1 kan een aangemelde, actieve klant een eigen foto kiezen. Bijsnijden gebeurt op het toestel. Bij een bevestigde AI-bewerking gaat de gekozen, verkleinde foto naar de OpenAI Images API. De klant ziet het resultaat voordat die het als startfoto gebruikt. Het fotobudget staat los van de prijs en de bevestiging voor een video.
 
-Het campagnebudget is €167. Elke klant kan maximaal drie gesponsorde bewerkingen gebruiken. Zodra €150 is geboekt, stopt RIG met het aannemen van nieuwe bewerkingen. Van alle klanten op Android en de website samen kan maar één bewerking tegelijk bij OpenAI lopen. Terwijl de prijs daarvan onbekend is, wacht de volgende klant. De €17 marge vangt het verschil op als de laatste toegelaten aanvraag de stopgrens passeert. OpenAI geeft voor die aanvraag geen gegarandeerde maximumprijs.
+OpenAI heeft €167 aan API-tegoed toegekend. Hoeveel daarvan voor startfoto’s beschikbaar is, hangt af van de toewijzing en het verbruik van dat tegoed. De huidige RIG-code gebruikt €167 als vast rekenbedrag en stopt nieuwe fotobewerkingen zodra RIG zelf €150 heeft geboekt. RIG leest daarbij het resterende OpenAI-tegoed niet uit. Er kan voor alle klanten op Android en de website samen één fotobewerking tegelijk lopen. OpenAI geeft vooraf geen gegarandeerde maximumprijs voor de laatste aanvraag.
+
+Deze PR stelt een limiet van drie gesponsorde bewerkingen per klant voor.
 
 Voer in volgorde migraties `0021_start_photos.sql`, `0022_start_photo_budget.sql`, `0023_serialized_photo_edits.sql` en `0024_start_photo_customer_limit.sql` uit. De derde migratie houdt geboekte bedragen bij de overgang in het budget, sluit de oude schrijfroutes en verleent de ene beschikbare plek in dezelfde databasebewerking als de controle op de stopgrens. De vierde telt oude en nieuwe reserveringen per klant en weigert een vierde aanvraag in dezelfde databasebewerking. Twee persoonlijke tests van vóór de campagne staan al voor nul in het campagneboek. Dubbele aanvraag-ID’s mogen geen tweede oproep veroorzaken.
 
