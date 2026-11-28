@@ -420,7 +420,7 @@ class NativeRecoveryTest {
         val result = repository().quote(request)
         assertEquals("human-recast", result.raw.getString("quality"))
         assertEquals("1080P", result.raw.getString("outputResolution"))
-        assertEquals("/api/native/video-config", server.takeRequest().path)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
         val outgoing = server.takeRequest()
         assertEquals("POST", outgoing.method)
         assertEquals("/api/native/generation-quotes", outgoing.path)

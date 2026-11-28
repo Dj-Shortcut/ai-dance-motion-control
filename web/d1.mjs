@@ -1,3 +1,4 @@
+import {isPolledFailure} from './generation-failure.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
 import {createProductionD1GenerationStores} from './production-generation-stores.mjs';
 // D1 storage for RIG-generation. Apply BOTH payments and generation schemas.
@@ -161,7 +162,7 @@ export function createD1GenerationStores(db,{mode,dispatchMode='owner',productio
         return jobFrom(row);
       },
       async markProviderFailed(userId,id,falRequestId,token,reason='provider_failed') {
-        if(!['provider_failed','provider_input_unavailable','provider_subject_not_detected'].includes(reason))throw Error('Invalid failure reason');
+        if(!isPolledFailure(reason))throw Error('Invalid failure reason');
         const now=Date.now();
         const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code=?,finalized_at=?,poll_token=NULL,poll_lease_until=NULL
           WHERE id=? AND user_id=? AND fal_request_id=? AND state='queued' AND poll_token=? AND poll_lease_until>?

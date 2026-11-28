@@ -1,4 +1,5 @@
 import {RECAST_MODEL} from './recast-contract.mjs';
+import {validationFailureCode,statusFailureCode} from './generation-failure.mjs';
 
 // Bound untrusted provider metadata independently of Content-Length and cancel
 // stalled readers on the same deadline as the request. Error bodies remain
@@ -53,25 +54,71 @@ export async function providerBillingRejection(response,{signal,userId,jobId}={}
 }
 export function isProviderBillingRejection(proof,{userId,jobId}={}){return Boolean(proof&&billingRejections.has(proof)&&proof.userId===userId&&proof.jobId===jobId);}
 
-// Only exact observed fal validation rejections are classified terminal.
-// The caller must first verify COMPLETED and matching request_id from the fixed
-// authenticated status URL and fetch this body from that same job's result URL.
-export async function providerInputValidation(response,{signal,requestId,allowInlineEcho=false,model}={}){
- if(response.status!==422 || !/^(?:application\/json|application\/problem\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||'') || typeof requestId!=='string')return false;
- // Some validation responses echo the submitted inline file bytes. Only the
- // exact owned, bounded inline job may read that larger error; it is never
- // logged, stored or returned. Ordinary metadata retains the 64 KiB limit.
- let data;try{data=JSON.parse(await providerText(response,{signal,acceptedStatus:422,limit:allowInlineEcho===true?8*1024*1024:65536}));}catch{return false;}
- if(!data || typeof data!=='object' || Array.isArray(data) || data.request_id!==undefined && data.request_id!==requestId)return false;
- const detail=data.detail;
- if(!Array.isArray(detail) || detail.length!==1)return false;
- const d=detail[0];
- if(!d || typeof d!=='object' || Array.isArray(d) || !Array.isArray(d.loc) || d.loc[0]!=='body')return false;
- if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && d.msg==='None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.')return 'provider_subject_not_detected';
- if(d.type!=='input_value_error' || d.loc.length!==1)return false;
- if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
- if(model==='fal-ai/kling-video/v3/pro/motion-control' && d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
- return false;
+// Only trust a structured error on the direct queue submission or the owned
+// completed request's fixed result URL. Never persist Fal's echoed input or text.
+async function validationReason(response, {signal, requestId, allowInlineEcho, model}) {
+ if(response.status!==422 || response.redirected || !/^(?:application\/json|application\/problem\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||''))return false;
+ let data;
+ try {
+  const body=await providerText(response,{signal,acceptedStatus:422,limit:allowInlineEcho===true?8*1024*1024:65536});
+  const declared=response.headers.get('content-length');
+  if(declared!==null && Number(declared)!==new TextEncoder().encode(body).byteLength)return false;
+  data=JSON.parse(body);
+ }catch{return false;}
+ if(!data || typeof data!=='object' || Array.isArray(data))return false;
+ if(requestId===undefined){
+  if(Object.keys(data).length!==1 || !Object.hasOwn(data,'detail'))return false;
+ }else if(data.request_id!==undefined && data.request_id!==requestId)return false;
+ const entries=data.detail;
+ if(!Array.isArray(entries) || !entries.length || entries.length>64)return false;
+ const valid=entries.every(d=>d && typeof d==='object' && Array.isArray(d.loc) && d.loc[0]==='body' &&
+   d.loc.every(x=>typeof x==='string'||Number.isSafeInteger(x)) &&
+   typeof d.type==='string' && /^[a-z][a-z0-9_.]{0,79}$/.test(d.type) && typeof d.msg==='string' && d.msg.trim().length>0);
+ if(!valid)return false;
+ const reasons=entries.map(d=>{
+  if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && d.msg==='None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.')return 'provider_subject_not_detected';
+  if(d.type==='input_value_error' && d.loc.length===1){
+   if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
+   if(model==='fal-ai/kling-video/v3/pro/motion-control' && d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
+  }
+  return validationFailureCode(d);
+ });
+ return reasons.find(r=>r!=='provider_input_rejected') || 'provider_input_rejected';
+}
+
+export async function providerInputValidation(response,options={}) {
+ if(!ID.test(options.requestId||''))return false;
+ return validationReason(response,options);
+}
+
+// A matching COMPLETED status establishes finality; a separate result read
+// can still provide the actionable reason. Never return free-form status text.
+export async function completedStatusFailure(status,{fetchResult,signal,requestId,allowInlineEcho,model}){
+ const typed=statusFailureCode(status.error_type);
+ const errorTypePresent=typeof status.error_type==='string' && /^[a-z][a-z0-9_]{0,79}$/.test(status.error_type);
+ if(!errorTypePresent && (typeof status.error!=='string' || !status.error.trim()))return null;
+ if(typed && typed!=='provider_input_rejected')return typed;
+ const deadline=AbortSignal.any([signal,AbortSignal.timeout(5000)]);
+ try {
+  const response=await fetchResult(deadline);
+  try {return await providerInputValidation(response,{signal:deadline,requestId,allowInlineEcho,model}) || typed || 'provider_failed';}
+  finally {if(!response.bodyUsed)void response.body?.cancel().catch(()=>{});}
+ }catch{return typed || 'provider_failed';}
+}
+
+const inputRejections=new WeakSet();
+export async function providerSubmissionRejection(response,{signal,userId,jobId,model}={}) {
+ if(response.status!==422)return providerBillingRejection(response,{signal,userId,jobId});
+ if(!ID.test(userId||'')||!ID.test(jobId||''))return null;
+ const code=await validationReason(response,{signal,model});
+ if(!code)return null;
+ const proof=Object.freeze({code,userId,jobId});
+ inputRejections.add(proof);
+ return proof;
+}
+
+export function isProviderSubmissionRejection(proof,identity) {
+ return isProviderBillingRejection(proof,identity) || Boolean(proof && inputRejections.has(proof) && proof.userId===identity.userId && proof.jobId===identity.jobId);
 }
 
 // The model and request ID come from the owned job and its immutable quote.

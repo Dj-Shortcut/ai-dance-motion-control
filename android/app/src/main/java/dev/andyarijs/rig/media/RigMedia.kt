@@ -117,7 +117,7 @@ object RigMediaLimits {
     fun videoPlan(sourceWidth: Int, sourceHeight: Int, sourceDurationMs: Long, startMs: Long, durationSeconds: Int, crop: NormalizedCrop = NormalizedCrop.FULL, minSide: Int = 0, maxDurationSeconds: Int = 30): NativeVideoPlan {
         require(maxDurationSeconds in setOf(15, 30) && durationSeconds in 3..maxDurationSeconds) { "Kies een fragment van 3 tot $maxDurationSeconds seconden." }
         require(startMs >= 0 && startMs <= 3_600_000) { "Kies een geldig beginpunt." }
-        require(minSide == 0 || minSide == 720)
+        require(minSide in setOf(0, 700, 720))
         // The server's minimum three-second transform needs 3.08 s of source.
         // Other clips keep the chosen duration. Never silently shorten a user's selection.
         val length = exportLengthMs(durationSeconds)

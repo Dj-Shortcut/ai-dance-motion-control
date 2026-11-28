@@ -180,13 +180,14 @@ test('fresh paid wallet: verified purchase, owned quote, one reserve, private re
  }finally{await f.mf.dispose()}
 });
 
-for(const resultMode of ['expired result','expired status','unrecognised 422'])test('a closed tester recovers a Kling '+resultMode+' and receives exactly 200 cents once',async()=>{
+for(const resultMode of ['expired result','expired status','unrecognised 422','specific result','detail after status error'])test('a closed tester recovers a Kling '+resultMode+' and receives exactly 200 cents once',async()=>{
  const f=await fixture();
  try{
   const requestId=crypto.randomUUID(),grantId=crypto.randomUUID(),model='fal-ai/kling-video/v3/pro/motion-control';
   await f.db.prepare(`INSERT INTO rig_tester_credit_grants VALUES(?,?,'play-closed-20261125',1,?,?,?,500,?,?,?,?)`).bind(grantId,crypto.randomUUID(),f.env.RIG_PRODUCTION_SITE_ID,BOB,ALICE,'a'.repeat(64),crypto.randomUUID(),'b'.repeat(64),Date.now()).run();
   await f.db.prepare('INSERT INTO rig_ledger(event_id,user_id,delta) VALUES(?,?,500)').bind('promo:tester-credit:'+grantId,ALICE).run();
   const env={...f.env,RIG_PRICE_PRO:'50'};
+  const detailed=resultMode==='specific result'||resultMode==='detail after status error';
   let historyReads=0,historyAvailable=false,queueDown=true;
   const providerFetch=async(url,options)=>{
    const u=new URL(url);
@@ -196,7 +197,8 @@ for(const resultMode of ['expired result','expired status','unrecognised 422'])t
      return Response.json({request_id:requestId});
     }
     if(queueDown)return new Response(null,{status:503});
-    if(u.pathname.endsWith('/status') && resultMode!=='expired status')return Response.json({request_id:requestId,status:'COMPLETED'});
+    if(u.pathname.endsWith('/status') && resultMode!=='expired status')return Response.json({request_id:requestId,status:'COMPLETED',...(resultMode==='detail after status error'?{error:'Validation failed'}:{})});
+    if(detailed)return Response.json({request_id:requestId,detail:[{type:'video_duration_too_long',loc:['body','video_url'],msg:'Too long: https://private.invalid/token',input:'private-input-and-prompt'}]},{status:422});
     if(resultMode==='unrecognised 422')return Response.json({detail:'Unknown validation reason'},{status:422});
     return Response.json({detail:'Not found'},{status:404});
    }
@@ -220,20 +222,25 @@ for(const resultMode of ['expired result','expired status','unrecognised 422'])t
   assert.equal((await f.call(h,path)).status,503);
   assert.equal(historyReads,0);assert.equal(await f.balance(),300);
   queueDown=false;
-  assert.equal((await f.call(h,path)).status,503);
-  assert.equal(await f.balance(),300);
-  historyAvailable=true;
+  if(!detailed){
+   assert.equal((await f.call(h,path)).status,503);
+   assert.equal(await f.balance(),300);
+   historyAvailable=true;
+  }
   const polls=await Promise.all([f.call(h,path),f.call(h,path)]);
   const outcomes=await Promise.all(polls.map(response=>response.json()));
   const terminal=outcomes.find(outcome=>outcome.state==='failed');
-  assert.deepEqual(terminal,{id:job.id,state:'failed',priceCents:200,currency:'EUR',refundConfirmed:true});
+  assert.equal(terminal.id,job.id);assert.equal(terminal.priceCents,200);assert.equal(terminal.currency,'EUR');
+  assert.equal(terminal.failureCode,detailed?'provider_video_too_long':'provider_input_rejected');
+  assert.match(terminal.failureReason.en,detailed?/clip is too long/:/No further details/);
+  assert.equal(typeof terminal.failureReason.fr,'string');assert.doesNotMatch(JSON.stringify(terminal),/private.invalid|private-input-and-prompt/);assert.equal(terminal.refundConfirmed,true);
   assert.ok(outcomes.every(outcome=>outcome.state==='failed' || outcome.state==='processing'));
   assert.equal(await f.balance(),500);
   assert.deepEqual(await (await f.call(h,path)).json(),terminal);
   assert.deepEqual(await (await f.call(h,'/api/generations/recent')).json(),{job:terminal});
   const ledger=await f.db.prepare(`SELECT event_id,delta FROM rig_ledger WHERE user_id=? AND event_id IN (?,?,?) ORDER BY event_id`).bind(ALICE,'release:'+job.id,'reserve:'+job.id,'settle:'+job.id).all();
   assert.deepEqual(ledger.results,[{event_id:'release:'+job.id,delta:200},{event_id:'reserve:'+job.id,delta:-200}]);
-  assert.equal(historyReads,2);assert.equal(f.stats().dispatches,1);
+  assert.equal(historyReads,detailed?0:2);assert.equal(f.stats().dispatches,1);
   assert.equal((await f.db.prepare('SELECT count(*) n FROM rig_generation_costs WHERE job_id=?').bind(job.id).first()).n,1);
  }finally{await f.mf.dispose()}
 });

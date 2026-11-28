@@ -35,7 +35,7 @@ function fixture({withGeneration=false,canShare=false,qualities=['standard','pro
  w.rigRequest=async(path,options={})=>{
   calls.push([path,options]);let data;
   if(path.startsWith('/api/generation-intents/')&&path.endsWith('/reconcile')&&reconcileJob)data=reconcileJob;
-  else if(path==='/api/video-config'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
+  else if(path==='/api/video-config?promptEdit=1'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
   else if(path==='/api/generations/recent')data={job:recentJob};
   else if(path==='/api/payments/balance')data={mode:'live',currency:'EUR',balance:5000};
   else if(path.startsWith('/api/estimate/fal?')){const query=new URL(path,w.location.origin).searchParams,seconds=Number(query.get('duration'));data={quality:query.get('quality'),durationSeconds:seconds,customerProposal:{currency:'EUR',priceCents:Math.ceil(seconds)*40,binding:false}};}
@@ -580,5 +580,32 @@ test('a local recording failure keeps the PC make step and allows retry with the
   assert.equal(f.prepared[0].start,2);assert.equal(f.prepared[0].keepSound,true);
   assert.equal(f.w.rigPreparedMedia().prompt,'Behoud mijn eigen foto en volg de beweging.');
   assert.deepEqual(writePaths(f),[],'retry reaches the existing price consent, without uploads or a paid generation');
+ }finally{f.close();}
+});
+
+test('one photo, one clip and the written instruction reach the reviewed quote; terminal refusal restores the credit message',async()=>{
+ const f=fixture({withGeneration:true,qualities:['standard','pro','prompt-edit'],statusResponse:id=>({id,state:'failed',failureCode:'provider_video_rejected',failureReason:{nl:'Fal weigerde je bronvideo.',en:'Fal rejected the source video.'},refundConfirmed:true})});
+ try{
+  f.el('prepare').click();f.load();f.el('prepare').click();
+  assert.ok(f.showing('where'));
+  assert.equal(f.el('videoModeTabs').hidden,true);
+  assert.equal(f.el('flowClip').parentElement.id,'clipReview');
+  f.el('prepare').click();
+  assert.equal(f.el('editPrompt').value,'');
+  assert.equal(f.el('confirmBrief').disabled,true);
+  const prompt='Zet de appel op de tafel en laat hem zachtjes rollen.';
+  f.change('editPrompt',prompt,'input');
+  f.el('chooseFullVideo').click();f.el('confirmBrief').click();
+  await settle(()=>f.el('uploadDialog').open);
+  f.el('confirmUpload').click();await quoteReady(f);
+  const input=[...f.serverStore.quotes.values()][0];
+  assert.equal(input.quality,'prompt-edit');assert.equal(input.prompt,prompt);
+  assert.equal(input.faceId,null);assert.deepEqual(input.angleIds,[]);
+  assert.equal(writePaths(f).filter(p=>p==='/api/assets').length,2);
+  assert.equal(writePaths(f).includes('/api/generations'),false);
+  assert.match(f.el('quoteMessage').textContent,/tijdelijke links/);
+  f.el('confirmGeneration').click();
+  await settle(()=>f.el('quoteMessage').textContent.includes('bronvideo')&&f.el('quoteMessage').textContent.includes('teruggezet'));
+  assert.equal(f.el('checkGeneration').hidden,true);
  }finally{f.close();}
 });

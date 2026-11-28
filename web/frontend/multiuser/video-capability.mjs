@@ -11,7 +11,7 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
  };
  try {
   if (!binding.isActive()) return unavailable();
-  const response=await binding.request('/api/video-config',{cache:'no-store'});
+  const response=await binding.request('/api/video-config?promptEdit=1',{cache:'no-store'});
   if (!binding.isActive() || !response.ok) return unavailable();
   const config=await response.json();
   if(binding.isActive()&&config?.enabled===false&&config.unavailableReason==='owner_test_limit'){
@@ -22,13 +22,13 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
   }
   if (!binding.isActive() || config?.enabled!==true) return unavailable();
   const qualities=config.qualities===undefined?['standard','pro']:config.qualities;
-  if(!Array.isArray(qualities)||!qualities.length||qualities.some(value=>!['standard','pro','edit-standard','human-recast'].includes(value))||new Set(qualities).size!==qualities.length)return unavailable();
+  if(!Array.isArray(qualities)||!qualities.length||qualities.some(value=>!['standard','pro','edit-standard','human-recast','prompt-edit'].includes(value))||new Set(qualities).size!==qualities.length)return unavailable();
   if(qualities.includes('human-recast')&&config.funding!=='owner-provider')return unavailable();
   if(config.funding==='credits'&&(config.mode!=='live'||config.currency!=='EUR'))return unavailable();
   if(config.funding==='owner-provider'&&(config.mode!=='live'||config.providerCurrency!=='USD'))return unavailable();
   const invitation=config.invitationLimits;
-  if(invitation!==undefined&&(config.funding!=='credits'||invitation?.version!=='first-tester-bounded-v1'||invitation.maxDurationSeconds!==10||!Number.isInteger(invitation.remainingAttempts)||invitation.remainingAttempts<0||invitation.remainingAttempts>2||invitation.referenceImages!==1||invitation.orientation!=='image'||qualities.some(q=>!['standard','pro'].includes(q))))return unavailable();
-  window.rigVideoInvitationLimits=invitation===undefined?null:Object.freeze({version:invitation.version,maxDurationSeconds:10,remainingAttempts:invitation.remainingAttempts,referenceImages:1,orientation:'image'});
+  if(invitation!==undefined&&(config.funding!=='credits'||invitation?.version!=='first-tester-bounded-v1'||invitation.maxDurationSeconds!==10||!Number.isInteger(invitation.remainingAttempts)||invitation.remainingAttempts<0||invitation.remainingAttempts>2||invitation.referenceImages!==1||invitation.orientation!=='image'||qualities.some(q=>!['standard','pro','prompt-edit'].includes(q))||qualities.includes('prompt-edit')&&invitation.promptEditMaxDurationSeconds!==6))return unavailable();
+  window.rigVideoInvitationLimits=invitation===undefined?null:Object.freeze({version:invitation.version,maxDurationSeconds:10,remainingAttempts:invitation.remainingAttempts,...(qualities.includes('prompt-edit')?{promptEditMaxDurationSeconds:invitation.promptEditMaxDurationSeconds}:{}),referenceImages:1,orientation:'image'});
   window.rigVideoFunding=['credits','sponsored','owner-provider'].includes(config.funding)?config.funding:'owner';
   window.rigVideoMode=['credits','owner-provider'].includes(config.funding)?'live':'test';
   window.rigVideoQualities=[...qualities];

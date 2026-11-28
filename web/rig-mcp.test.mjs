@@ -260,3 +260,11 @@ test('file preparation defaults to Pro independent of capability order and never
  const reordered=fixture({qualities:['edit-standard','standard','pro']});assert.equal((await reordered.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4})).body.result.structuredContent.quality,'pro');assert.equal(reordered.uploads[0].input.quality,'pro');
  const missing=fixture({qualities:['standard']});const rejection=(await missing.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4})).body.result;assert.equal(rejection.isError,true);assert.equal(missing.uploads.length,0);assert.equal(missing.calls.length,0);assert.equal(missing.dispatches.size,0);assert.equal((await missing.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4,quality:'standard'})).body.result.structuredContent.quality,'standard');
 });
+
+test('an owned declined video exposes its verified localizable reason and customer refund without echoing private errors',async()=>{
+ const f=paidFixture({job:{id:'job-paid',state:'failed',priceCents:200,currency:'EUR',failureCode:'provider_video_too_long',failureReason:{nl:'https://private.invalid/secret'},error:'private-private',refundConfirmed:true}});
+ const result=await f.call('rig_get_generation',{jobId:'job-paid'});
+ assert.equal(result.structuredContent.refundConfirmed,true);assert.match(result.structuredContent.failureReason.en,/too long/);
+ assert.doesNotMatch(JSON.stringify(result),/private.invalid|private-private/);
+ assert.deepEqual((await f.call('rig_get_recent_generation')).structuredContent.job,result.structuredContent);
+});

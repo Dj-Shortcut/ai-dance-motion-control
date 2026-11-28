@@ -135,6 +135,9 @@ internal fun rigFailure(job: RigJob, @StringRes fallback: Int): String =
     translateJobFailure(rigResourceContext(), job, fallback)
 
 internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallback: Int): String {
+    val language = context.resources.configuration.locales[0].language
+    val supplied = job.raw.optJSONObject("failureReason")?.optString(language)
+    if (!supplied.isNullOrBlank()) return supplied
     val owner = job.raw.optString("funding") == "owner-provider"
     val reason = when (job.raw.optString("failureCode")) {
         "provider_subject_not_detected" -> R.string.msg_subject_not_detected

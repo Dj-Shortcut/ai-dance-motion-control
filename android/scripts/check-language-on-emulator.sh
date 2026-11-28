@@ -91,7 +91,7 @@ if [[ -n ${3:-} ]]; then
         english-play-billing english-failed-video english-create-character english-review-photo
         english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
         english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
-        english-recast-portrait
+        english-recast-portrait english-history-status-unavailable english-history-status-restored
     )
     for screen in "${screenshots[@]}"; do
         # A missing run-as file can return an error string on stdout while adb succeeds.
@@ -99,7 +99,7 @@ if [[ -n ${3:-} ]]; then
             adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
         fi
     done
-    grep -q 'OK (14 tests)' "$screens/english-workflows.txt"
+    grep -q 'OK (15 tests)' "$screens/english-workflows.txt"
     python3 - "$screens" "${screenshots[@]}" <<'PYIMAGES'
 from pathlib import Path
 import sys
@@ -115,6 +115,8 @@ PYIMAGES
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
     adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/reference-tests.txt"
     grep -q 'OK (4 tests)' "$screens/reference-tests.txt"
+    adb shell am instrument -w -e class "$app_tests.PromptEditFlowTest" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/prompt-edit-flows.txt"
+    grep -q 'OK (2 tests)' "$screens/prompt-edit-flows.txt"
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
     adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/privacy-and-message-tests.txt"
     grep -q 'OK (3 tests)' "$screens/privacy-and-message-tests.txt"

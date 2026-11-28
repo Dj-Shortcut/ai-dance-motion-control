@@ -136,4 +136,8 @@
     <string name="crop_portrait_suggest">Cadrer mon portrait</string>
     <string name="crop_portrait_finding">Recherche du portrait…</string>
     <string name="crop_portrait_manual">Faites glisser les coins pour cadrer votre portrait.</string>
+    <string name="prompt_clip_title">Choisissez votre extrait.</string>
+    <string name="prompt_clip_help">Choisissez le début et la durée de votre vidéo.</string>
+    <string name="prompt_edit_hint">Que souhaitez-vous créer avec cette photo et cette vidéo ?</string>
+    <string name="prompt_refund_pending">RIG vérifie le remboursement de votre crédit.</string>
 </resources>

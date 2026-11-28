@@ -197,7 +197,10 @@ test('public jobs expose only allowlisted terminal failure codes and never imply
   Object.assign(job,{state:'failed',failureCode,providerError:'private diagnostic',providerInputUrl:'https://private.invalid/token'});
   f.services.jobs.confirmInputFailureRefund=async()=>false;
   const result=await (await f.handler(get('/api/generations/job1'))).json();
-  assert.deepEqual(result,{id:'job1',state:'failed',priceCents:270,currency:'EUR',...(['provider_input_unavailable','provider_subject_not_detected'].includes(failureCode)?{failureCode}:{}),...(failureCode==='provider_subject_not_detected'?{error:'De videodienst herkende geen persoon op je referentiefoto. Kies een foto waarop de persoon duidelijk zichtbaar is.'}:{})});
+  if(['provider_input_unavailable','provider_subject_not_detected'].includes(failureCode)){
+   assert.equal(result.failureCode,failureCode);assert.equal(result.error,result.failureReason.nl);
+   assert.deepEqual(Object.keys(result.failureReason).sort(),['en','fr','nl']);
+  }else assert.deepEqual(result,{id:'job1',state:'failed',priceCents:270,currency:'EUR'});
   assert.equal(Object.hasOwn(result,'refundConfirmed'),false);assert.doesNotMatch(JSON.stringify(result),/private|token|diagnostic|abc-123/);
   job.state='unknown';assert.equal(Object.hasOwn(await (await f.handler(get('/api/generations/job1'))).json(),'failureCode'),false);
  }
@@ -213,9 +216,9 @@ test('generic failures report only a proven refund and remain recoverable withou
  assert.equal(proofReads,3);assert.deepEqual(f.calls(),before);
  f.setUser('u2');assert.equal((await f.handler(get('/api/generations/job1'))).status,404);assert.equal(proofReads,3);
 });
-test('other HTTP 422s and wrong status request IDs remain queued without refund',async()=>{
+test('unverified HTTP 422s and wrong status request IDs remain queued without refund',async()=>{
  const expected={loc:['body'],msg:'Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.',type:'input_value_error'};
- const cases=[()=>new Response('<html>422</html>',{status:422,headers:{'content-type':'text/html'}}),()=>Response.json({detail:'bad input'},{status:422}),()=>Response.json({detail:[{...expected,type:'other_error'}]},{status:422}),()=>Response.json({detail:[{...expected,loc:['other']}]},{status:422}),()=>Response.json({request_id:'wrong',detail:[expected]},{status:422}),()=>Response.json({detail:[expected,expected]},{status:422}),()=>Response.json({detail:[expected]},{status:503})];
+ const cases=[()=>new Response('<html>422</html>',{status:422,headers:{'content-type':'text/html'}}),()=>Response.json({detail:'bad input'},{status:422}),()=>Response.json({detail:[{...expected,loc:['other']}]},{status:422}),()=>Response.json({request_id:'wrong',detail:[expected]},{status:422}),()=>Response.json({detail:[expected]},{status:503})];
  for(const value of cases){const f=editFixture();let refunds=0;f.services.jobs.markProviderFailed=async()=>{refunds++;throw Error('unexpected')};f.setResultResponse(value);await quote(f,editBody);await submit(f);assert.equal((await f.handler(get('/api/generations/job1'))).status,503);assert.equal((await f.services.jobs.getOwned('u1','job1')).state,'queued');assert.equal(refunds,0)}
  const f=editFixture();let refunds=0;f.services.jobs.markProviderFailed=async()=>{refunds++;throw Error('unexpected')};f.setStatusResponse(()=>Response.json({request_id:'other',status:'COMPLETED'}));f.setResultResponse(()=>Response.json({detail:[expected]},{status:422}));await quote(f,editBody);await submit(f);assert.equal((await f.handler(get('/api/generations/job1'))).status,503);assert.equal(refunds,0);assert.equal(f.calls().providerCalls,2);
 });
@@ -229,12 +232,15 @@ test('exact observed pro subject rejection returns one proven refund, and is nev
  let r=await f.handler(get('/api/generations/job1'));assert.equal(r.status,200);let body=await r.json();assert.equal(body.state,'failed');assert.equal(body.failureCode,'provider_subject_not_detected');assert.equal(body.refundConfirmed,true);assert.equal(refunds,1);
  r=await f.handler(get('/api/generations/job1'));body=await r.json();assert.equal(body.refundConfirmed,true);assert.equal(refunds,1);assert.equal(f.calls().providerCalls,3);
 });
-test('subject errors with changed model, message, request ID, content-type or status remain unrefunded',async()=>{
+test('unverified subject errors remain unrefunded, and a different model never inherits the body diagnosis',async()=>{
  const msg='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.';
  const exact={loc:['body'],msg,type:'input_value_error'};
- const cases=[()=>Response.json({detail:[{...exact,msg:msg+' extra'}]},{status:422}),()=>Response.json({detail:[{...exact,type:'other'}]},{status:422}),()=>Response.json({detail:[{...exact,loc:['other']}]},{status:422}),()=>Response.json({request_id:'wrong',detail:[exact]},{status:422}),()=>new Response(JSON.stringify({detail:[exact]}),{status:422,headers:{'content-type':'text/plain'}}),()=>Response.json({detail:[exact]},{status:500})];
+ const cases=[()=>Response.json({detail:[{...exact,loc:['other']}]},{status:422}),()=>Response.json({request_id:'wrong',detail:[exact]},{status:422}),()=>new Response(JSON.stringify({detail:[exact]}),{status:422,headers:{'content-type':'text/plain'}}),()=>Response.json({detail:[exact]},{status:500})];
  for(const response of cases){const f=fixture();let refunds=0;f.services.jobs.markProviderFailed=async()=>{refunds++;throw Error()};f.setResultResponse(response);await quote(f);await submit(f);assert.equal((await f.handler(get('/api/generations/job1'))).status,503);assert.equal(refunds,0);assert.equal((await f.services.jobs.getOwned('u1','job1')).state,'queued');}
- const f=fixture();let refunds=0;f.services.jobs.markProviderFailed=async()=>{refunds++;throw Error()};f.setResultResponse(()=>Response.json({detail:[exact]},{status:422}));await quote(f,{...body,quality:'standard'});await submit(f);assert.equal((await f.handler(get('/api/generations/job1'))).status,503);assert.equal(refunds,0);
+ const f=fixture();
+ f.services.jobs.markProviderFailed=async(u,id,request,token,reason)=>Object.assign(await f.services.jobs.getOwned(u,id),{state:'failed',failureCode:reason});
+ f.setResultResponse(()=>Response.json({detail:[exact]},{status:422}));await quote(f,{...body,quality:'standard'});await submit(f);
+ const job=await(await f.handler(get('/api/generations/job1'))).json();assert.equal(job.failureCode,'provider_input_rejected');assert.doesNotMatch(job.failureReason.en,/person|body/i);
 });
 test('known rejected subject blocks both motion prices and stale dispatch before reservation, but not O3 or another hash',async()=>{
  for(const quality of ['standard','pro']){

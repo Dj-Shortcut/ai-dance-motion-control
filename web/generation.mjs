@@ -1,5 +1,7 @@
+import {failureMessage} from './generation-failure.mjs';
+import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_QUEUE,PROMPT_EDIT_CONTRACT,validPromptEditVideo,promptEditInstruction} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
-import {providerJSON,providerInputValidation,providerBillingRejection,historyConfirmsValidationFailure} from './provider-response.mjs';
+import {providerJSON,providerInputValidation,providerSubmissionRejection,completedStatusFailure,historyConfirmsValidationFailure} from './provider-response.mjs';
 import {isProviderInputUrl} from './rig-provider-inputs.mjs';
 import {isR2InputUrl} from './rig-r2-inputs.mjs';
 import {validateInlineInput,INLINE_REQUEST_MAX_BYTES} from './rig-inline-inputs.mjs';
@@ -16,7 +18,7 @@ const CAMERA_PROMPT = 'Single continuous wide full-body shot. The tripod camera 
 // Ask for clean output in the existing generation, without a separate paid
 // cleanup job. This does not modify source files or guarantee text removal.
 const TEXT_CLEANUP_PROMPT = 'Remove all visible text, letters, captions, subtitles, app interfaces, logos and overlays. Restore the scene beneath, preserving the subject, movement, camera and audio. ';
-const MODEL = Object.freeze({ standard: 'fal-ai/kling-video/v3/standard/motion-control', pro: 'fal-ai/kling-video/v3/pro/motion-control', 'edit-standard':'fal-ai/kling-video/o3/standard/video-to-video/edit',[RECAST_QUALITY]:RECAST_MODEL });
+const MODEL = Object.freeze({ standard: 'fal-ai/kling-video/v3/standard/motion-control', pro: 'fal-ai/kling-video/v3/pro/motion-control', 'edit-standard':'fal-ai/kling-video/o3/standard/video-to-video/edit',[RECAST_QUALITY]:RECAST_MODEL,[PROMPT_EDIT]:PROMPT_EDIT_MODEL });
 const O3_IDENTITY_CONTRACT='o3-identity-only-v1';
 // This transfer changes who can read Fal's temporary copies. It is opt-in per
 // quoted O3 edit, never inferred from the user, model default or runtime owner.
@@ -42,6 +44,7 @@ const inlineFiveSeconds=duration=>Number.isFinite(duration)&&duration>=4.9&&dura
 function editPrompt(prompt,hasIdentity=false) { return `Edit @Video1 using the subject shown in @Image1 as the replacement subject. Keep the original camera framing, camera movement and scene timing. ${hasIdentity?'Use @Element1 for the replacement subject identity and its appearance from different angles. ':''}${TEXT_CLEANUP_PROMPT}${prompt}`; }
 function identityEditPrompt(prompt) { return `Edit @Video1 in place. Replace only the main subject's appearance with @Element1. @Video1 alone defines the scene, background, shot size, camera, body and facial motion, and timing. Keep its original audio. The identity photos define appearance only; never copy their room, pose or framing. ${TEXT_CLEANUP_PROMPT}${prompt}`; }
 function generationPrompt(data){
+ if(data.quality===PROMPT_EDIT)return promptEditInstruction(data.prompt);
  if(data.quality===RECAST_QUALITY)return data.prompt;
  if(data.quality==='edit-standard')return data.transferPolicy===TEMPORARY_FAL_LINKS?identityEditPrompt(data.prompt):editPrompt(data.prompt,Boolean(data.faceId));
  const prefix=(data.steadyCamera?CAMERA_PROMPT:'')+TEXT_CLEANUP_PROMPT+(data.faceId?'The replacement subject is @Element1. ':'');
@@ -67,9 +70,8 @@ function failedPreparation(job,message){
   return {...publicJob(job),...(job.fundingKind==='owner-provider'?{finalizationConfirmed:true,message:`${message} Er is geen videogeneratie naar fal verstuurd.`}:{refundConfirmed:true,message:`${message} Je tegoed is teruggezet.`})};
 }
 function publicJob(job) {
-  const failureCode=job.state==='failed'&&['provider_input_unavailable','provider_subject_not_detected','provider_billing_locked'].includes(job.failureCode)?job.failureCode:null;
-  const error=failureCode==='provider_subject_not_detected'?'De videodienst herkende geen persoon op je referentiefoto. Kies een foto waarop de persoon duidelijk zichtbaar is.':null;
-  return { id:job.id, state:job.state, ...publicFunding(job),...(failureCode?{failureCode}:{}),...(error?{error}:{}) };
+  const reason=job.state==='failed'?failureMessage(job.failureCode):null;
+  return {id:job.id,state:job.state,...publicFunding(job),...(reason?{failureCode:job.failureCode,failureReason:reason,error:reason.nl}:{})};
 }
 async function readJSON(req) {
   if (!/^application\/json(?:\s*;|\s*$)/i.test(req.headers.get('content-type') ?? '')) return null;
@@ -92,14 +94,15 @@ async function readJSON(req) {
 
 function inputData(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-  const { imageId, videoId, faceId=null, angleIds=[], quality, prompt='', keepSound=true, steadyCamera=!['edit-standard',RECAST_QUALITY].includes(quality), transferPolicy }=o;
+  const { imageId, videoId, faceId=null, angleIds=[], quality, prompt='', keepSound=true, steadyCamera=!['edit-standard',RECAST_QUALITY,PROMPT_EDIT].includes(quality), transferPolicy }=o;
   if (!ID.test(imageId??'') || !ID.test(videoId??'') || !Object.hasOwn(MODEL, quality) || typeof prompt!=='string' || prompt.length>1900 || typeof keepSound!=='boolean' || typeof steadyCamera!=='boolean' || !(faceId===null || ID.test(faceId)) || !Array.isArray(angleIds) || angleIds.length>3 || angleIds.some(x=>typeof x!=='string'||!ID.test(x)) || (angleIds.length>0 && !faceId)) return null;
   if (quality==='edit-standard' && (!prompt.trim() || steadyCamera)) return null;
+  if (quality===PROMPT_EDIT && (!prompt.trim() || imageId===videoId || faceId!==null || angleIds.length || steadyCamera || transferPolicy!==TEMPORARY_FAL_LINKS)) return null;
   if(quality===RECAST_QUALITY&&(!prompt.trim()||faceId!==null||angleIds.length||steadyCamera||keepSound!==true||transferPolicy!==TEMPORARY_FAL_LINKS||['resolution','enhance_realism','enable_safety_checker'].some(key=>Object.hasOwn(o,key))))return null;
   // Extra edit identities use the current quote-bound temporary transfer.
   // Historical gateway/inline probes remain limited to their original pair.
   if (quality==='edit-standard' && faceId!==null && transferPolicy!==TEMPORARY_FAL_LINKS) return null;
-  if(Object.hasOwn(o,'transferPolicy')&&(!['edit-standard',RECAST_QUALITY].includes(quality)||transferPolicy!==TEMPORARY_FAL_LINKS))return null;
+  if(Object.hasOwn(o,'transferPolicy')&&(!['edit-standard',RECAST_QUALITY,PROMPT_EDIT].includes(quality)||transferPolicy!==TEMPORARY_FAL_LINKS))return null;
   return {imageId,videoId,faceId,angleIds:[...angleIds],quality,prompt,keepSound,steadyCamera,...(transferPolicy?{transferPolicy}:{})};
 }
 
@@ -118,7 +121,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       const data=await readJSON(req);if(!data||!ID.test(data.quoteId??''))return fail('Controleer je aanvraag.',400);
       try{const result=await services.jobs.reconcileIntent(user.id,intent[1],data.quoteId);
         if(result?.kind==='canceled')return respond({state:'canceled'});
-        if(result?.kind==='existing'&&result.job?.userId===user.id&&result.job.quoteId===data.quoteId)return respond(publicJob(result.job));
+        if(result?.kind==='existing'&&result.job?.userId===user.id&&result.job.quoteId===data.quoteId)return respond(await publicFailure(result.job));
         return fail('Deze aanvraagcode is al gebruikt.',409);
       }catch{return fail('Opdrachtstatus is tijdelijk niet beschikbaar.',503);}
     }
@@ -145,6 +148,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       // not from a browser, file name or untrusted user-provided metadata.
       if (video.durationVerified!==true || !Number.isFinite(video.durationSeconds) || video.durationSeconds<3 || video.durationSeconds>30) return fail('De videoduur kon niet veilig worden vastgesteld.',400);
       if(services.invitationLimits){try{invitationRenderContract({model:MODEL[data.quality],input:{data},durationSeconds:video.durationSeconds})}catch{return fail('Kies voor je gratis test een fragment van 3 tot 10 seconden en één foto, zonder extra close-up of hoeken.',400)}}
+      if (data.quality===PROMPT_EDIT && !validPromptEditVideo(video)) return respond({code:'prompt_edit_video_format',error:'Kies een fragment van 3 tot 30 seconden met minstens 700 pixels per zijde en 24 tot 60 beelden per seconde.'},400);
       if (data.quality==='edit-standard' && !validEditVideo(video)) return fail('Kies voor deze videobewerking 3 tot 15 seconden, minstens 720 pixels breed en hoog, met 23 tot 60 beelden per seconde.',400);
       if(data.quality===RECAST_QUALITY&&!validRecastVideo(video))return fail('Kies voor personen vervangen een voorbereid fragment van minstens 5 en maximaal 15 echte seconden. Bereid je video opnieuw voor; een fragment van 4,92 seconden is te kort.',400);
       if (data.quality==='edit-standard' && data.transferPolicy!==TEMPORARY_FAL_LINKS && services.inlineO3Owner===user.id && !inlineFiveSeconds(video.durationSeconds)) return fail('Kies voor deze privéproef een fragment van 5 seconden.',400);
@@ -160,7 +164,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if(services.mode!=='live'&&services.trialGuard){try{providerEstimateUsdMicros=await services.trialGuard.estimate(data.quality,video.durationSeconds)}catch{return fail('De actuele fal-prijs is niet beschikbaar of valt buiten de testlimiet.',503)}}
       // Store only owned asset identifiers and hashes; sending bytes to fal is
       // deferred until the customer confirms the quote and funds are reserved.
-      const input={data,refs:assets.map((asset,i)=>({id:ids[i],kind:asset.kind,sha256:asset.sha256})),prompt,...(data.quality==='edit-standard'&&data.transferPolicy===TEMPORARY_FAL_LINKS?{providerContract:O3_IDENTITY_CONTRACT}:{}),...(data.quality===RECAST_QUALITY?{providerContract:RECAST_PROVIDER_CONTRACT,providerSettings:{...RECAST_SETTINGS}}:{}),...(providerEstimateUsdMicros!==null?{providerEstimateUsdMicros}:{})};
+      const input={data,refs:assets.map((asset,i)=>({id:ids[i],kind:asset.kind,sha256:asset.sha256})),prompt,...(data.quality===PROMPT_EDIT?{providerContract:PROMPT_EDIT_CONTRACT}:{}),...(data.quality==='edit-standard'&&data.transferPolicy===TEMPORARY_FAL_LINKS?{providerContract:O3_IDENTITY_CONTRACT}:{}),...(data.quality===RECAST_QUALITY?{providerContract:RECAST_PROVIDER_CONTRACT,providerSettings:{...RECAST_SETTINGS}}:{}),...(providerEstimateUsdMicros!==null?{providerEstimateUsdMicros}:{})};
       let quote; try {quote=await services.quotes.create({userId:user.id,model:MODEL[data.quality],input,priceCents:cents,pricingVersion:services.pricing.version,durationSeconds:video.durationSeconds});} catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
       if (!quote || !ID.test(quote.id??'') || !Number.isFinite(quote.expiresAt) || quote.expiresAt<=Date.now()) return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);
       return respond({id:quote.id,quality:data.quality,durationSeconds:video.durationSeconds,billedSeconds:Math.ceil(video.durationSeconds),...(data.quality===RECAST_QUALITY?{outputResolution:input.providerSettings.resolution}:{}),...publicFunding({...quote,priceCents:cents,providerEstimateUsdMicros}),expiresAt:quote.expiresAt,...(data.transferPolicy?{transferPolicy:data.transferPolicy,transferConsentRequired:true}:{}),...(providerEstimateUsdMicros!==null&&!(services.mode==='live'&&quote.fundingKind==='credits')?{providerEstimateUsdMicros}:{})},201);
@@ -170,16 +174,17 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if (!data || !ID.test(data.quoteId??'') || !ID.test(data.idempotencyKey??'')) return fail('Controleer je aanvraag.',400);
       // Recover a previously accepted submission even after its quote expires.
       let prior; try {prior=await services.jobs.getByIdempotency(user.id,data.idempotencyKey);} catch {return fail('Aanvraagstatus is tijdelijk niet beschikbaar.',503);}
-      if(prior){if(prior.userId!==user.id || prior.quoteId!==data.quoteId)return fail('Deze aanvraagcode is al gebruikt.',409);return respond(publicJob(prior));}
+      if(prior){if(prior.userId!==user.id || prior.quoteId!==data.quoteId)return fail('Deze aanvraagcode is al gebruikt.',409);return respond(await publicFailure(prior));}
       let quote; try {quote=await services.quotes.getOwned(user.id,data.quoteId);} catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
       // Existing jobs remain recoverable above. An unstarted edit must obtain
       // a fresh quote for the changed identity-only provider contract.
       if(quote?.userId===user.id&&quote.model===MODEL['edit-standard']&&quote.input?.data?.transferPolicy===TEMPORARY_FAL_LINKS&&(quote.input.providerContract!==O3_IDENTITY_CONTRACT||Array.isArray(quote.input.data.angleIds)&&quote.input.data.angleIds.length>2))return fail('Vraag opnieuw de prijs op om deze videobewerking te bevestigen.',409);
+      if(quote?.userId===user.id&&quote.model===PROMPT_EDIT_MODEL&&(quote.input?.providerContract!==PROMPT_EDIT_CONTRACT||quote.input?.prompt!==promptEditInstruction(quote.input?.data?.prompt)||quote.input?.refs?.length!==2))return fail('Vraag opnieuw de prijs op om deze videobewerking te bevestigen.',409);
       if(quote?.userId===user.id&&quote.model===RECAST_MODEL&&(quote.input?.providerContract!==RECAST_PROVIDER_CONTRACT||!validRecastSettings(quote.input?.providerSettings)||quote.input?.prompt!==quote.input?.data?.prompt||quote.input?.refs?.length!==2))return fail('Vraag opnieuw de prijs op om deze personenvervanging te bevestigen.',409);
       if (!quote || quote.userId!==user.id || !Object.values(MODEL).includes(quote.model) || !Number.isSafeInteger(quote.priceCents) || quote.priceCents<=0 || !Number.isFinite(quote.expiresAt) || quote.expiresAt<=Date.now() || !quote.input || !inputData(quote.input.data) || !Array.isArray(quote.input.refs) || quote.input.refs.length<2 || quote.input.refs.length>6) return fail('Prijsopgave is niet geldig of verlopen.',409);
       if (quote.model!==MODEL[quote.input.data.quality] || !qualityEnabled(services,quote.input.data.quality)) return fail('Dit videomodel is niet beschikbaar. Vraag opnieuw de prijs op.',409);
       if(services.mode==='live'&&quote.input.data.quality==='edit-standard'&&quote.input.data.transferPolicy!==TEMPORARY_FAL_LINKS)return fail('Bevestig de tijdelijke Fal-bestandslinks voor deze videobewerking.',409);
-      const temporaryLinks=[MODEL['edit-standard'],RECAST_MODEL].includes(quote.model)&&quote.input.data.transferPolicy===TEMPORARY_FAL_LINKS;
+      const temporaryLinks=[MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL].includes(quote.model)&&quote.input.data.transferPolicy===TEMPORARY_FAL_LINKS;
       // Consent authorizes this quote only. Reject before credit reservation,
       // media export or provider work, while preserving prior-job recovery.
       if(Object.hasOwn(data,'transferPolicy')||(temporaryLinks?data.transferConsent!==TEMPORARY_FAL_LINKS:Object.hasOwn(data,'transferConsent')))return fail('Bevestig opnieuw de prijs en de tijdelijke Fal-bestandslinks.',400);
@@ -204,7 +209,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if (started.kind==='insufficient') return fail(quote.fundingKind==='owner-provider'?'Je fal-opdracht is niet beschikbaar of je account wordt gecontroleerd.':'Onvoldoende tegoed.',402);
       if (started.kind==='pending') return fail('Een eerdere opdracht is nog niet afgerond. Controleer eerst de status.',409);
       if (!started.job || !ID.test(started.job.id??'')) return fail('Aanvraagstatus is onzeker.',503);
-      if (started.kind==='existing') return respond(publicJob(started.job));
+      if (started.kind==='existing') return respond(await publicFailure(started.job));
       const jobId=started.job.id;
       const acceptedJob={...started.job,priceCents:quote.priceCents,fundingKind:quote.fundingKind,providerEstimateUsdMicros:quote.input.providerEstimateUsdMicros};
       let providerInput,providerBody,preparationFailure='Bestanden konden niet worden voorbereid.';
@@ -235,7 +240,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         for(let i=0;i<refs.length;i++){
           const kind=i===1?'video':'image', ref=refs[i];
           if(!ref||ref.id!==ids[i]||ref.kind!==kind||!/^[a-f0-9]{64}$/.test(ref.sha256??''))throw Error('invalid reference');
-          const asset=await services.assets.uploadOwned(user.id,ref.id,ref.sha256,['edit-standard',RECAST_QUALITY].includes(selected.quality)?{jobId,model:quote.model,...(temporaryLinks?{transferPolicy:TEMPORARY_FAL_LINKS}:{})}:undefined);
+          const asset=await services.assets.uploadOwned(user.id,ref.id,ref.sha256,['edit-standard',RECAST_QUALITY,PROMPT_EDIT].includes(selected.quality)?{jobId,model:quote.model,...(temporaryLinks?{transferPolicy:TEMPORARY_FAL_LINKS}:{})}:undefined);
           if(temporaryLinks){
             if(!validTemporaryAsset(asset,kind,ref))throw Error('Invalid temporary Fal input');
           }else if(inlineEdit){
@@ -244,7 +249,10 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           uploaded.push(asset);
         }
         const [image,video,...rest]=uploaded;
-        if(selected.quality===RECAST_QUALITY){
+        if(selected.quality===PROMPT_EDIT){
+          if(!temporaryLinks||!validPromptEditVideo(video)||video.durationSeconds!==quote.durationSeconds||rest.length)throw Error('Invalid prompt edit input');
+          providerInput={video_url:video.url,image_urls:[image.url],prompt:quote.input.prompt,keep_audio:selected.keepSound,duration:Math.ceil(video.durationSeconds),resolution:'1080p',hdr:false};
+        }else if(selected.quality===RECAST_QUALITY){
           if(!temporaryLinks||quote.input.providerContract!==RECAST_PROVIDER_CONTRACT||!validRecastSettings(quote.input.providerSettings)||quote.input.prompt!==selected.prompt||!validRecastVideo(video)||rest.length)throw Error('Invalid recast input');
           providerInput={video_url:video.url,reference_image_urls:[image.url],prompt:quote.input.prompt,...RECAST_SETTINGS};
         }else if(selected.quality==='edit-standard'){
@@ -308,10 +316,10 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         const r=await fetchImpl(`${QUEUE}/${quote.model}`,{method:'POST',redirect:'manual',signal,headers:{Authorization:`Key ${services.falKey}`,'Content-Type':'application/json','X-Fal-No-Retry':'1','X-Fal-Request-Start-Timeout':'300','x-app-fal-disable-fallback':'true','X-Fal-Store-IO':'0','X-Fal-Object-Lifecycle-Preference':JSON.stringify(lifecycle)},body:providerBody});
         if(!r.ok){
           if(typeof services.jobs.markSubmissionRejected==='function'){
-            const proof=await providerBillingRejection(r,{signal,userId:user.id,jobId});
+            const proof=await providerSubmissionRejection(r,{signal,userId:user.id,jobId,model:quote.model});
             if(proof){
               const failed=await services.jobs.markSubmissionRejected(user.id,jobId,proof);
-              return respond({...publicJob(failed),...(quote.fundingKind==='owner-provider'?{finalizationConfirmed:true}:{refundConfirmed:true}),message:'De videodienst accepteert momenteel geen nieuwe opdrachten.'});
+              return respond(await publicFailure(failed));
             }
           }
           throw Error('ambiguous');
@@ -327,9 +335,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
     async function publicFailure(job) {
       if(job.state!=='failed')return publicJob(job);
       const inputFailure=['provider_input_unavailable','provider_subject_not_detected'].includes(job.failureCode);
-      if(inputFailure&&!REQ_ID.test(job.falRequestId??''))return publicJob(job);
+      if(inputFailure&&job.falRequestId!=null&&!REQ_ID.test(job.falRequestId))return publicJob(job);
       const owner=job.fundingKind==='owner-provider';
-      const confirm=owner?services.jobs.confirmFailureFinalized:inputFailure?services.jobs.confirmInputFailureRefund:services.jobs.confirmFailureRefund;
+      const confirm=owner?services.jobs.confirmFailureFinalized:inputFailure&&job.falRequestId!=null?services.jobs.confirmInputFailureRefund:services.jobs.confirmFailureRefund;
       if(typeof confirm!=='function')return publicJob(job);
       try {return {...publicJob(job),...(await confirm.call(services.jobs,user.id,job.id,job.falRequestId??null)===true?(owner?{finalizationConfirmed:true}:{refundConfirmed:true}):{})};}catch{return publicJob(job);}
     }
@@ -345,8 +353,8 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         const q=await services.quotes.getOwned(user.id,job.quoteId);
         if(!q||q.userId!==user.id||q.id!==job.quoteId||!Object.values(MODEL).includes(q.model)||!inputData(q.input?.data))return fail('Status is tijdelijk niet beschikbaar.',503);
         model=q.model;
-        requestFamily=model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
-        if([MODEL['edit-standard'],RECAST_MODEL].includes(q.model)&&MODEL[q.input.data.quality]===q.model&&q.input.data.transferPolicy===TEMPORARY_FAL_LINKS)resultTransferPolicy=TEMPORARY_FAL_LINKS;
+        requestFamily=model===PROMPT_EDIT_MODEL?PROMPT_EDIT_QUEUE:model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
+        if([MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model)&&MODEL[q.input.data.quality]===q.model&&q.input.data.transferPolicy===TEMPORARY_FAL_LINKS)resultTransferPolicy=TEMPORARY_FAL_LINKS;
         allowInlineEcho=resultTransferPolicy===undefined&&services.inlineO3Owner===user.id&&q.model===MODEL['edit-standard']&&inlineFiveSeconds(q.durationSeconds);
       }catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
       const url=`${QUEUE}/${requestFamily}/requests/${encodeURIComponent(job.falRequestId)}`;
@@ -362,7 +370,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           fetchImpl, falKey: services.falKey, model, requestId: job.falRequestId, signal
         });
         if (!confirmed) throw Error('No terminal provider evidence');
-        const failed = await services.jobs.markProviderFailed(user.id, job.id, job.falRequestId, claim.token);
+        const failed = await services.jobs.markProviderFailed(user.id, job.id, job.falRequestId, claim.token, 'provider_input_rejected');
         return respond(await publicFailure(failed));
       }
       try {
@@ -372,11 +380,10 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         const s=await providerJSON(status,{signal}); if(s.request_id!==job.falRequestId || !['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status)) throw Error();
         if(s.status!=='COMPLETED') return respond({...publicJob(job),state:s.status==='IN_QUEUE'?'queued':'processing'});
         if(s.error || s.error_type) {
-          // Refund only after an explicit, authenticated terminal provider failure.
-          // Deterministically invalid complete media is handled below; network
-          // errors, missing results and unrecognised errors remain queued.
-          if(typeof s.error!=='string' || !s.error.trim()) return respond({...publicJob(job),state:'needs_review'});
-          const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token);
+          const reason=await completedStatusFailure(s,{signal,requestId:job.falRequestId,allowInlineEcho,model,
+            fetchResult:deadline=>fetchImpl(url,{signal:deadline,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}})});
+          if(!reason)return respond({...publicJob(job),state:'needs_review'});
+          const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
           return respond(await publicFailure(failed));
         }
         const response=await fetchImpl(url,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
@@ -397,7 +404,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         // A complete provider artifact that deterministically fails the bounded
         // MP4 contract must not be downloaded and parsed again on every poll.
         if(error instanceof InvalidResultMp4Error){
-          try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token);return respond(await publicFailure(failed));}
+          try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,'output_invalid');return respond(await publicFailure(failed));}
           catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
         }
         return fail('Status is tijdelijk niet beschikbaar.',503);
