@@ -255,3 +255,7 @@ body[data-reference-pair="true"] #modeStepTitle,body[data-reference-pair="true"]
 .pair-review-sources figure{margin:0;overflow-wrap:anywhere}
 .pair-review-sources canvas{max-width:100%;max-height:10rem;border-radius:.6rem}
 #pairDurationIssue:empty{display:none}
+.rig-connect-link{display:block;width:fit-content;max-width:100%;margin-inline:auto;padding:8px 4px;color:var(--muted);font-size:.875rem;text-underline-offset:.2em}
+.rig-connect-link:hover,.rig-connect-link:focus-visible{color:var(--mint)}
+.auth-card .rig-connect-link{margin-top:12px}
+#authLogin[hidden]+.rig-connect-link{display:none}

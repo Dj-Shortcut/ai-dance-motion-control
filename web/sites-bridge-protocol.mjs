@@ -1,3 +1,4 @@
+import {isChatgptJobStatus} from './chatgpt-job-status.mjs';
 import {sitesUsersPath} from './owner-users-query.mjs';
 import {sitesAccountServicePath,ownerAccountServicePath} from './account-service-path.mjs';
 import {START_PHOTO_BODY_MAX} from './native-start-photo.mjs';
@@ -85,6 +86,7 @@ export function sitesPath(path,method){
  if(sitesOwnerSecurityPath(path,method))return true;
  if(sitesCustomerSecurityPath(path,method))return true;
  if(sitesAccountServicePath(path,method))return true;
+ if(isChatgptJobStatus(path,method))return true;
  if(sitesStartPhotoPath(path,method))return true;
  if(sitesTesterCodePath(path,method))return true;
  if(sitesWorkflowPath(path,method))return true;
