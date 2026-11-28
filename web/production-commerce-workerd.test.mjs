@@ -28,6 +28,46 @@ const headers=(subject,user)=>({'oai-authenticated-user-id':subject,...(user?{'x
 async function stats(f){return(await f.privateService.fetch('https://fixture.invalid/fixture/stats')).json()}
 const signed=async(subject,path,options={})=>{const request=await signSitesBridgeRequest({env:{RIG_SITES_PROJECT_ID:PROJECT,RIG_SITES_PRODUCER_ORIGIN:SITE,RIG_SITES_BRIDGE_ORIGIN:BRIDGE,RIG_SITES_BRIDGE_KEY:KEY},subject,path,...options});request.headers.set('cf-connecting-ip','192.0.2.20');return request};
 
+test('public MCP reads stored owned video states without polling, dispatch, settlement or refund',async()=>{
+ const f=await setup();try{
+  await seeded(f);
+  const session=await(await f.site.fetch(SITE+'/api/session',{headers:headers('alice')})).json();
+  const call=async(subject,name,args={})=>{
+   const response=await f.site.fetch(SITE+'/mcp',{method:'POST',headers:headers(subject),
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
+   assert.equal(response.status,200);return (await response.json()).result;
+  };
+  const path='/api/chatgpt/job-status';
+  assert.equal((await f.site.fetch(SITE+path,{headers:headers('alice')})).status,404);
+  assert.equal((await f.relay.fetch(BRIDGE+path)).status,401);
+  assert.deepEqual((await call('alice','rig_get_recent_generation')).structuredContent,{job:null});
+  for(const [id,state,resultKey,failure,created] of [
+   ['older','queued',null,null,1],['ready','completed','private-output-key',null,2],
+   ['failed','failed',null,'provider_subject_not_detected',3]
+  ]){
+   await f.db.prepare("INSERT INTO rig_generation_quotes(id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at) VALUES(?,?,'model','{}',100,'1',5,1,1)").bind(id,session.userId).run();
+   await f.db.prepare("INSERT INTO rig_generation_jobs(id,user_id,quote_id,idempotency_key,price_cents,state,result_key,failure_code,created_at) VALUES(?,?,?,?,100,?,?,?,?)").bind(id,session.userId,id,id,state,resultKey,failure,created).run();
+  }
+  const rows=async()=> (await f.db.prepare('SELECT * FROM rig_generation_jobs ORDER BY id').all()).results;
+  const ledger=async()=> (await f.db.prepare('SELECT * FROM rig_ledger ORDER BY event_id').all()).results;
+  const saved=await rows(),money=await ledger(),before=await stats(f);
+  const recent=await call('alice','rig_get_recent_generation');
+  assert.deepEqual(recent.structuredContent,{job:{jobId:'failed',state:'failed',failureCode:'provider_subject_not_detected'}});
+  assert.deepEqual((await call('alice','rig_get_generation',{jobId:'older'})).structuredContent,{jobId:'older',state:'queued'});
+  assert.deepEqual((await call('alice','rig_get_generation',{jobId:'ready'})).structuredContent,
+   {jobId:'ready',state:'completed',videoUrl:SITE+'/api/generations/ready/video',requiresAuthentication:true});
+  const foreign=await call('bob','rig_get_generation',{jobId:'failed'}),missing=await call('bob','rig_get_generation',{jobId:'missing'});
+  assert.equal(foreign.isError,true);assert.deepEqual(foreign,missing);
+  assert.deepEqual((await call('bob','rig_get_recent_generation')).structuredContent,{job:null});
+  await f.privateService.fetch('https://fixture.invalid/fixture/video?value=no');
+  assert.equal((await call('alice','rig_get_recent_generation')).isError,true);
+  assert.equal((await call('alice','rig_get_generation',{jobId:'ready'})).isError,true);
+  const after=await stats(f);
+  for(const counter of ['videoCalls','dispatches','providerReads'])assert.equal(after[counter],before[counter],counter);
+  assert.deepEqual(await rows(),saved);assert.deepEqual(await ledger(),money);
+ }finally{await f.dispose()}
+});
+
 test('native Site → relay → private customer passkey enrollment uses the bound account and grants no owner access',async()=>{
  const f=await setup();try{
   await seeded(f);const alice=await(await f.site.fetch(SITE+'/api/session',{headers:headers('alice')})).json();

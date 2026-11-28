@@ -18,6 +18,8 @@ function fixture(options={}){
   if(path==='/api/generations'){const args=JSON.parse(init.body);dispatches.add(args.idempotencyKey);return Response.json({id:'job-1',state:'queued',priceCents:100,currency:'EUR',rawProviderKey:'never-expose'});}
   if(path==='/api/generations/job-1')return Response.json({id:'job-1',state:'completed',priceCents:100,currency:'EUR',videoPath:'/api/generations/job-1/video',providerUrl:'https://private-provider.example/result.mp4'});
   if(path==='/api/generations/recent')return Response.json({job:null});
+  if(path==='/api/chatgpt/job-status')return Response.json({job:null});
+  if(path==='/api/chatgpt/job-status/job-1')return Response.json({job:currentUser===user?{id:'job-1',state:'completed',hasVideo:1}:null});
   throw Error('Unexpected API path');
  };
  const authenticate=async()=>currentUser?{userId:currentUser,request:api}:null;
@@ -40,6 +42,9 @@ test('Studio handoff applies to sponsored accounts too, even if legacy payment a
  assert.deepEqual(await use('rig_get_recent_generation'),{job:null});
  assert.equal((await use('rig_get_generation',{jobId:'job-1'})).videoUrl,origin+'/api/generations/job-1/video');
  assert.ok(f.calls.every(call=>call.init.method==='GET'&&call.userId===user));
+ assert.deepEqual(f.calls.filter(call=>/job-status|generations/.test(call.path)).map(call=>call.path),['/api/chatgpt/job-status','/api/chatgpt/job-status/job-1']);
+ f.setUser(other);
+ assert.equal((await f.call('rig_get_generation',{jobId:'job-1'})).body.result.isError,true);
  assert.equal(f.uploads.length+f.approvals.length+f.consumed.length+f.dispatches.size,0);
  f.setUser(null);
  assert.equal((await f.call('rig_get_generation',{jobId:'job-1'})).body.result.isError,true);

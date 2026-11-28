@@ -8,6 +8,13 @@ python3 scripts/package-public-plugin.py
 
 The script checks the package, reads the ZIP back and prints its SHA-256 and path in `dist/plugins/`. The ZIP contains the portable manifest, hosted MCP configuration, RIG logo, license and skill. The existing personal plugin in `plugins/rig` has its own Sites registration.
 
+## Deploy the three cooperating services
+
+1. Deploy the snapshot handler to the existing private video Worker `rig-closed-test-video-private-v1`. Keep its existing bindings. The handler reads an owned job’s saved status after the normal tenant and access checks. It queries the existing jobs table and needs no migration.
+2. Update the existing signed relay at `rig-api.shortcut-computerguy.workers.dev` with the GET-only `/api/chatgpt/job-status` allowlist from `web/sites-bridge-protocol.mjs`. Its optional final path segment is the job ID. Only a signed request from the Sites worker may use either path.
+3. Deploy the Sites worker for the existing RIG website with the public MCP endpoint. The website continues to return 404 for direct browser requests to `/api/chatgpt/*`. Check latest, by-ID, no jobs and another account through MCP. An unavailable relay or private lookup must give an error. A status lookup must leave the job, its credit and the provider untouched.
+4. When the submission portal supplies a domain token, configure the Sites environment variable `RIG_OPENAI_APPS_CHALLENGE` with that exact value. Verify the portal’s GET to `/.well-known/openai-apps-challenge` returns its exact token on the canonical website; without configuration this path returns 404. Keep the value out of the ZIP and repository.
+
 ## Connect the draft
 
 Sign in to the [OpenAI plugin submission portal](https://platform.openai.com/plugins) with the publishing organization. Select its verified individual or business identity and a project eligible for public MCP submission. OpenAI currently requires global data residency for that project. Choose the option for a plugin with MCP and upload the ZIP. Complete the domain challenge at the exact location shown in the portal. The MCP endpoint is `https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/mcp`. It uses Sites OAuth. Authorize the demo account, then check the tools reported by the portal scan.
@@ -42,6 +49,8 @@ Review the public website, customer support, privacy notice and terms linked by 
 
 ## Submit and publish
 
-Use the portal to resolve automated findings, review the listing, confirm the required attestations and submit it for review. After approval, select **Publish plugin**. Verify the public URL from the portal and search for the exact public name **RIG Motion Studio**. Record the verified listing URL before sharing it with testers.
+Use the portal to resolve automated findings, review the listing, confirm the required attestations and submit it for review. After approval, select **Publish plugin** and copy the installation URL from the published listing.
+
+Open that exact URL in a fresh signed-out browser on desktop and mobile. Check the listing name **RIG Motion Studio** and publisher **Andy Arijs**. Have a separate ChatGPT account install the plugin from that page, connect its own RIG account and open Studio. Record the URL and the results. Once verified, add that URL as the single entry in `verifiedRigPluginListings` in `web/rig-sites-app.mjs` and deploy the site. Click **Koppel met ChatGPT** on the signed-out production home page and verify the destination again. The shipped default is an empty list.
 
 [OpenAI submission guide](https://developers.openai.com/plugins/deploy/submission) · [Remote MCP review requirements](https://developers.openai.com/plugins/deploy/app-review) · [Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines)

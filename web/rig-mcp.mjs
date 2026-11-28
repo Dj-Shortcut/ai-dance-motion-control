@@ -1,3 +1,4 @@
+import {CHATGPT_JOB_STATUS,publicJobSnapshot,jobFailureMessages} from './chatgpt-job-status.mjs';
 // Site-hosted MCP only. The caller supplies platform-verified authentication
 // and a user-bound API adapter; this module never trusts identity headers,
 // downloads arbitrary URLs, holds provider secrets, or calculates credit.
@@ -17,7 +18,7 @@ const outputSchema={type:'object',additionalProperties:true};
 const fileSchema={type:'object',properties:{download_url:{type:'string',maxLength:8192},file_id:{type:'string',maxLength:256},mime_type:{type:'string',maxLength:100},file_name:{type:'string',maxLength:256}},required:['download_url','file_id'],additionalProperties:false};
 const nullableCents={anyOf:[{type:'integer',minimum:0,maximum:500},{type:'null'}]};
 const fundingSchema={enum:['owner','sponsored','credits','owner-provider',null]};
-const jobSchema=schema({jobId:idSchema,state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
+const jobSchema=schema({jobId:idSchema,failureCode:{enum:Object.keys(jobFailureMessages)},state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
 const OUTPUTS={
  rig_get_account:schema({userId:{type:'string',pattern:'^u-[0-9a-f-]{36}$'},currency:{const:'EUR'},freeCredit:schema({state:{enum:['eligible','unavailable']},remainingCents:nullableCents},['state','remainingCents']),videoEnabled:{type:'boolean'},funding:fundingSchema,providerAccountLabel:{const:'Eigen fal-account'},providerCurrency:{const:'USD'},rigCredit:schema({balanceCents:{type:'integer',minimum:0},currency:{const:'EUR'},frozen:{type:'boolean'}},['balanceCents','currency','frozen'])},['userId','currency','freeCredit','videoEnabled','funding']),
  rig_get_capabilities:schema({videoEnabled:{type:'boolean'},funding:fundingSchema,workflows:{type:'array',items:schema({id:idSchema,maxDurationSeconds:{type:'integer',minimum:3,maximum:30},animalSingingVerified:{type:'boolean'}},['id','maxDurationSeconds','animalSingingVerified'])},directFilePreparation:{type:'boolean'},explicitPriceConfirmation:{type:'boolean'}},['videoEnabled','funding','workflows','directFilePreparation','explicitPriceConfirmation']),
@@ -172,6 +173,22 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
    const value=await api(context,'/api/generations','POST',{quoteId:a.quoteId,idempotencyKey:approved.idempotencyKey,approvalToken:a.approvalToken});
    const job=safeJob(value);
    return textResult(job,['queued','processing','submitting'].includes(job.state)?'Je video-opdracht is gestart. Controleer dezezelfde opdracht totdat hij klaar is.':job.state==='failed'?'De opdracht is niet gestart of mislukt. Controleer je tegoed.':'De opdrachtstatus moet worden gecontroleerd. Start geen nieuwe opdracht.');
+  }
+  if(studioOnly&&(name==='rig_get_recent_generation'||name==='rig_get_generation')){
+   const latest=name==='rig_get_recent_generation';
+   if(latest?!empty(a):!exact(a,['jobId'])||!uuid(a.jobId))fail('Controleer je aanvraag.');
+   const path=latest?CHATGPT_JOB_STATUS:CHATGPT_JOB_STATUS+'/'+a.jobId;
+   const value=await api(context,path);
+   if(value?.job===null){
+    if(latest)return textResult({job:null},'Je hebt nog geen video-opdracht.');
+    fail('Deze video-opdracht is niet beschikbaar voor je account.');
+   }
+   const saved=publicJobSnapshot(value?.job);
+   if(!latest&&saved.id!==a.jobId)throw Error('Wrong job');
+   const job={jobId:saved.id,state:saved.state};
+   if(saved.failureCode)job.failureCode=saved.failureCode;
+   if(saved.hasVideo){job.videoUrl=appOrigin+'/api/generations/'+saved.id+'/video';job.requiresAuthentication=true;}
+   return textResult(latest?{job}:job,saved.failureCode?jobFailureMessages[saved.failureCode]:'Dit is de laatst opgeslagen status van je RIG-opdracht.');
   }
   if(name==='rig_get_recent_generation'){
    if(!empty(a))fail('Controleer je aanvraag.');const value=await api(context,'/api/generations/recent');

@@ -1,3 +1,4 @@
+import {isChatgptJobStatus,readChatgptJobStatus} from './chatgpt-job-status.mjs';
 // Runs exclusively inside the existing private worker. Production and test
 // identities, nonces and money remain in different physical D1 databases.
 import {authenticateProductionSites} from './production-bridge-auth.mjs';
@@ -169,6 +170,10 @@ export function createProductionCommerceWorker({network=fetch,videoFactory=creat
    if(authenticated?.deniedResponse)return authenticated.deniedResponse;
    if(!authenticated)return json({error:'Meld je aan bij RIG.'},401);
    const {userId}=authenticated;
+   if(isChatgptJobStatus(u.pathname+u.search,req.method)){
+    if(!await d1Limit({env:mapped,category:'generation',userId,method:'GET'}))return json({error:'Te veel aanvragen.'},429);
+    return json(await readChatgptJobStatus(mapped.DB,userId,u.pathname));
+   }
    if(u.pathname.startsWith('/api/sponsor-invitations/'))return handleProductionInvitation(authenticated.request,env,{userId,productionContext:context});
    const approvals=createChatgptApprovals(mapped.DB,{mode:'live',productionContext:context});
    const issue=u.pathname==='/api/chatgpt/quote-approvals',consume=u.pathname==='/api/chatgpt/quote-approvals/consume';
