@@ -8,6 +8,10 @@ import {playReviewSubject} from './native-play-review.mjs';
 export const CONNECTOR_CODE_TTL=300000;
 export const CONNECTOR_ACCESS_TTL=60*60*1000;
 export const CONNECTOR_REFRESH_TTL=30*24*60*60*1000;
+// Shared across a customer's clients and families. This also bounds the
+// largest possible family traversal while old pairs are kept for replay.
+const MAX_RETAINED_GRANTS=2048;
+const MAX_GRANTS_PER_HOUR=60;
 export const CONNECTOR_SCOPE='rig.read';
 export const CONNECTOR_CLIENTS=Object.freeze({hosted:'rig-connector-hosted',local:'rig-connector-local'});
 // The hosted Claude apps use one fixed callback. No other web origin can
@@ -78,6 +82,15 @@ export const connectorChallengeHeader=bridgeOrigin=>'Bearer resource_metadata="'
 
 const identity=table=>`EXISTS(SELECT 1 FROM rig_sites_identities i WHERE i.site_id=${table}.site_id AND i.subject_hash=${table}.subject_hash AND i.user_id=${table}.user_id)`;
 const live="EXISTS(SELECT 1 FROM rig_payment_environment WHERE id=1 AND mode='live')";
+const grantCapacity=table=>`(SELECT COUNT(*) FROM rig_connector_grants g WHERE g.user_id=${table}.user_id AND g.refresh_expires_at>?)<${MAX_RETAINED_GRANTS}
+ AND (SELECT COUNT(*) FROM rig_connector_grants g WHERE g.user_id=${table}.user_id AND g.created_at>?)<${MAX_GRANTS_PER_HOUR}`;
+
+function collectExpiredConnectorRows(db,now){
+ return [
+  db.prepare('DELETE FROM rig_connector_codes WHERE code_hash IN(SELECT code_hash FROM rig_connector_codes WHERE expires_at<=? ORDER BY expires_at LIMIT 128)').bind(now),
+  db.prepare('DELETE FROM rig_connector_grants WHERE token_hash IN(SELECT token_hash FROM rig_connector_grants WHERE refresh_expires_at<=? ORDER BY refresh_expires_at LIMIT 128)').bind(now)
+ ];
+}
 
 export async function issueConnectorAuthorization(db,{siteId,subjectHash,userId,challenge,clientId,redirectUri,now=Date.now()}={}){
  if(siteId!==SITE||!HASH.test(subjectHash||'')||!USER.test(userId||'')||!validConnectorChallenge(challenge)||!connectorClientRedirect(clientId,redirectUri)||!time(now))return null;
@@ -85,15 +98,18 @@ export async function issueConnectorAuthorization(db,{siteId,subjectHash,userId,
  // delegates to an assistant.
  if(subjectHash===await playReviewSubject(userId))return null;
  const code=random(),codeHash=await hash(code),expiresAt=now+CONNECTOR_CODE_TTL;
- const result=await db.prepare(`INSERT INTO rig_connector_codes(code_hash,client_id,redirect_uri,site_id,subject_hash,user_id,challenge,created_at,expires_at)
+ const insert=db.prepare(`INSERT INTO rig_connector_codes(code_hash,client_id,redirect_uri,site_id,subject_hash,user_id,challenge,created_at,expires_at)
   SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM rig_sites_identities WHERE site_id=? AND subject_hash=? AND user_id=?) AND ${live}
-  AND (SELECT COUNT(*) FROM rig_connector_codes WHERE user_id=? AND expires_at>? AND consumed_at IS NULL)<5`)
-  .bind(codeHash,clientId,redirectUri,siteId,subjectHash,userId,challenge,now,expiresAt,siteId,subjectHash,userId,userId,now).run();
+  AND (SELECT COUNT(*) FROM rig_connector_codes WHERE user_id=? AND expires_at>? AND consumed_at IS NULL)<5
+  AND (SELECT COUNT(*) FROM rig_connector_codes WHERE user_id=? AND expires_at>?)<20`)
+  .bind(codeHash,clientId,redirectUri,siteId,subjectHash,userId,challenge,now,expiresAt,siteId,subjectHash,userId,userId,now,userId,now);
+ const results=await db.batch([...collectExpiredConnectorRows(db,now),insert]);
+ const result=results.at(-1);
  return result.meta?.changes===1?{code,expiresAt}:null;
 }
 
-function tokens(now){
- return {accessToken:'rig_connector_'+random(),refreshToken:'rig_connector_refresh_'+random(),expiresAt:now+CONNECTOR_ACCESS_TTL,refreshExpiresAt:now+CONNECTOR_REFRESH_TTL};
+function tokens(now,refreshExpiresAt=now+CONNECTOR_REFRESH_TTL){
+ return {accessToken:'rig_connector_'+random(),refreshToken:'rig_connector_refresh_'+random(),expiresAt:Math.min(now+CONNECTOR_ACCESS_TTL,refreshExpiresAt),refreshExpiresAt};
 }
 const response=(value,now)=>({access_token:value.accessToken,token_type:'Bearer',expires_in:Math.floor((value.expiresAt-now)/1000),refresh_token:value.refreshToken,scope:CONNECTOR_SCOPE});
 
@@ -106,8 +122,9 @@ export async function exchangeConnectorCode(db,{code,codeVerifier,clientId,redir
  const claim=db.prepare(`UPDATE rig_connector_codes SET consumed_at=?,consumed_token_hash=? WHERE code_hash=? AND consumed_at IS NULL AND expires_at>? AND challenge=? AND ${identity('rig_connector_codes')}`).bind(now,tokenHash,codeHash,now,row.challenge);
  const install=db.prepare(`INSERT INTO rig_connector_grants(token_hash,refresh_hash,client_id,site_id,subject_hash,user_id,created_at,expires_at,refresh_expires_at)
   SELECT ?,?,client_id,site_id,subject_hash,user_id,?,?,? FROM rig_connector_codes WHERE code_hash=? AND consumed_token_hash=? AND consumed_at=? AND ${live}
-  AND (SELECT COUNT(*) FROM rig_connector_grants g WHERE g.user_id=rig_connector_codes.user_id AND g.revoked_at IS NULL AND g.refresh_expires_at>?)<20`).bind(tokenHash,refreshHash,now,value.expiresAt,value.refreshExpiresAt,codeHash,tokenHash,now,now);
- const assert=db.prepare('INSERT INTO rig_connector_assertions(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM rig_connector_grants WHERE token_hash=? AND user_id=?) THEN 1 ELSE 0 END').bind(tokenHash,row.user_id);
+  AND (SELECT COUNT(*) FROM rig_connector_grants g WHERE g.user_id=rig_connector_codes.user_id AND g.revoked_at IS NULL AND g.refresh_expires_at>?)<20
+  AND ${grantCapacity('rig_connector_codes')}`).bind(tokenHash,refreshHash,now,value.expiresAt,value.refreshExpiresAt,codeHash,tokenHash,now,now,now,now-CONNECTOR_ACCESS_TTL);
+ const assert=db.prepare('INSERT INTO rig_connector_assertions(value) SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM rig_connector_grants WHERE token_hash=? AND user_id=?)').bind(tokenHash,row.user_id);
  try{const result=await db.batch([claim,install,assert]);if(result[1].meta?.changes!==1)return null;}catch{return null;}
  return response(value,now);
 }
@@ -133,8 +150,16 @@ function revokeConnectorFamily(db,tokenHash,now,replayClient){
 // the same refresh token leave neither caller with an active successor.
 export async function refreshConnectorGrant(db,{refreshToken,clientId}={},{now=Date.now()}={}){
  if(typeof refreshToken!=='string'||!REFRESH.test(refreshToken)||!Object.values(CONNECTOR_CLIENTS).includes(clientId)||!time(now))return null;
- const oldHash=await hash(refreshToken),value=tokens(now),tokenHash=await hash(value.accessToken),refreshHash=await hash(value.refreshToken);
- const retire=db.prepare(`UPDATE rig_connector_grants SET revoked_at=?,replaced_by=? WHERE refresh_hash=? AND client_id=? AND revoked_at IS NULL AND refresh_expires_at>? AND ${identity('rig_connector_grants')} AND ${live}`).bind(now,tokenHash,oldHash,clientId,now);
+ const oldHash=await hash(refreshToken);
+ const parent=await db.prepare('SELECT refresh_expires_at FROM rig_connector_grants WHERE refresh_hash=? AND client_id=?').bind(oldHash,clientId).first();
+ if(!parent||parent.refresh_expires_at<now+1000)return null;
+ // A rotation never extends the original consent. Keep the old pairs until
+ // this family's fixed deadline so that reuse still disconnects its successor.
+ const value=tokens(now,parent.refresh_expires_at),tokenHash=await hash(value.accessToken),refreshHash=await hash(value.refreshToken);
+ const current=`refresh_hash=? AND client_id=? AND revoked_at IS NULL AND refresh_expires_at=? AND ${identity('rig_connector_grants')} AND ${live}`;
+ const capacity=grantCapacity('rig_connector_grants');
+ const currentArgs=[oldHash,clientId,parent.refresh_expires_at,now,now-CONNECTOR_ACCESS_TTL];
+ const retire=db.prepare(`UPDATE rig_connector_grants SET revoked_at=?,replaced_by=? WHERE ${current} AND ${capacity}`).bind(now,tokenHash,...currentArgs);
  const install=db.prepare(`INSERT INTO rig_connector_grants(token_hash,refresh_hash,client_id,site_id,subject_hash,user_id,created_at,expires_at,refresh_expires_at)
   SELECT ?,?,client_id,site_id,subject_hash,user_id,?,?,? FROM rig_connector_grants WHERE refresh_hash=? AND replaced_by=? AND revoked_at=?`).bind(tokenHash,refreshHash,now,value.expiresAt,value.refreshExpiresAt,oldHash,tokenHash,now);
  // Roll back a claimed rotation if its new grant was not installed. A rejected
@@ -142,8 +167,9 @@ export async function refreshConnectorGrant(db,{refreshToken,clientId}={},{now=D
  const assert=db.prepare(`INSERT INTO rig_connector_assertions(value) SELECT 0 FROM rig_connector_grants
   WHERE refresh_hash=? AND replaced_by=? AND NOT EXISTS(SELECT 1 FROM rig_connector_grants WHERE token_hash=? AND revoked_at IS NULL)`).bind(oldHash,tokenHash,tokenHash);
  try{
-  const result=await db.batch([revokeConnectorFamily(db,oldHash,now,clientId),retire,install,assert]);
-  if(result[2].meta?.changes!==1)return null;
+  const limited=db.prepare(`SELECT 1 FROM rig_connector_grants WHERE ${current} AND NOT (${capacity})`).bind(...currentArgs);
+  const result=await db.batch([revokeConnectorFamily(db,oldHash,now,clientId),retire,install,assert,limited,...collectExpiredConnectorRows(db,now)]);
+  if(result[2].meta?.changes!==1)return result[4].results?.length?{error:'temporarily_unavailable'}:null;
  }catch{return null;}
  return response(value,now);
 }

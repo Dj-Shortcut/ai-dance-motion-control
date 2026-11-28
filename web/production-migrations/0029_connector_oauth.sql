@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS rig_connector_codes (
  FOREIGN KEY(site_id,subject_hash) REFERENCES rig_sites_identities(site_id,subject_hash)
 );
 CREATE INDEX IF NOT EXISTS rig_connector_codes_user ON rig_connector_codes(user_id,expires_at);
+CREATE INDEX IF NOT EXISTS rig_connector_codes_expiry ON rig_connector_codes(expires_at);
 CREATE TABLE IF NOT EXISTS rig_connector_grants (
  token_hash TEXT PRIMARY KEY CHECK(length(token_hash)=64),
  refresh_hash TEXT NOT NULL UNIQUE CHECK(length(refresh_hash)=64),
@@ -33,6 +34,8 @@ CREATE TABLE IF NOT EXISTS rig_connector_grants (
  FOREIGN KEY(site_id,subject_hash) REFERENCES rig_sites_identities(site_id,subject_hash)
 );
 CREATE INDEX IF NOT EXISTS rig_connector_grants_user ON rig_connector_grants(user_id,refresh_expires_at);
+CREATE INDEX IF NOT EXISTS rig_connector_grants_hour ON rig_connector_grants(user_id,created_at);
+CREATE INDEX IF NOT EXISTS rig_connector_grants_expiry ON rig_connector_grants(refresh_expires_at);
 -- A failed claim must roll back the whole D1 batch, including code consumption
 -- and refresh-token rotation.
 CREATE TABLE IF NOT EXISTS rig_connector_assertions (value INTEGER NOT NULL CHECK(value=1));
