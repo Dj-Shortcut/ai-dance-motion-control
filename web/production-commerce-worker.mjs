@@ -1,3 +1,4 @@
+import {handleSocialStoreRequest} from './social-private.mjs';
 import {isChatgptJobStatus,readChatgptJobStatus} from './chatgpt-job-status.mjs';
 // Runs exclusively inside the existing private worker. Production and test
 // identities, nonces and money remain in different physical D1 databases.
@@ -28,6 +29,8 @@ import {handleNativeApi} from './native-api.mjs';
 import {handleAccountServiceRequest,handleOwnerAccountServiceRequests} from './account-service-requests.mjs';
 import {sitesAccountServicePath,ACCOUNT_SERVICE_OWNER_PATH} from './account-service-path.mjs';
 import {issueNativeAuthorization} from './native-auth.mjs';
+import {handleConnectorApi,connectorPath,connectorEnabled} from './connector-api.mjs';
+import {issueConnectorAuthorization} from './connector-oauth.mjs';
 import {sitesStartPhotoPath} from './sites-bridge-protocol.mjs';
 import {handleNativeStartPhoto} from './native-start-photo.mjs';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
@@ -45,6 +48,7 @@ export function createProductionCommerceWorker({network=fetch,videoFactory=creat
   try{
    if(req.url===env.RIG_PRODUCTION_WEBHOOK_URL)return payments.webhook(req,env);
    const u=new URL(req.url);
+   if(u.pathname.startsWith('/api/internal/social/'))return handleSocialStoreRequest(req,env);
    if(u.pathname==='/api/native'||u.pathname.startsWith('/api/native/')){
     const mapped=await validateProductionTenant(env);if(!mapped)return unavailable();
     return await handleNativeApi(req,env,{db:mapped.DB,dispatch,network});
@@ -54,6 +58,22 @@ export function createProductionCommerceWorker({network=fetch,videoFactory=creat
     authenticated=await authenticateProductionSites(req,env,{allowStartPhoto:true});
     if(!authenticated)return json({error:'Meld je aan bij RIG.'},401);
     return await handleNativeStartPhoto(authenticated.request,env,{db:mapped.DB,session:authenticated,network});
+   }
+   if(connectorPath(u.pathname+u.search,req.method)){
+    if(!connectorEnabled(env))return json({error:'Niet gevonden.'},404);
+    const mapped=await validateProductionTenant(env);if(!mapped)return unavailable();
+    return await handleConnectorApi(req,env,{db:mapped.DB,dispatch});
+   }
+   if(u.pathname==='/api/internal/connector-auth/authorize'){
+    if(!connectorEnabled(env))return json({error:'Niet gevonden.'},404);
+    const mapped=await validateProductionTenant(env);if(!mapped)return unavailable();
+    authenticated=await authenticateProductionSites(req,env,{allowConnectorAuthorization:true});
+    if(!authenticated)return json({error:'Meld je aan bij RIG.'},401);
+    if(await d1Limit({env:mapped,category:'customer-security',userId:authenticated.userId,method:'POST'})!==true)return json({error:'Te veel aanvragen.'},429);
+    const data=await readJSON(authenticated.request);
+    if(!data||Object.keys(data).length!==3||typeof data.challenge!=='string'||typeof data.clientId!=='string'||typeof data.redirectUri!=='string')return json({error:'Controleer je aanvraag.'},400);
+    const result=await issueConnectorAuthorization(mapped.DB,{siteId:authenticated.siteId,subjectHash:authenticated.subjectHash,userId:authenticated.userId,challenge:data.challenge,clientId:data.clientId,redirectUri:data.redirectUri});
+    return result?json(result,201):json({error:'Deze koppeling kon niet worden klaargezet.'},409);
    }
    if(u.pathname==='/api/internal/native-auth/authorize'){
     const mapped=await validateProductionTenant(env);if(!mapped)return unavailable();

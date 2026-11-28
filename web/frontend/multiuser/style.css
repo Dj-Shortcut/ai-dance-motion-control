@@ -259,3 +259,5 @@ body[data-reference-pair="true"] #modeStepTitle,body[data-reference-pair="true"]
 .rig-connect-link:hover,.rig-connect-link:focus-visible{color:var(--mint)}
 .auth-card .rig-connect-link{margin-top:12px}
 #authLogin[hidden]+.rig-connect-link{display:none}
+
+.auth-card:has(.rig-direct-login) .auth-login{display:block;width:100%;box-sizing:border-box;line-height:1.35;text-decoration:none}.rig-direct-login{display:grid;gap:8px;margin-top:8px}.rig-direct-login form{margin:0}.rig-direct-login .auth-login{background:#23312c;color:var(--ink,#edf5f0);border:1px solid #42584e}.rig-direct-login .auth-login:hover{background:#304239}

@@ -23,6 +23,22 @@ test('a fresh portable build creates its metadata and serves current UI without 
   const androidPage=await worker.fetch(new Request(origin+'/android/'),env);assert.equal(androidPage.status,200);const androidHtml=await androidPage.text();
   assert.match(androidHtml,/<meta name="rig-app-channel" content="google-play">/);assert.match(androidHtml,/signin-with-chatgpt\?return_to=%2Fandroid%2F/);assert.match(androidHtml,/signout-with-chatgpt\?return_to=%2Fandroid%2F/);
   assert.equal((await worker.fetch(new Request(origin+'/android/index.html'),env)).status,404);
+  const site='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site';
+  const socialEnv={RIG_SITES_PRODUCER_ORIGIN:site,RIG_PRODUCTION_SITE_ORIGIN:site,RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',
+   RIG_SITES_PROJECT_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',RIG_PRODUCTION_BRIDGE_ORIGIN:'https://rig-api.shortcut-computerguy.workers.dev',
+   RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32),RIG_SOCIAL_COOKIE_KEY:'cd'.repeat(32),
+   RIG_GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',RIG_GOOGLE_CLIENT_SECRET:'fixture-only'};
+  for(const entry of ['/','/android/']){
+   const enabled=await worker.fetch(new Request(site+entry,{headers:{'accept-language':'fr'}}),socialEnv);
+   assert.equal(enabled.status,200);
+   const rendered=await enabled.text();
+   assert.match(rendered,/id="rigDirectLogin"/);
+   assert.match(rendered,/method="post" target="_top" action="\/auth\/start\/google"/);
+   assert.ok(rendered.includes('name="return_to" value="'+entry+'"'));
+   assert.match(rendered,/Se connecter avec Google/);
+   assert.match(rendered,/href="\/auth\/methods"/);
+   assert.doesNotMatch(rendered,/\/auth\/start\/apple|fixture-only/);
+  }
   const googlePayments=await worker.fetch(new Request(origin+'/multiuser/google-play-payments.js'),env);assert.equal(googlePayments.status,200);const googleClient=await googlePayments.text();
   assert.match(googleClient,/getDigitalGoodsService/);assert.match(googleClient,/obfuscatedAccountId/);assert.doesNotMatch(googleClient,/\/api\/payments\/create|mollie\.com/);
   const molliePayments=await worker.fetch(new Request(origin+'/multiuser/payments.js'),env);assert.equal(await molliePayments.text(),await readFile(join(root,'frontend/multiuser/payments.js'),'utf8'),'Android prep must not rewrite the website payment script');

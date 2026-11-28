@@ -63,7 +63,9 @@ async function nativePlayLicenseRequest(req, env, userId, path) {
   return unavailable();
  }
 }
-async function signedRequest(req,env,session,path){
+// Also used by the read-only assistant connector, which signs the same way
+// for its own, much smaller path set.
+export async function signedRequest(req,env,session,path){
  const headers=new Headers();for(const name of SIGNED_CONTENT_HEADERS){const value=req.headers.get(name);if(value!==null){if(value.length>256)throw Error('header');headers.set(name,value);}}
  let body,digest;
  if(sitesPreparationWrite(path,req.method)){
