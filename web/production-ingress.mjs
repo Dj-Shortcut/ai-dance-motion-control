@@ -27,7 +27,7 @@ export default {async fetch(req,env){
    // Assistant connector: only a content type and, for MCP, a well-formed
    // connector bearer cross the relay. No cookie, origin or identity header does.
    const type=req.headers.get('content-type');if(type!==null){if(type.length>100)return deny(400);headers.set('content-type',type);}
-   if(connector==='mcp'&&req.method==='POST'){
+   if(connector==='mcp'){
     const authorization=req.headers.get('authorization');
     if(typeof authorization!=='string'||!authorization.startsWith('Bearer ')||!connectorAccessToken(authorization.slice(7)))return Response.json({error:'Meld je aan bij RIG om verder te gaan.'},{status:401,headers:{'cache-control':'no-store','x-content-type-options':'nosniff','www-authenticate':connectorChallengeHeader(BRIDGE_ORIGIN)}});
     headers.set('authorization',authorization);

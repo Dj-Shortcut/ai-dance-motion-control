@@ -57,7 +57,7 @@ test('discovery, registration and an unauthenticated MCP call give Claude what i
   const anonymous=await f.mcp(null,'tools/list');assert.equal(anonymous.status,401);
   assert.equal(anonymous.headers.get('www-authenticate'),'Bearer resource_metadata="'+BRIDGE+'/.well-known/oauth-protected-resource", scope="rig.read"');
   assert.equal((await f.mcp('rig_connector_'+'x'.repeat(43),'tools/list')).status,401);
-  assert.equal((await f.mf.dispatchFetch(BRIDGE+'/mcp')).status,405);
+  const firstVisit=await f.mf.dispatchFetch(BRIDGE+'/mcp');assert.equal(firstVisit.status,401);assert.equal(firstVisit.headers.get('www-authenticate'),anonymous.headers.get('www-authenticate'));
  }finally{await f.dispose();}
 });
 
@@ -77,6 +77,7 @@ test('a consented code becomes a read-only token bound to the same RIG account',
   for(const tool of tools){assert.equal(tool.annotations.readOnlyHint,true,tool.name);assert.ok(tool.title,tool.name);}
   assert.deepEqual((await(await f.mcp(alice.access_token,'resources/list')).json()).result.resources,[]);
   await f.db.prepare("INSERT INTO rig_ledger(event_id,user_id,delta) VALUES('test-credit',?,500)").bind(user).run();
+  assert.equal((await f.mf.dispatchFetch(BRIDGE+'/mcp',{headers:{authorization:'Bearer '+alice.access_token}})).status,405);
   const account=await(await f.mcp(alice.access_token,'tools/call',{name:'rig_get_account',arguments:{}})).json();
   assert.deepEqual(account.result.structuredContent,{balanceCents:500,currency:'EUR',frozen:false});
   for(const [id,state,created] of [['job-1','completed',1],['job-2','queued',2]]){

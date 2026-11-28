@@ -79,11 +79,11 @@ export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}
   else return protocolError('unsupported_grant_type');
   return result?json(result,200,{pragma:'no-cache'}):protocolError('invalid_grant');
  }
- if(req.method!=='POST')return json({error:'Gebruik POST voor deze RIG-verbinding.'},405,{allow:'POST'});
  const challenge=()=>json({error:'Meld je aan bij RIG om verder te gaan.'},401,{'www-authenticate':connectorChallengeHeader(bridge)});
  const authorization=req.headers.get('authorization');
  if(typeof authorization!=='string'||!connectorAccessToken(authorization.slice(7)))return challenge();
  const grant=await authenticateConnectorGrant(db,authorization,{now});if(!grant)return challenge();
+ if(req.method!=='POST')return json({error:'Gebruik POST voor deze RIG-verbinding.'},405,{allow:'POST'});
  const context={userId:grant.userId,async request(path,options={}){
   const method=options.method??'GET';
   if(!connectorReadPath(path,method))return json({error:'Deze handeling is niet beschikbaar via een gekoppelde assistent.'},403);
