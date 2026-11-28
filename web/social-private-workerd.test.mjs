@@ -166,3 +166,33 @@ test('feature gate, separate live tenant and pinned owner are required; operatio
   await live.db.prepare('DELETE FROM rig_production_tenant').run();
   assert.equal((await live.signed('session',provider)).status,503);
 });
+
+
+test('the signed pilot cannot provision customers, select another account, or mix public and pilot settings',async t=>{
+  const pilotUserId='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const restricted=await fixture(t,{RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:pilotUserId});
+  const {db,signed}=restricted;
+  const scope={pilotUserId};
+  for(const data of [provider,{...provider,pilotUserId:owner},{...provider,...scope},
+    {...scope,provider:'apple',issuer:'https://appleid.apple.com',subject:'unknown-apple'}]){
+    assert.equal((await signed('session',data)).status,403);
+  }
+  assert.equal((await signed('pilot-account',scope)).status,403);
+  assert.equal((await signed('pilot-account',scope,'stranger')).status,403);
+  assert.equal(await db.prepare('SELECT COUNT(*) FROM rig_sites_identities').first('COUNT(*)'),0);
+  assert.equal(await db.prepare('SELECT COUNT(*) FROM rig_social_sessions').first('COUNT(*)'),0);
+  const hash=await sitesDigest(new TextEncoder().encode(project+'\0'+'another-normal-customer'));
+  const other='u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  await db.prepare('INSERT INTO rig_sites_identities VALUES(?,?,?,?)').bind(project,hash,other,Date.now()).run();
+  await installTestCustomerCredential(db,other);
+  const state=randomBytes(32).toString('base64url');
+  assert.equal((await signed('link-options',{...scope,provider:'google',state},'another-normal-customer')).status,403);
+  assert.equal(await db.prepare('SELECT COUNT(*) FROM rig_social_link_challenges').first('COUNT(*)'),0);
+  const active=await fixture(t);
+  assert.equal((await active.signed('session',{...scope,...provider})).status,403);
+  for(const excluded of [owner,reviewer]){
+    const denied=await fixture(t,{RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:excluded});
+    assert.equal((await denied.signed('session',{...provider,pilotUserId:excluded})).status,403);
+    assert.equal((await denied.signed('pilot-account',{pilotUserId:excluded},'known-host')).status,403);
+  }
+});

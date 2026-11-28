@@ -56,7 +56,9 @@ export async function authenticateProductionSites(req,env,options={}){
    if(await sitesDigest(body)!==v.digest)return null;
    return {siteId:v.site,subjectHash:v.subject,request:new Request(mapped.RIG_PUBLIC_ORIGIN+path,{method:'POST',headers,body})};
   }
-  const candidate='u-'+crypto.randomUUID();await mapped.DB.prepare("INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM rig_payment_environment WHERE id=1 AND mode='live') ON CONFLICT(site_id,subject_hash) DO NOTHING").bind(v.site,v.subject,candidate,now).run();
+  if(!options.existingIdentityOnly){
+   const candidate='u-'+crypto.randomUUID();await mapped.DB.prepare("INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM rig_payment_environment WHERE id=1 AND mode='live') ON CONFLICT(site_id,subject_hash) DO NOTHING").bind(v.site,v.subject,candidate,now).run();
+  }
   const identity=await mapped.DB.prepare('SELECT user_id FROM rig_sites_identities WHERE site_id=? AND subject_hash=?').bind(v.site,v.subject).first();if(!USER.test(identity?.user_id||''))return null;
   const userId=identity.user_id;
   if(sitesPreparationWrite(path,req.method)){

@@ -1,6 +1,7 @@
 // Public, credential-free relay. Signatures are verified by the bound private
 // service; Mollie notifications carry only an ID and are re-read at Mollie.
 import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesRequestBodyLimit,sitesPath,sitesSocialAuthPath} from './sites-bridge-protocol.mjs';
+import {socialPolicy} from './social-policy.mjs';
 import {productionTenantTesting} from './production-tenant.mjs';
 import {nativePath,nativeApiPath} from './native-api.mjs';
 import {START_PHOTO_BODY_MAX} from './native-start-photo.mjs';
@@ -14,7 +15,8 @@ export default {async fetch(req,env){
   if(env.RIG_PRODUCTION_RELAY_ENABLED!=='yes'||env.RIG_PRODUCTION_BRIDGE_ORIGIN!==BRIDGE_ORIGIN||typeof env.CLOSED_VIDEO_SERVICE?.fetch!=='function'||['DB','PRODUCTION_DB','BUCKET','FAL_KEY','MOLLIE_API_KEY','MOLLIE_LIVE_API_KEY','RIG_MEDIA_SECRET','RIG_PRODUCTION_SITES_BRIDGE_KEY','GOOGLE_PLAY_SERVICE_ACCOUNT_JSON','RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY','RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON','RIG_OPENAI_IMAGES_KEY','RIG_PLAY_REVIEW_CREDENTIAL_SHA256','RIG_APPLE_PRIVATE_KEY','RIG_GOOGLE_CLIENT_SECRET','RIG_SOCIAL_COOKIE_KEY'].some(k=>env[k]))return deny(503);
   const u=new URL(req.url),hook=u.pathname==='/api/payments/webhook',googleHook=u.pathname==='/api/payments/google-play/rtdn',input=provider.test(u.pathname),native=nativePath(u.pathname+u.search,req.method),connector=connectorEnabled(env)?connectorPath(u.pathname+u.search,req.method):null;
   if(u.origin!==BRIDGE_ORIGIN||u.username||u.password||u.hash||(hook||googleHook)&&(u.search||req.method!=='POST')||input&&(u.search||!['GET','HEAD'].includes(req.method))||!hook&&!googleHook&&!input&&!native&&!connector&&!sitesPath(u.pathname+u.search,req.method))return deny(404);
-  if(sitesSocialAuthPath(u.pathname+u.search,req.method)&&u.pathname!=='/api/internal/social/revoke'&&env.RIG_SOCIAL_LOGIN_ENABLED!=='yes')return deny(404);
+  if(u.pathname==='/api/internal/connector-auth/authorize'&&!connectorEnabled(env))return deny(404);
+  if(sitesSocialAuthPath(u.pathname+u.search,req.method)&&u.pathname!=='/api/internal/social/revoke'&&socialPolicy(env).mode==='off')return deny(404);
   if(connector&&req.headers.has('origin')&&req.headers.get('origin')!==BRIDGE_ORIGIN)return deny(403);
   if(native&&req.headers.has('origin'))return deny(403);
   if(!hook&&!googleHook&&!input&&!native&&!connector&&req.method==='POST'&&req.headers.get('origin')!==SITE_ORIGIN)return deny(403);

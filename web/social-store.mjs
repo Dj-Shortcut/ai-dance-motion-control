@@ -29,8 +29,9 @@ const identityJoin = `
  JOIN rig_sites_identities i ON i.site_id=p.site_id AND i.subject_hash=p.subject_hash
  JOIN rig_production_tenant t ON t.site_id=i.site_id AND t.id=1 AND t.mode='live'`;
 
-export async function beginSocialSession(db, {siteId, provider, issuer, subject, linkSubjectHash, protectedUserIds, now=Date.now()}={}) {
+export async function beginSocialSession(db, {siteId, provider, issuer, subject, linkSubjectHash, protectedUserIds, pilotUserId, now=Date.now()}={}) {
   if (!validSiteAndTime(siteId, now) || !validProtectedIds(protectedUserIds) ||
+      (pilotUserId!==undefined && (!userIdPattern.test(pilotUserId) || protectedUserIds.includes(pilotUserId) || provider!=='google')) ||
       !issuers.has(provider) || issuer !== issuers.get(provider) ||
       typeof subject !== 'string' || !/^[!-~]{1,255}$/.test(subject) ||
       (linkSubjectHash !== undefined && (typeof linkSubjectHash !== 'string' || !/^[a-f0-9]{64}$/.test(linkSubjectHash)))) return null;
@@ -45,9 +46,10 @@ export async function beginSocialSession(db, {siteId, provider, issuer, subject,
     const target = await db.prepare('SELECT user_id FROM rig_sites_identities WHERE site_id=? AND subject_hash=?')
       .bind(siteId, linkSubjectHash).first();
     if (!target || !userIdPattern.test(target.user_id) || protectedUserIds.includes(target.user_id) ||
+        (pilotUserId!==undefined && target.user_id!==pilotUserId) ||
         linkSubjectHash === await playReviewSubject(target.user_id)) return null;
     candidateUser = target.user_id;
-  } else {
+  } else if (!pilotUserId) {
     // Only the first sign-in creates a canonical identity. All competing sign-ins
     // read the winning alias in the same serialized D1 batch.
     candidateHash = await digest(randomToken());
@@ -57,7 +59,9 @@ export async function beginSocialSession(db, {siteId, provider, issuer, subject,
       AND NOT EXISTS(SELECT 1 FROM rig_social_identities WHERE site_id=? AND provider=? AND provider_subject_hash=?)`)
       .bind(siteId, candidateHash, candidateUser, now, siteId, ...key));
   }
-  statements.push(db.prepare(`INSERT INTO rig_social_identities(site_id,provider,provider_subject_hash,subject_hash,created_at)
+  // A signed-out pilot may only use a Google alias the tester has already
+  // linked with a passkey. Do not create a canonical identity or an alias.
+  if (candidateUser) statements.push(db.prepare(`INSERT INTO rig_social_identities(site_id,provider,provider_subject_hash,subject_hash,created_at)
     SELECT i.site_id,?,?,i.subject_hash,? FROM rig_sites_identities i
     JOIN rig_production_tenant t ON t.site_id=i.site_id AND t.id=1 AND t.mode='live'
     WHERE i.site_id=? AND i.subject_hash=? AND i.user_id=? AND i.user_id NOT IN (${exclude})
@@ -82,8 +86,9 @@ export async function beginSocialSession(db, {siteId, provider, issuer, subject,
     (SELECT token_hash FROM rig_social_sessions WHERE site_id=? AND expires_at<=? ORDER BY expires_at LIMIT 32)`).bind(siteId, now));
   statements.push(db.prepare(`INSERT INTO rig_social_sessions(token_hash,site_id,provider,provider_subject_hash,created_at,expires_at)
     SELECT ?,p.site_id,p.provider,p.provider_subject_hash,?,? ${identityJoin}
-    WHERE p.site_id=? AND p.provider=? AND p.provider_subject_hash=? AND i.user_id NOT IN (${exclude})`)
-    .bind(tokenHash, now, expiresAt, ...key, ...protectedUserIds));
+    WHERE p.site_id=? AND p.provider=? AND p.provider_subject_hash=? AND i.user_id NOT IN (${exclude})
+      AND (? IS NULL OR i.user_id=?)`)
+    .bind(tokenHash, now, expiresAt, ...key, ...protectedUserIds,pilotUserId??null,pilotUserId??null));
   statements.push(db.prepare(`SELECT i.subject_hash,i.user_id ${identityJoin}
     JOIN rig_social_sessions s USING(site_id,provider,provider_subject_hash) WHERE s.token_hash=? AND p.site_id=?`)
     .bind(tokenHash, siteId));
@@ -92,14 +97,15 @@ export async function beginSocialSession(db, {siteId, provider, issuer, subject,
   return row ? {token, expiresAt, subjectHash:row.subject_hash, userId:row.user_id} : null;
 }
 
-export async function resolveSocialSession(db, {siteId, token, protectedUserIds, now=Date.now()}={}) {
+export async function resolveSocialSession(db, {siteId, token, protectedUserIds, pilotUserId, now=Date.now()}={}) {
   if (!validSiteAndTime(siteId, now) || !validProtectedIds(protectedUserIds) ||
       typeof token !== 'string' || !tokenPattern.test(token)) return null;
-  const row = await db.prepare(`SELECT i.user_id,i.subject_hash,s.expires_at ${identityJoin}
+  const row = await db.prepare(`SELECT i.user_id,i.subject_hash,s.provider,s.expires_at ${identityJoin}
     JOIN rig_social_sessions s USING(site_id,provider,provider_subject_hash)
     WHERE s.token_hash=? AND p.site_id=? AND s.created_at<=? AND s.expires_at>?`)
     .bind(await digest(token), siteId, now, now).first();
   if (!row || !userIdPattern.test(row.user_id) || protectedUserIds.includes(row.user_id) ||
+      (pilotUserId!==undefined && (row.user_id!==pilotUserId || row.provider!=='google')) ||
       row.subject_hash === await playReviewSubject(row.user_id)) return null;
   return {expiresAt:row.expires_at, subjectHash:row.subject_hash, userId:row.user_id};
 }

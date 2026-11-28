@@ -280,3 +280,19 @@ test('hosted draft cleanup waits for the provider signout with an authenticated 
     assert.equal((await f.api('/auth/signed-out')).status,303);
   }
 });
+
+
+test('pilot policy keeps public choices empty, requires one normal RIG id and ignores unused Apple credentials',async()=>{
+  const pilot={...env,RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:account.userId};
+  assert.deepEqual(enabledSocialProviders(pilot),[]);
+  assert.deepEqual(enabledSocialProviders(pilot,{allowPilot:true}),['google']);
+  for(const settings of [{RIG_SOCIAL_LOGIN_ENABLED:'yes'},{RIG_SOCIAL_LOGIN_ENABLED:'no'},{RIG_SOCIAL_PILOT_USER_ID:''},
+    {RIG_SOCIAL_PILOT_USER_ID:'not-a-customer'},{RIG_GOOGLE_CLIENT_ID:''},{RIG_SOCIAL_COOKIE_KEY:''}]){
+    assert.deepEqual(enabledSocialProviders({...pilot,...settings},{allowPilot:true}),[]);
+  }
+  const f=fixture({ctx:account,environment:pilot});
+  assert.equal((await f.start('google','link','/auth/methods')).status,303);
+  f.environment.RIG_SOCIAL_PILOT_USER_ID=otherAccount.userId;
+  assert.equal((await f.callback('google')).status,400);
+  assert.deepEqual(f.calls,[]);
+});

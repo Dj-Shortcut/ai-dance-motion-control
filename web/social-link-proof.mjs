@@ -8,10 +8,10 @@ const digest=value=>sitesDigest(new TextEncoder().encode(value));
 
 // Only a previously enrolled customer credential can confirm a new sign-in method.
 // One pending challenge per account. Quoting, spending and owner access use separate ceremonies.
-export async function accountLinkCredential(db,{siteId,subjectHash,protectedUserIds}){
+export async function accountLinkCredential(db,{siteId,subjectHash,protectedUserIds,pilotUserId}){
  const row=await db.prepare(`SELECT k.* FROM rig_customer_credentials k JOIN rig_sites_identities i ON i.user_id=k.user_id
   WHERE i.site_id=? AND i.subject_hash=? AND k.state='active'`).bind(siteId,subjectHash).first();
- return row&&!protectedUserIds.includes(row.user_id)?row:null;
+ return row && !protectedUserIds.includes(row.user_id) && (!pilotUserId || row.user_id===pilotUserId) ? row : null;
 }
 export async function linkOptions(db,account,provider,state){
  const key=await accountLinkCredential(db,account);

@@ -1,17 +1,19 @@
 import {socialLoginCopy} from './social-login-ui.mjs';
+import {CONNECTOR_CLIENTS,connectorAuthorizationRequest} from './connector-oauth.mjs';
+import {connectorPolicy,socialPolicy} from './social-policy.mjs';
 import {sitesProtocolConfig} from './sites-bridge-protocol.mjs';
 import {socialProviders, socialAuthorizeUrl, socialExchange} from './social-providers.mjs';
 import {clearSocialSessionCookie, clearSocialTransactionCookie, makeSocialSessionCookie, makeSocialTransactionCookie,
   randomSocialToken, readSocialSessionCookie, readSocialTransactionCookie, socialCookieReady} from './social-transaction.mjs';
 
 const text = {
-  nl:{choose:'Kies hoe je wilt inloggen',methods:'Aanmeldmethoden',signin:'Inloggen met',link:'Koppel',logout:'Afmelden bij RIG',back:'Terug naar RIG',
+  nl:{pilotLinked:'Google is gekoppeld. Meld je hieronder af en meld je binnen vijf minuten op dit apparaat opnieuw aan met Google.',choose:'Kies hoe je wilt inloggen',methods:'Aanmeldmethoden',signin:'Inloggen met',link:'Koppel',logout:'Afmelden bij RIG',back:'Terug naar RIG',
     confirm:'Bevestig met je apparaat',explain:'Voeg deze aanmeldmethode toe aan je huidige RIG-account.',device:'Gebruik de passkey van je huidige RIG-account. Heb je er nog geen? Stel die in als je in RIG Studio de videoprijs bekijkt. Je video start pas als je die bevestigt.',
     unavailable:'Aanmelden is tijdelijk niet beschikbaar. Probeer straks opnieuw.',retry:'Aanmelden is niet gelukt. Begin opnieuw vanuit RIG.',signed:'Je bent al aangemeld. Je kunt een andere aanmeldmethode toevoegen bij Aanmeldmethoden.'},
-  en:{choose:'Choose how to sign in',methods:'Sign-in methods',signin:'Sign in with',link:'Link',logout:'Sign out of RIG',back:'Back to RIG',
+  en:{pilotLinked:'Google is linked. Sign out below, then sign in with Google on this device within five minutes.',choose:'Choose how to sign in',methods:'Sign-in methods',signin:'Sign in with',link:'Link',logout:'Sign out of RIG',back:'Back to RIG',
     confirm:'Confirm with your device',explain:'Add this sign-in method to your current RIG account.',device:'Use the passkey for your current RIG account. If you need one, set it up when reviewing a video price in RIG Studio. Your video starts only when you confirm it.',
     unavailable:'Sign-in is temporarily unavailable. Try again later.',retry:'Sign-in did not finish. Start again from RIG.',signed:'You are already signed in. You can add another sign-in method under Sign-in methods.'},
-  fr:{choose:'Choisissez comment vous connecter',methods:'Modes de connexion',signin:'Se connecter avec',link:'Associer',logout:'Se déconnecter de RIG',back:'Retour à RIG',
+  fr:{pilotLinked:'Google est associé. Déconnectez-vous ci-dessous, puis reconnectez-vous avec Google sur cet appareil dans les cinq minutes.',choose:'Choisissez comment vous connecter',methods:'Modes de connexion',signin:'Se connecter avec',link:'Associer',logout:'Se déconnecter de RIG',back:'Retour à RIG',
     confirm:'Confirmer avec votre appareil',explain:'Ajoutez ce mode de connexion à votre compte RIG actuel.',device:'Utilisez la clé d’accès de votre compte RIG actuel. Si vous n’en avez pas, configurez-la en consultant le prix d’une vidéo dans RIG Studio. La création de la vidéo commence uniquement après votre confirmation.',
     unavailable:'La connexion est temporairement indisponible. Réessayez plus tard.',retry:'La connexion a échoué. Recommencez depuis RIG.',signed:'Vous êtes déjà connecté. Vous pouvez ajouter un autre mode de connexion sous Modes de connexion.'},
 };
@@ -25,12 +27,34 @@ const commonHeaders = {'cache-control':'no-store','x-content-type-options':'nosn
   'content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self' https://accounts.google.com https://appleid.apple.com; frame-ancestors 'none'; base-uri 'none'"};
 const htmlEscape = value => value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll("'",'&#39;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
-export function enabledSocialProviders(env) {
-  if (env?.RIG_SOCIAL_LOGIN_ENABLED !== 'yes' || env.RIG_PRODUCTION_PAYMENTS_ENABLED !== 'yes' ||
+export function enabledSocialProviders(env,{allowPilot=false}={}) {
+  const policy=socialPolicy(env);
+  if ((policy.mode!=='public' && !(allowPilot && policy.mode==='pilot')) || env.RIG_PRODUCTION_PAYMENTS_ENABLED !== 'yes' ||
       env.RIG_SITES_PRODUCER_ORIGIN !== productionSite || env.RIG_SITES_PROJECT_ID !== productionProject ||
       env.RIG_PRODUCTION_BRIDGE_ORIGIN !== productionBridge || !socialCookieReady(env) ||
       !sitesProtocolConfig({...env,RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_SITES_BRIDGE_KEY:env.RIG_PRODUCTION_SITES_BRIDGE_KEY})) return [];
-  return socialProviders(env);
+  return socialProviders(env).filter(provider=>policy.mode==='public' || provider==='google');
+}
+
+async function hasPilotTicket(req,env,pilotUserId) {
+  if (!pilotUserId || new URL(req.url).origin!==productionSite) return false;
+  const ticket=await readSocialTransactionCookie(env,productionSite,req.headers.get('cookie'),'pilot');
+  return ticket?.userId===pilotUserId;
+}
+
+export async function connectorSignInProviders(req,env,tx) {
+  const {pilotUserId}=socialPolicy(env);
+  const allowPilot=tx.clientId===CONNECTOR_CLIENTS.hosted && await hasPilotTicket(req,env,pilotUserId);
+  return enabledSocialProviders(env,{allowPilot});
+}
+
+function pilotSignInReturn(back,env) {
+  if (back==='/') return true;
+  if (connectorPolicy(env).mode!=='pilot' || !validReturn(back,productionSite)) return false;
+  const url=new URL(back,productionSite);
+  if (url.pathname!=='/connect/authorize') return false;
+  const tx=connectorAuthorizationRequest(url.searchParams,{bridgeOrigin:env.RIG_PRODUCTION_BRIDGE_ORIGIN});
+  return tx?.clientId===CONNECTOR_CLIENTS.hosted;
 }
 
 function language(header) {
@@ -101,12 +125,12 @@ function form(path,label,back) {
   return '<form method="post" action="'+path+'">'+hidden+cleanup+'<button type="submit">'+label+'</button></form>';
 }
 
-export function socialSignInPage(lang, providers, back, {title=text[lang].choose, intro=''}={}) {
+export function socialSignInPage(lang, providers, back, {title=text[lang].choose, intro='',includeHosted=true}={}) {
   const signIn=text[lang].signin;
   const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
-  const choices='<a href="'+htmlEscape(hosted)+'">'+signIn+' ChatGPT</a>'+
+  const choices=(includeHosted?'<a href="'+htmlEscape(hosted)+'">'+signIn+' ChatGPT</a>':'')+
     providers.map(provider=>form('/auth/start/'+provider,signIn+' '+labels[provider],back)).join('');
-  return page(lang,title,(intro?'<p>'+htmlEscape(intro)+'</p>':'')+'<div class="signin-options">'+choices+'</div><p>'+socialLoginCopy(lang).returning+'</p>');
+  return page(lang,title,(intro?'<p>'+htmlEscape(intro)+'</p>':'')+'<div class="signin-options">'+choices+'</div>'+(includeHosted?'<p>'+socialLoginCopy(lang).returning+'</p>':''));
 }
 
 async function lookup(action) {
@@ -127,7 +151,8 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
   const backLink='<p><a href="/">'+t.back+'</a></p>';
   const failure = (status=400,message=status===503?t.unavailable:t.retry) => page(lang,message,backLink,status);
   if (origin!==productionSite || env.RIG_SITES_PRODUCER_ORIGIN!==origin) return failure(404);
-  const choices=enabledSocialProviders(env);
+  const choices=enabledSocialProviders(env,{allowPilot:true});
+  const {pilotUserId}=socialPolicy(env);
   const cookieHeader=req.headers.get('cookie');
   const cleanupPage=(userId,back)=>page(lang,t.logout,'<a id="rigSignedOut" data-user-id="'+userId+'" href="'+htmlEscape(back)+'">'+t.back+'</a><script src="/auth/signout-cleanup.js" defer></script>');
   if (path==='/auth/signed-out') {
@@ -143,7 +168,7 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
   // An already issued local session can still be removed from this browser if
   // direct sign-in has been switched off or a provider's credentials changed.
   if (path==='/auth/signout') {
-    const allowed = value => value==='/' || value==='/android/' || value==='/multiuser/';
+    const allowed = value => value==='/' || value==='/android/' || value==='/multiuser/' || (pilotUserId && value==='/auth/methods');
     if (req.method==='GET') {
       const back=url.searchParams.get('return_to') ?? '/';
       if ((url.search && !exact(url.searchParams,['return_to'])) || !allowed(back)) return failure();
@@ -194,18 +219,30 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
   }
   if (!choices.length) return failure(404);
   const callback = provider => origin+'/auth/callback/'+provider;
+  const pilotBrowser=await hasPilotTicket(req,env,pilotUserId);
+  const pilotHost=ctx=>signedAccount(ctx) && ctx.authSource==='sites' && ctx.userId===pilotUserId;
+  const permittedTx=tx=>tx?.pilotUserId===pilotUserId && (!pilotUserId || tx.linkHash!==null || (pilotBrowser && pilotSignInReturn(tx.returnTo,env)));
+  const currentAccount=()=>lookup(()=>context(req,env,{pilotAdmission:Boolean(pilotUserId)}));
   const sameSitePost = () => req.method==='POST' && !url.search && strictOrigin(req,origin);
   try {
     if (path==='/auth/signin' && req.method==='GET') {
+      if (pilotUserId) return failure(404);
       if (url.search && !exact(url.searchParams,['return_to'])) return failure();
       const back=url.searchParams.get('return_to') ?? '/';
       if (!validReturn(back,origin)) return failure();
-      const ctx=await lookup(()=>context(req,env));
+      const ctx=await currentAccount();
       if (ctx) return signedAccount(ctx) ? redirect(back) : failure(403);
       return socialSignInPage(lang,choices,back);
     }
     if (path==='/auth/methods' && req.method==='GET' && !url.search) {
-      const ctx=await lookup(()=>context(req,env));
+      const ctx=await currentAccount();
+      if (pilotUserId) {
+        if (!ctx) return pilotBrowser
+          ? page(lang,t.choose,form('/auth/start/google',t.signin+' Google','/'))
+          : redirect('/signin-with-chatgpt?return_to='+encodeURIComponent(path));
+        if (!pilotHost(ctx)) return ctx.authSource==='social' && ctx.userId===pilotUserId ? redirect('/') : failure(404);
+        if (pilotBrowser) return page(lang,t.methods,'<p>'+t.pilotLinked+'</p>'+form('/auth/signout',t.logout,path)+backLink);
+      }
       if (!signedAccount(ctx)) return redirect('/auth/signin?return_to='+encodeURIComponent(path));
       const options=choices.map(p=>form('/auth/link/'+p,t.link+' '+labels[p],path)).join('');
       return page(lang,t.methods,'<p>'+t.explain+'</p>'+options+form('/auth/signout',t.logout,'/')+backLink);
@@ -215,12 +252,17 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (!choices.includes(start[2])) return failure(404);
       if (!sameSitePost()) return failure(403);
       const params=await readForm(req,4096);
-      if (!exact(params,['return_to']) || !validReturn(params.get('return_to'),origin)) return failure();
-      const ctx=await lookup(()=>context(req,env)), linking=start[1]==='link';
+      const returnTo=params.get('return_to');
+      if (!exact(params,['return_to']) || !validReturn(returnTo,origin)) return failure();
+      const ctx=await currentAccount(), linking=start[1]==='link';
+      if (pilotUserId) {
+        const allowed=linking ? pilotHost(ctx) && returnTo==='/auth/methods' : pilotBrowser && pilotSignInReturn(returnTo,env);
+        if (!allowed) return failure(403);
+      }
       if (linking && !signedAccount(ctx)) return failure(401);
       if (!linking && ctx) return page(lang,t.signed,'<a href="/auth/methods">'+t.methods+'</a>',409);
       const tx={provider:start[2],phase:'authorize',state:randomSocialToken(),nonce:randomSocialToken(),verifier:randomSocialToken(),
-        returnTo:params.get('return_to'),linkHash:linking?ctx.subjectHash:null};
+        returnTo,linkHash:linking?ctx.subjectHash:null,...(pilotUserId?{pilotUserId}:{})};
       return redirect(await authorizeUrl(tx.provider,env,{...tx,redirectUri:callback(tx.provider)}),
         [await makeSocialTransactionCookie(env,origin,tx),clearSocialTransactionCookie('complete')]);
     }
@@ -232,7 +274,7 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (p==='apple' && appleOrigin && !['null','https://appleid.apple.com'].includes(appleOrigin)) return failure(403);
       const params=p==='apple'?await readForm(req,8192):url.searchParams;
       const tx=await readSocialTransactionCookie(env,origin,cookieHeader,'authorize');
-      if (!tx || tx.provider!==p || params.getAll('state').length!==1 || params.get('state')!==tx.state ||
+      if (!tx || !permittedTx(tx) || tx.provider!==p || params.getAll('state').length!==1 || params.get('state')!==tx.state ||
           params.has('error') || params.getAll('code').length!==1 ||
           (params.has('iss') && (params.getAll('iss').length!==1 || params.get('iss')!==(p==='google'?'https://accounts.google.com':'https://appleid.apple.com')))) return failure();
       const sealed=await makeSocialTransactionCookie(env,origin,{...tx,phase:'complete',code:params.get('code')});
@@ -242,11 +284,12 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
     const options=path==='/auth/link-options';
     if (url.search || (options ? !sameSitePost() : req.method!=='GET' && !sameSitePost())) return failure(403);
     const tx=await readSocialTransactionCookie(env,origin,cookieHeader,'complete');
-    if (!tx || !choices.includes(tx.provider) || !validReturn(tx.returnTo,origin)) return failure();
-    const ctx=await lookup(()=>context(req,env));
+    if (!tx || !permittedTx(tx) || !choices.includes(tx.provider) || !validReturn(tx.returnTo,origin)) return failure();
+    const ctx=await currentAccount();
     const linking=tx.linkHash!==null;
     // A browser arriving from Apple might not carry its Lax/Strict Sites
     // cookies on the form POST. Bind the original account again here.
+    if (linking && pilotUserId && !pilotHost(ctx)) return failure(403);
     if (linking ? !signedAccount(ctx) || ctx.subjectHash!==tx.linkHash : Boolean(ctx)) return failure(403);
     if (options) {
       if (!linking || req.body !== null) return failure(403);
@@ -275,11 +318,15 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
     if (linking) {payload.state=tx.state;payload.verification=proof;}
     const session=await lookup(()=>store('session',payload,linking?ctx:null));
     if (!session || !userPattern.test(session.userId ?? '') || !hashPattern.test(session.subjectHash ?? '') ||
-        (linking && (session.subjectHash!==tx.linkHash || session.userId!==ctx.userId))) return failure(403);
+        (pilotUserId && session.userId!==pilotUserId) || (linking && (session.subjectHash!==tx.linkHash || session.userId!==ctx.userId))) return failure(403);
     if (linking) {
       if (session.linked!==true || Object.hasOwn(session,'token')) return failure(503);
-      return redirect(tx.returnTo,[clearSocialTransactionCookie('complete')]);
+      const cookies=[clearSocialTransactionCookie('complete')];
+      if (pilotUserId) cookies.push(await makeSocialTransactionCookie(env,origin,{phase:'pilot',userId:pilotUserId}));
+      return redirect(tx.returnTo,cookies);
     }
-    return redirect(tx.returnTo,[makeSocialSessionCookie(session.token),clearSocialTransactionCookie('complete')]);
+    const cookies=[makeSocialSessionCookie(session.token),clearSocialTransactionCookie('complete')];
+    if (pilotUserId) cookies.push(clearSocialTransactionCookie('pilot'));
+    return redirect(tx.returnTo,cookies);
   } catch (error) { return failure(error.status ?? 400); }
 }

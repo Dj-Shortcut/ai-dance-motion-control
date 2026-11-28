@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {connectorPolicy} from './social-policy.mjs';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import relay from './production-ingress.mjs';
@@ -147,4 +148,16 @@ test('Claude immediately offers the configured RIG sign-in methods in each langu
    assert.equal(google.querySelector('button').textContent,signIn+' Google');
   }finally{dom.window.close();}
  }
+});
+
+test('a partially configured connector pilot never becomes public',()=>{
+ const customer='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const pilot={RIG_CONNECTOR_ENABLED:'pilot',RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:customer};
+ assert.deepEqual(connectorPolicy(pilot),{mode:'pilot',pilotUserId:customer});
+ for(const patch of [{RIG_CONNECTOR_ENABLED:'yes'},{RIG_SOCIAL_LOGIN_ENABLED:'yes'},{RIG_CONNECTOR_ENABLED:undefined},
+   {RIG_SOCIAL_PILOT_USER_ID:undefined},{RIG_SOCIAL_PILOT_USER_ID:'invalid'},{RIG_PRODUCTION_OWNER_USER_ID:customer},
+   {RIG_PLAY_REVIEW_USER_ID:customer},{RIG_PRIVATE_SERVICE_ONLY:'yes'},{RIG_PRIVATE_SERVICE_ONLY:'yes',RIG_PLAY_REVIEW_ENABLED:'yes',RIG_PRODUCTION_OWNER_USER_ID:'u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'}]){
+  assert.equal(connectorPolicy({...pilot,...patch}).mode,'off');
+ }
+ assert.equal(connectorPolicy({RIG_CONNECTOR_ENABLED:'yes'}).mode,'public');
 });

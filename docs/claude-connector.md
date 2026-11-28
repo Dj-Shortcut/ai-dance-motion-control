@@ -5,7 +5,7 @@ het tegoed bekijken, zien wat RIG kan maken, RIG Studio openen en de status van
 eigen video's opvragen. Bestanden kiezen, de prijs bekijken en bevestigen,
 betalen en een video starten blijven in RIG Studio of de Android-app.
 
-Alles staat uit tot `RIG_CONNECTOR_ENABLED=yes` is gezet. Deze code deployt niets.
+Voor publieke activering stel je `RIG_CONNECTOR_ENABLED=yes` in. Volg voor een besloten proef met één bestaande klant de [instructies voor de Google-aanmeldproef](direct-signin.md). In de proef blijven de publieke koppelknoppen verborgen.
 
 ## Hoe het werkt
 

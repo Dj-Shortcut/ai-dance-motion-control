@@ -49,6 +49,18 @@ export function connectorClientRedirect(clientId,redirectUri){
  const kind=connectorRedirectKind(redirectUri);
  return kind!==null&&CONNECTOR_CLIENTS[kind]===clientId;
 }
+export const CONNECTOR_CONSENT_FIELDS=Object.freeze(['client_id','redirect_uri','code_challenge','state']);
+// Returns the validated transaction, or null. Unknown parameters are ignored;
+// a repeated or malformed known parameter rejects the whole request.
+export function connectorAuthorizationRequest(params,{bridgeOrigin,requireResponseType=true}={}){
+ for(const key of [...CONNECTOR_CONSENT_FIELDS,'response_type','code_challenge_method','scope','resource'])if(params.getAll(key).length>1)return null;
+ if(requireResponseType&&(params.get('response_type')!=='code'||params.get('code_challenge_method')!=='S256'))return null;
+ const clientId=params.get('client_id'),redirectUri=params.get('redirect_uri'),challenge=params.get('code_challenge'),state=params.get('state')??'';
+ if(typeof clientId!=='string'||!connectorClientRedirect(clientId,redirectUri)||!validConnectorChallenge(challenge)||state.length>512||/[\u0000-\u001f\u007f]/.test(state))return null;
+ const scope=params.get('scope');if(scope!==null&&(scope.length>200||!/^[\x21\x23-\x5b\x5d-\x7e ]*$/.test(scope)))return null;
+ const resource=params.get('resource');if(resource!==null&&resource!==bridgeOrigin+'/mcp')return null;
+ return {clientId,redirectUri,challenge,state};
+}
 // Registration is stateless: the redirect allow-list above is the control, so
 // a registration can never widen where a code may be sent.
 export function registerConnectorClient(data,{now=Date.now()}={}){
@@ -101,10 +113,14 @@ function tokens(now,refreshExpiresAt=now+CONNECTOR_REFRESH_TTL){
 }
 const response=(value,now)=>({access_token:value.accessToken,token_type:'Bearer',expires_in:Math.floor((value.expiresAt-now)/1000),refresh_token:value.refreshToken,scope:CONNECTOR_SCOPE});
 
-export async function exchangeConnectorCode(db,{code,codeVerifier,clientId,redirectUri}={},{now=Date.now()}={}){
+function pilotAllows(pilotUserId,row) {
+ return !pilotUserId || (row?.user_id===pilotUserId && row.client_id===CONNECTOR_CLIENTS.hosted);
+}
+
+export async function exchangeConnectorCode(db,{code,codeVerifier,clientId,redirectUri}={},{now=Date.now(),pilotUserId}={}){
  if(typeof code!=='string'||!B64.test(code)||typeof codeVerifier!=='string'||!VERIFIER.test(codeVerifier)||!connectorClientRedirect(clientId,redirectUri)||!time(now))return null;
  const codeHash=await hash(code),row=await db.prepare(`SELECT c.* FROM rig_connector_codes c WHERE c.code_hash=? AND c.consumed_at IS NULL AND c.expires_at>? AND c.client_id=? AND c.redirect_uri=? AND ${identity('c')}`).bind(codeHash,now,clientId,redirectUri).first();
- if(!row||row.site_id!==SITE||!USER.test(row.user_id)||!equal(await connectorPkceChallenge(codeVerifier),row.challenge))return null;
+ if(!row||!pilotAllows(pilotUserId,row)||row.site_id!==SITE||!USER.test(row.user_id)||!equal(await connectorPkceChallenge(codeVerifier),row.challenge))return null;
  const value=tokens(now),tokenHash=await hash(value.accessToken),refreshHash=await hash(value.refreshToken);
  // The unique token hash owns the claim; a timestamp alone is not a race fence.
  const claim=db.prepare(`UPDATE rig_connector_codes SET consumed_at=?,consumed_token_hash=? WHERE code_hash=? AND consumed_at IS NULL AND expires_at>? AND challenge=? AND ${identity('rig_connector_codes')}`).bind(now,tokenHash,codeHash,now,row.challenge);
@@ -136,11 +152,11 @@ function revokeConnectorFamily(db,tokenHash,now,replayClient){
 
 // The replay check and rotation share a transaction. Two simultaneous uses of
 // the same refresh token leave neither caller with an active successor.
-export async function refreshConnectorGrant(db,{refreshToken,clientId}={},{now=Date.now()}={}){
+export async function refreshConnectorGrant(db,{refreshToken,clientId}={},{now=Date.now(),pilotUserId}={}){
  if(typeof refreshToken!=='string'||!REFRESH.test(refreshToken)||!Object.values(CONNECTOR_CLIENTS).includes(clientId)||!time(now))return null;
  const oldHash=await hash(refreshToken);
- const parent=await db.prepare('SELECT refresh_expires_at FROM rig_connector_grants WHERE refresh_hash=? AND client_id=?').bind(oldHash,clientId).first();
- if(!parent||parent.refresh_expires_at<now+1000)return null;
+ const parent=await db.prepare('SELECT refresh_expires_at,user_id,client_id FROM rig_connector_grants WHERE refresh_hash=? AND client_id=?').bind(oldHash,clientId).first();
+ if(!parent||!pilotAllows(pilotUserId,parent)||parent.refresh_expires_at<now+1000)return null;
  // A rotation never extends the original consent. Keep the old pairs until
  // this family's fixed deadline so that reuse still disconnects its successor.
  const value=tokens(now,parent.refresh_expires_at),tokenHash=await hash(value.accessToken),refreshHash=await hash(value.refreshToken);
@@ -162,10 +178,10 @@ export async function refreshConnectorGrant(db,{refreshToken,clientId}={},{now=D
  return response(value,now);
 }
 
-export async function authenticateConnectorGrant(db,authorization,{now=Date.now()}={}){
+export async function authenticateConnectorGrant(db,authorization,{now=Date.now(),pilotUserId}={}){
  if(typeof authorization!=='string'||!authorization.startsWith('Bearer ')||!ACCESS.test(authorization.slice(7))||!time(now))return null;
  const tokenHash=await hash(authorization.slice(7)),row=await db.prepare(`SELECT g.* FROM rig_connector_grants g WHERE g.token_hash=? AND g.revoked_at IS NULL AND g.expires_at>? AND ${identity('g')} AND ${live}`).bind(tokenHash,now).first();
- if(row?.site_id!==SITE||!USER.test(row.user_id)||!HASH.test(row.subject_hash))return null;
+ if(!pilotAllows(pilotUserId,row)||row?.site_id!==SITE||!USER.test(row.user_id)||!HASH.test(row.subject_hash))return null;
  if(row.subject_hash===await playReviewSubject(row.user_id))return null;
  return {userId:row.user_id,siteId:row.site_id,subjectHash:row.subject_hash,tokenHash,clientId:row.client_id,expiresAt:row.expires_at};
 }

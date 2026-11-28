@@ -2,7 +2,7 @@ import {base64url} from 'jose';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', {fatal:true});
-const names = {authorize:'__Host-rig-social-authorize', complete:'__Host-rig-social-complete', signedOut:'__Host-rig-social-signed-out'};
+const names = {authorize:'__Host-rig-social-authorize', complete:'__Host-rig-social-complete', signedOut:'__Host-rig-social-signed-out', pilot:'__Host-rig-social-pilot'};
 const sessionName = '__Host-rig-social-session';
 const transactionSeconds = 5 * 60;
 const sessionSeconds = 7 * 24 * 60 * 60;
@@ -64,11 +64,19 @@ function allowedReturn(value, origin) {
 const commonFields = ['provider','phase','nonce','verifier','state','returnTo','linkHash'];
 function validTransaction(tx, origin, phase) {
   if (!tx || typeof tx !== 'object' || Array.isArray(tx) || tx.phase !== phase || !hasPhase(phase)) return false;
+  if (phase === 'pilot') {
+    return Object.keys(tx).length===2 && typeof tx.userId==='string' && /^u-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(tx.userId);
+  }
   if (phase === 'signedOut') {
-    return Object.keys(tx).length===3 && ['/', '/android/', '/multiuser/'].includes(tx.returnTo) &&
+    return Object.keys(tx).length===3 && ['/', '/android/', '/multiuser/', '/auth/methods'].includes(tx.returnTo) &&
       typeof tx.userId==='string' && /^u-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(tx.userId);
   }
-  const fields = phase === 'complete' ? [...commonFields, 'code'] : commonFields;
+  const fields = [...commonFields];
+  if (phase==='complete') fields.push('code');
+  if (Object.hasOwn(tx,'pilotUserId')) {
+    if (tx.provider!=='google' || typeof tx.pilotUserId!=='string' || !/^u-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(tx.pilotUserId)) return false;
+    fields.push('pilotUserId');
+  }
   return Object.keys(tx).length === fields.length && fields.every(field => Object.hasOwn(tx,field)) &&
     (tx.provider === 'google' || tx.provider === 'apple') &&
     [tx.nonce,tx.verifier,tx.state].every(value => typeof value === 'string' && transactionToken.test(value)) &&
