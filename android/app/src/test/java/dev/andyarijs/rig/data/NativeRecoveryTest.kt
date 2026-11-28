@@ -82,6 +82,34 @@ class NativeRecoveryTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test fun unavailablePromptEditingNeverQuotesALegacyModel() = runBlocking {
+        val request = RigQuoteRequest("image-1", "video-1", PROMPT_EDIT, "Put my apple on the table.")
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["pro","human-recast"]}""")))
+
+        val error = runCatching { repository().quote(request) }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
+        assertEquals(1, server.requestCount)
+        assertNull(store.pending(user))
+    }
+
+    @Test fun insufficientCreditStopsPromptEditingWithoutSubmittingOrSwitchingModels() = runBlocking {
+        val request = RigQuoteRequest("image-1", "video-1", PROMPT_EDIT, "Put my apple on the table.")
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["prompt-edit","pro"]}""")))
+        server.enqueue(response(JSONObject().put("error", "Onvoldoende tegoed."), 402))
+
+        val error = runCatching { repository().quote(request) }.exceptionOrNull()
+
+        assertTrue(error is RigApiException && error.status == 402)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
+        val quoted = server.takeRequest()
+        assertEquals("/api/native/generation-quotes", quoted.path)
+        assertEquals(PROMPT_EDIT, JSONObject(quoted.body.readUtf8()).getString("quality"))
+        assertEquals(2, server.requestCount)
+        assertNull(store.pending(user))
+    }
+
     @Test fun completedRecoveryClearsOnlyTheCurrentAccountsPendingMarker() = runBlocking {
         store.savePending(PendingGeneration(user, "quote-1", "intent-1", "job-1"))
         val other = "u-12345678-1234-4123-8123-123456789abd"

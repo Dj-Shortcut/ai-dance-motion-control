@@ -331,7 +331,7 @@
     if(el('cleanupEnabled')?.checked&&window.rigVideoCleanup?.enabled===true&&window.rigVideoFunding==='owner-provider'&&window.rigGenerationQuality?.()==='human-recast'){target.textContent='Totale Fal-raming na controle van tekst en overlays.';target.hidden=false;return;}
     const duration=Number(el('duration').value), start=Number(el('start').value);
     const quality=typeof window.rigGenerationQuality==='function'?window.rigGenerationQuality():document.querySelector('input[name="quality"]:checked')?.value;
-    if(invitation()?.remainingAttempts===0 || !(typeof window.rigMotionSelected==='function'?window.rigMotionSelected():el('motionInput').files.length) || !Number.isFinite(video.duration) || !Number.isFinite(duration) || !Number.isFinite(start) || duration<(quality==='human-recast'?6:3) || duration>(invitation()?.maxDurationSeconds??(['edit-standard','human-recast'].includes(quality)?15:30)) || start<0 || start+duration>video.duration+0.05){target.hidden=true;target.textContent='';return;}
+    if(invitation()?.remainingAttempts===0 || !(typeof window.rigMotionSelected==='function'?window.rigMotionSelected():el('motionInput').files.length) || !Number.isFinite(video.duration) || !Number.isFinite(duration) || !Number.isFinite(start) || duration<(quality==='human-recast'?6:3) || duration>((quality==='prompt-edit'?invitation()?.promptEditMaxDurationSeconds:invitation()?.maxDurationSeconds)??(['edit-standard','human-recast'].includes(quality)?15:30)) || start<0 || start+duration>video.duration+0.05){target.hidden=true;target.textContent='';return;}
     try {
       const params=new URLSearchParams({quality,duration:String(duration)});
       const key=`${window.rigVideoFunding}:${window.rigVideoMode}:${params}`;

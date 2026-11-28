@@ -158,7 +158,10 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           providerEstimateUsdMicros=await services.trialGuard.estimate(data.quality,video.durationSeconds);
           cents=await services.trialGuard.retailPrice(data.quality,video.durationSeconds,providerEstimateUsdMicros);
         }else cents=Math.ceil(video.durationSeconds)*configuredRate(services,data.quality);
-      }catch{return fail('Prijs is tijdelijk niet beschikbaar.',503)}
+      }catch(error){
+        if(data.quality===PROMPT_EDIT&&error?.code==='provider_limit_exceeded')return respond({code:error.code,error:'Dit fragment valt buiten de ingestelde Fal-limiet per video. Kies een korter fragment.'},400);
+        return fail('Prijs is tijdelijk niet beschikbaar.',503)
+      }
       if (!Number.isSafeInteger(cents) || cents<=0) return fail('Prijs is niet beschikbaar.',503);
       if(services.trialGuard && !await services.trialGuard.permits({durationSeconds:video.durationSeconds,priceCents:cents}))return fail(services.trialGuard.limitMessage||'Deze video past niet binnen het beschikbare testbudget.',400);
       if(services.mode!=='live'&&services.trialGuard){try{providerEstimateUsdMicros=await services.trialGuard.estimate(data.quality,video.durationSeconds)}catch{return fail('De actuele fal-prijs is niet beschikbaar of valt buiten de testlimiet.',503)}}

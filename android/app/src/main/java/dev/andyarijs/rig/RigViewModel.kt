@@ -538,13 +538,14 @@ class RigViewModel internal constructor(
             "edit-standard", "human-recast" -> 720
             else -> 0
         }
+        val minimumFps = if (quality == PROMPT_EDIT) 23.9 else 19.9
         val full = media.prepareMotion(motion, s.startMs, s.duration, s.motionCrop, s.keepSound,
-            minSide = minVideoSide, maxDurationSeconds = maxClipSeconds(s.quality)) { progress -> mutable.update { it.copy(progress = progress) } }
+            minSide = minVideoSide, maxDurationSeconds = maxClipSeconds(s.quality), minimumFps = minimumFps) { progress -> mutable.update { it.copy(progress = progress) } }
         fullPrepared = PreparedMediaRefs(primary, full, face, angles)
         val trialSeconds = if (s.quality == "human-recast") 6 else 5
         val trial = s.trial && s.duration > trialSeconds
         val clip = if (trial) media.prepareMotion(motion, s.startMs, trialSeconds, s.motionCrop, s.keepSound,
-            minSide = minVideoSide, maxDurationSeconds = maxClipSeconds(s.quality)) { progress -> mutable.update { it.copy(progress = progress) } } else full
+            minSide = minVideoSide, maxDurationSeconds = maxClipSeconds(s.quality), minimumFps = minimumFps) { progress -> mutable.update { it.copy(progress = progress) } } else full
         mutable.update { it.copy(stage = "Je gekozen fragment veilig uploaden", progress = null) }
         val imageId = repository.upload("image", primary.file, session = session)
         val faceId = face?.let { repository.upload("face", it.file, session = session) }

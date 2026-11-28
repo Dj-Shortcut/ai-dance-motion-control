@@ -37,7 +37,7 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
   await loadGenerationUi();
   if (!binding.isActive()) return unavailable();
   window.rigVideoEnabled=invitation?.remainingAttempts!==0;
-  window.rigVideoAvailabilityMessage=invitation?invitation.remainingAttempts===0?'Je 2 videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':`€5 RIG-tegoed · nog ${invitation.remainingAttempts} ${invitation.remainingAttempts===1?'videopoging':'videopogingen'} van maximaal 10 seconden. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.`:null;
+  window.rigVideoAvailabilityMessage=invitation?invitation.remainingAttempts===0?'Je 2 videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':`€5 RIG-tegoed · nog ${invitation.remainingAttempts} ${invitation.remainingAttempts===1?'videopoging':'videopogingen'} van maximaal ${qualities.includes('prompt-edit')?invitation.promptEditMaxDurationSeconds:invitation.maxDurationSeconds} seconden. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.`:null;
   document.getElementById('videoAvailabilityNote').textContent=window.rigVideoAvailabilityMessage??(window.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':window.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':window.rigVideoFunding==='sponsored'?'Je testvideo’s worden betaald uit je gratis testtegoed.':'Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.');
   window.rigRefreshVideoCapabilities=()=>{
    if(!binding.isActive())return Promise.resolve(false);

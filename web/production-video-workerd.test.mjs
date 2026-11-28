@@ -47,13 +47,14 @@ async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}
   if(u.origin==='https://v3b.fal.media'&&temporaryCdn.has(u.origin+u.pathname)&&!u.search){const c=cdn.get(u.origin+u.pathname);if(!c)throw Error('missing temporary CDN input');return new Response(c.bytes.slice(),{headers:{'content-type':c.mime,'content-length':String(c.bytes.length)}})}
   if(u.origin==='https://v3b.fal.media'&&u.pathname==='/files/b/fixture/result.mp4'&&(h.get('authorization')==='Bearer fixture-token'||temporaryResult))return new Response(video.slice(),{headers:{'content-type':'video/mp4','content-length':String(video.length)}});
   if(u.origin==='https://v3b.fal.media')return new Response(null,{status:403});
-  if(u.origin==='https://queue.fal.run'&&init.method==='POST'){dispatches++;queueInputs.push({body:JSON.parse(init.body),headers:Object.fromEntries(h)});temporaryResult=temporaryCdn.has(JSON.parse(init.body).video_url);if(providerOutcome==='unknown')throw Error('Lost response after submission');return Response.json({request_id:'provider-request-'+dispatches})}
+  if(u.origin==='https://queue.fal.run'&&init.method==='POST'){dispatches++;queueInputs.push({endpoint:u.pathname,body:JSON.parse(init.body),headers:Object.fromEntries(h)});temporaryResult=temporaryCdn.has(JSON.parse(init.body).video_url);if(providerOutcome==='unknown')throw Error('Lost response after submission');return Response.json({request_id:'provider-request-'+dispatches})}
+  if(u.origin==='https://queue.fal.run'&&queueInputs.at(-1)?.endpoint==='/kling/v4/video-to-video/edit'&&!u.pathname.startsWith('/kling/v4/requests/'))throw Error('Wrong status or result endpoint for Kling v4');
   if(u.origin==='https://queue.fal.run'&&u.pathname.endsWith('/status'))return Response.json({status:'COMPLETED',request_id:'provider-request-'+dispatches,...(providerOutcome==='failure'?{error:'Fixture terminal failure'}:{})});
   if(u.origin==='https://queue.fal.run'&&providerOutcome==='recast-reference-rejected')return Response.json({detail:[{loc:['body','reference_image_urls'],type:'value_error',msg:'None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.'}]},{status:422});
   if(u.origin==='https://queue.fal.run')return Response.json({video:{url:'https://v3b.fal.media/files/b/fixture/result.mp4'}});
   throw Error('Unexpected provider destination');
  };
- const priceFetch=async(_key,quality)=>{priceReads.push(quality);return quality==='human-recast'?recastPricing:({currency:'USD',unit:'second',prices:{standard:priceRate,pro:priceRate,'edit-standard':.14}});};
+ const priceFetch=async(_key,quality)=>{priceReads.push(quality);return quality==='human-recast'?recastPricing:({currency:'USD',unit:'second',prices:{standard:priceRate,pro:priceRate,'edit-standard':.14,'prompt-edit':.282}});};
  const service=async(user=ALICE,extra={})=>createProductionVideoService({...env,...extra},{trustedUserId:user,providerFetch:provider,priceFetch});
  const call=async(handler,path,data)=>{
   if(owner&&path==='/api/generations'&&data&&!data.verification){
@@ -626,6 +627,12 @@ test('native owner retains already configured direct 1080P Recast, while unconfi
   const flags={RIG_EDIT_ENABLED:'no',RIG_OWNER_EDIT_VALIDATION_ENABLED:'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:'yes',RIG_PRICE_RECAST:'30',RIG_NATIVE_ANDROID_SIGNING_SHA256:Array(32).fill('BA').join(':'),RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32)};
   const worker=createProductionCommerceWorker({...testCheckoutFunding,network:f.provider,videoFactory:(env,options)=>createProductionVideoService(env,{...options,priceFetch:f.priceFetch})});
   const call=(path,data,user=ALICE,extra={})=>worker.fetch(new Request(BRIDGE+path,{method:data===undefined?'GET':'POST',headers:{authorization:'Bearer '+tokens.get(user),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})}),{...f.env,...flags,...extra});
+  for(const user of [BOB,ALICE]){
+   const extra={RIG_PROMPT_EDIT_ENABLED:'yes'};
+   const modern=await call('/api/native/video-config?promptEdit=1',undefined,user,extra),legacy=await call('/api/native/video-config',undefined,user,extra);
+   assert.equal(modern.status,200);assert.equal(legacy.status,200);
+   assert.ok((await modern.json()).qualities.includes('prompt-edit'));assert.ok(!(await legacy.json()).qualities.includes('prompt-edit'));
+  }
   let response=await call('/api/native/video-config');assert.equal(response.status,200,await response.clone().text());const config=await response.json();assert.equal(config.funding,'owner-provider');assert.deepEqual(config.qualities,['standard','pro','human-recast']);assert.equal(Object.hasOwn(config,'cleanup'),false);
   for(const [user,extra]of [[BOB,{}],[ALICE,{RIG_OWNER_RECAST_VALIDATION_ENABLED:'no'}]]){response=await call('/api/native/video-config',undefined,user,extra);assert.equal(response.status,200);assert.deepEqual((await response.json()).qualities,['standard','pro']);}
   const selection={...recastSelection,imageId:f.imageId,videoId:f.videoId};response=await call('/api/native/generation-quotes',selection);assert.equal(response.status,201,await response.clone().text());const quote=await response.json();assert.equal(quote.outputResolution,'1080P');assert.equal(quote.providerEstimateUsdMicros,2700000);assert.match(quote.approvalToken,/^[A-Za-z0-9_-]{43}$/);
@@ -634,4 +641,78 @@ test('native owner retains already configured direct 1080P Recast, while unconfi
   const blockedId=crypto.randomUUID();await f.db.prepare("INSERT INTO rig_generation_quotes(id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at,funding_kind) SELECT ?,user_id,model,json_set(input_json,'$.workflow',json('{}')),price_cents,pricing_version,duration_seconds,expires_at,created_at,funding_kind FROM rig_generation_quotes WHERE id=?").bind(blockedId,quote.id).run();
   response=await call('/api/native/generations',{quoteId:blockedId,idempotencyKey:'blocked-native-workflow',approvalToken:quote.approvalToken,transferConsent:'fal-temporary-links-v1'});assert.equal(response.status,409);assert.equal((await response.json()).code,'native_workflow_not_supported');assert.equal(f.stats().dispatches,0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_jobs').first()).n,0);assert.equal(await f.balance(),0);
  }finally{await f.mf.dispose();}
+});
+
+for (const funding of ['customer', 'invitation', 'owner']) {
+ test('prompt edit returns a private video for ' + funding + ' using only the chosen photo, clip and prompt', async () => {
+  const f = await fixture({owner:funding==='owner',editVideo:true});
+  try {
+   if (funding==='customer') await f.fund();
+   if (funding==='invitation') await seedFirstTester(f);
+   const handler = await f.service(ALICE, {RIG_PROMPT_EDIT_ENABLED:'yes',RIG_EDIT_ENABLED:'no'});
+   const before = await f.balance();
+   const get = async path=>(await f.call(handler,path)).json();
+   assert.ok(!(await get('/api/video-config')).qualities.includes('prompt-edit'));
+   assert.ok((await get('/api/video-config?promptEdit=1')).qualities.includes('prompt-edit'));
+   assert.equal((await f.call(handler,'/api/video-config?promptEdit=2')).status,400);
+   const policy='fal-temporary-links-v1';
+   const selection = {imageId:f.imageId,videoId:f.videoId,quality:'prompt-edit',keepSound:true,prompt:'Put the apple from my photo on the table. Move the camera overhead.',transferPolicy:policy};
+   const estimate=await get('/api/estimate/fal?quality=prompt-edit&duration=5');
+   const response=await f.call(handler,'/api/generation-quotes',selection);
+   assert.equal(response.status,201,await response.clone().text());
+   const quote=await response.json();
+   if (funding==='owner') {
+    assert.equal(quote.providerEstimateUsdMicros,1410000);
+    assert.equal(estimate.providerEstimate.usdMicros,quote.providerEstimateUsdMicros);
+   } else {
+    assert.equal(quote.priceCents,estimate.customerProposal.priceCents);
+    assert.equal(quote.providerEstimateUsdMicros,undefined);
+   }
+   assert.equal(quote.transferConsentRequired,true);
+   assert.equal(await f.balance(),before);
+   assert.equal(f.providerUploads(),0);
+   const submit={quoteId:quote.id,idempotencyKey:'prompt-edit-test-key',transferConsent:policy};
+   const enqueued=await f.call(handler,'/api/generations',submit);
+   assert.equal(enqueued.status,202,await enqueued.clone().text());
+   const job=await enqueued.json(), sent=f.queueInputs.at(-1);
+   assert.equal(sent.endpoint,'/kling/v4/video-to-video/edit');
+   assert.deepEqual(Object.keys(sent.body).sort(),['video_url','image_urls','prompt','duration','resolution','hdr','keep_audio'].sort());
+   assert.equal(sent.body.image_urls.length,1);
+   assert.notEqual(sent.body.image_urls[0],sent.body.video_url);
+   assert.equal(sent.body.prompt,'The supplied photo is @Image1. The supplied video is @Video1.\n'+selection.prompt);
+   assert.equal(sent.body.duration,5);
+   assert.equal(sent.body.resolution,'1080p');
+   assert.equal(sent.body.hdr,false);
+   assert.equal(sent.headers['x-fal-store-io'],'0');
+   const finished=await get('/api/generations/'+job.id);
+   assert.equal(finished.state,'completed');
+   const video=await f.call(handler,finished.videoPath);
+   assert.equal(video.status,200);
+   assert.equal(video.headers.get('content-type'),'video/mp4');
+   assert.deepEqual(Buffer.from(await video.arrayBuffer()),await readFile(new URL('./test/fixtures/silent.mp4',import.meta.url)));
+   assert.equal((await f.call(handler,'/api/generations',submit)).status,200);
+   assert.equal(f.stats().dispatches,1);
+   assert.equal(await f.balance(),before-(quote.priceCents??0));
+  } finally { await f.mf.dispose(); }
+ });
+}
+
+test('prompt edit validates quotes and stops before transfer when the provider budget cannot cover the clip',async()=>{
+ const f=await fixture({owner:true,editVideo:true,recastVideoDuration:30});
+ try {
+  const h=await f.service(ALICE,{RIG_PROMPT_EDIT_ENABLED:'yes'}),path='/api/generation-quotes';
+  const selection={imageId:f.imageId,videoId:f.videoId,quality:'prompt-edit',prompt:'Put the dog in the orchestra.',transferPolicy:'fal-temporary-links-v1'};
+  for(const change of [{prompt:' '},{transferPolicy:null},{faceId:f.imageId},{steadyCamera:true}]){
+   const r=await f.call(h,path,{...selection,...change});assert.equal(r.status,400);
+  }
+  const estimate=await f.call(h,'/api/estimate/fal?quality=prompt-edit&duration=30');
+  assert.equal(estimate.status,400);
+  assert.equal((await estimate.json()).code,'provider_limit_exceeded');
+  const quote=await f.call(h,path,selection);
+  assert.equal(quote.status,400);
+  assert.equal((await quote.json()).code,'provider_limit_exceeded');
+  assert.equal(f.stats().dispatches,0);
+  assert.equal(f.providerUploads(),0);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_generation_quotes').first()).n,0);
+ } finally {await f.mf.dispose();}
 });
