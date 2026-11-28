@@ -11,7 +11,7 @@ const groups={
   'sponsored-generation-ui','sponsored-payments-ui','multiuser-ui-integration','closed-payment-ui','funding-payments-ui','funding-diagnostics',
   'browser-recording-integrity','browser-frame-padding','browser-edit-dimensions','rig-mcp','rig-chatgpt-files','rig-sites-app','build-rig-sites','closed-ui-artifact',
   'generation','invitation-render-budget','customer-security-client','rig-inline-inputs','rig-inline-assets','rig-inline-generation','rig-r2-delivery','rig-r2-inputs','payment','payment-body','payment-rejections','private-upload','provider-response','result-store',
-  'price-estimate','price-preflight','media-binding','media-redirect','consent-assets','production-bridge-auth',
+  'price-estimate','price-preflight','reference-model-selection','reference-model-adapters','media-binding','media-redirect','consent-assets','production-bridge-auth',
   'credit-ledger-paging','webhook-bridge','webhook-worker','owner-fal-guard','closed-video-worker','sites-provider-relay','production-ingress'
  ],
  workerd:[

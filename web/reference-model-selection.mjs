@@ -1,0 +1,228 @@
+// The catalogue and the technical constraints are shared with the actual Fal transports.
+import {REFERENCE_MODEL_IDS as models, referenceModelAccepts} from './reference-model-adapters.mjs';
+
+const cellCog = 'https://cellcog.ai/blog/seedance-2-5-vs-kling-4-0/';
+const awBench = 'https://arxiv.org/html/2601.21716v1#S5.SS2';
+const omniVBench = 'https://wxliii.github.io/OmniVBench/benchmark.html';
+
+// Only compare marks within one row. CellCog used one take, mostly 720p, Seedance
+// through its own agent and Kling through Fal. These are task analogues, not RIG tests.
+function scorecard(test, seedance, kling) {
+  return {
+    source: cellCog, test, scale: 70,
+    scores: {[models.seedance25]: seedance, [models.kling4]: kling},
+  };
+}
+export const REFERENCE_MODEL_EVIDENCE = Object.freeze({
+  'cellcog-motion': scorecard(10, 47, 44),
+  'cellcog-exact-text': scorecard(4, 39, 43),
+  'cellcog-ballistic-motion': scorecard(3, 36, 40),
+  'cellcog-painted-character': scorecard(5, 41, 40),
+  'cellcog-tracking-shot': scorecard(7, 38, 40),
+  'awbench-motion': {
+    source: awBench, scope: 'author-study-human-and-cartoon-motion',
+    dreamActorHumanMotion: 4.24, scale: 5,
+    comparison: 'Study reports comparable overall motion-model performance; the Kling 2.6 service tier is unspecified.',
+  },
+  'dreamactor-character': {
+    source: 'https://fal.ai/models/fal-ai/bytedance/dreamactor/v2', scope: 'documented-character-animation',
+    comparison: 'Pet animation is documented. The AW Bench human scores are not measurements on pets.',
+  },
+  'omnivbench-reference': {
+    source: omniVBench, scope: 'multicontent-and-cross-aspect',
+    pairedExamples: 'https://fal.ai/learn/devs/kling-4-0-vs-seedance-2-5',
+    examplesScope: 'Fal published both outputs for reference shots, including a still plus an orbit clip, without scoring a winner. The Seedance example uses the US endpoint.',
+    comparison: 'Evaluated Seedance 2.5 and earlier Kling versions. No matched Kling 4 comparison.',
+  },
+});
+
+function normalized(prompt) {
+  return prompt.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[’']/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const photoWord = '(?:photo|foto|image|afbeelding|picture|still)';
+const videoWord = '(?:video|clip|filmpje|film|reel)';
+const ordinal = '(?:first|second|eerste|tweede|premier|premiere|deuxieme|seconde?)';
+
+function referenceWord(text, kind, label, index) {
+  const word = kind === 'image' ? photoWord : videoWord;
+  const position = index === 0 ? '(?:first|eerste|premier|premiere)' : '(?:second|tweede|deuxieme|seconde?)';
+  // Collapse typed labels before generic words. Leave contradictory labels intact:
+  // the anchored grammar then cannot assign an image role to a labelled video.
+  return text.replace(new RegExp('\\b(?:' + word + ' ' + label + '|' + position + ' ' + word + '|' + word + ' ' + position + ')\\b', 'g'), kind)
+    .replace(new RegExp('\\b' + word + '\\b(?! [ab]\\b| ' + ordinal + '\\b)', 'g'), kind);
+}
+function motionRoles(text, sources) {
+  const photoIndex = sources.findIndex(source => source.kind === 'image');
+  const clipIndex = sources.findIndex(source => source.kind === 'video');
+  if (photoIndex < 0 || clipIndex < 0) return null;
+  const labels = ['a', 'b'];
+  let bound = referenceWord(text, 'image', labels[photoIndex], photoIndex);
+  bound = referenceWord(bound, 'video', labels[clipIndex], clipIndex);
+  bound = bound.replace(/\b(?:source|bron|bestand|file|fichier|reference) ([ab])\b/g,
+    (_, label) => label === labels[photoIndex] ? 'image' : 'video');
+  // Bare A/B after a preposition are common in the two-file composer.
+  bound = bound.replace(/\b(from|in|on|of|uit|van|op|de|dans|sur) ([ab])(?= |[.,!?]|$)/g,
+    (whole, prep, label, offset, input) => {
+      const next = input.slice(offset + whole.length).trimStart().split(/\s/, 1)[0];
+      if (label === 'a' && /^(?:person|scene|band|dog|concert|video|photo|dance)$/.test(next)) return whole;
+      return prep + ' ' + (label === labels[photoIndex] ? 'image' : 'video');
+    });
+  bound = bound.replace(/^(?:please |alsjeblieft |s il te plait )/, '').replace(/[.!?]+$/, '').trim();
+  const subject = '(?:(?:the |de |het |le |la |mon |ma |my |mijn )?(?:person|persoon|personne|man|woman|vrouw|dancer|danser|danseur|danseuse|character|personage|personnage|dog|hond|chien|cat|kat|chat|pet|mascot|robot)|me|mij|moi)';
+  const fromImage = '(?:in|on|from|op|uit|van|sur|dans|de) (?:the |de |het |la |l )?image';
+  const fromVideo = '(?:in|on|from|of|as in|op|uit|van|de|dans|du|sur) (?:the |de |het |la |le |l )?video';
+  const action = '(?:dance|dances|moves|movements|motion|choreography|dans|dansje|beweging|bewegingen|choreografie|danse|mouvements|choregraphie)';
+  const person = '(?<animatedSubject>' + subject + ')' + '(?: ' + fromImage + ')?';
+  const degree = '(?:(?:exactly |exactement |precies |exact )?(?:the |de |het |la |le |les )?(?:same |dezelfde |hetzelfde |meme |memes )?)';
+  const driver = '(?:(?:as|like|comme) ' + subject + ' )?' + fromVideo;
+  // DreamActor has no prompt field. Match the entire instruction; a second scene,
+  // camera or soundtrack instruction must reach a model that can receive it.
+  const patterns = [
+    '(?:make|let|have) ' + person + ' (?:do|perform|copy|follow|repeat) ' + degree + action + ' ' + driver,
+    '(?:make|let|have) ' + person + ' dance (?:exactly )?(?:like|as) (?:(?:the )?(?:person|dancer) )?' + fromVideo,
+    '(?:make|let|have) ' + person + ' (?:reproduce|mimic|match) ' + degree + action + ' ' + driver,
+    '(?:have|make|let) ' + person + ' (?:dance|move) (?:to|with) ' + degree + action + ' ' + fromVideo,
+    '(?:laat|doe) ' + person + ' ' + degree + action + ' (?:doen|uitvoeren|nadoen) (?:zoals|als) (?:(?:de )?(?:persoon|danser) )?' + fromVideo,
+    '(?:laat|doe) ' + person + ' ' + degree + action + ' ' + fromVideo + ' (?:nadoen|na doen|overnemen|volgen|herhalen|uitvoeren|kopieren)',
+    '(?:laat|doe) ' + person + ' (?:precies )?(?:dansen|bewegen) (?:zoals|als) (?:(?:de )?(?:persoon|danser) )?' + fromVideo,
+    '(?:fais|faire) (?:danser|bouger) ' + person + ' (?:exactement )?comme (?:(?:la |le )?(?:personne|danseur) )?' + fromVideo,
+    '(?:fais|faire) (?:reproduire|imiter) (?:a )?' + person + ' ' + degree + action + ' ' + fromVideo,
+    '(?:transfer|copy|apply|zet|kopieer|transfere|copie|applique) ' + degree + action + ' ' + fromVideo +
+      ' (?:to|onto|op|over op|naar|sur|a) ' + person + '(?: over)?',
+  ];
+  for (const pattern of patterns) {
+    const match = new RegExp('^' + pattern + '$').exec(bound);
+    if (match) {
+      return {
+        roles: {appearance: photoIndex, motion: clipIndex},
+        humanPerformer: likelyRealSubject.test(match.groups.animatedSubject),
+      };
+    }
+  }
+  return null;
+}
+
+const likelyRealSubject = /\b(me|mij|mezelf|myself|moi|person|persoon|personne|man|woman|vrouw|dancer|danser|danseur|danseuse|people|mensen)\b/;
+function likelyHumanReference(text) {
+  if (/\b(person|persoon|personne|man|woman|vrouw|dancer|danser|danseur|danseuse|people|mensen|selfie|headshot|mezelf|myself)\b/.test(text)) return true;
+  if (/\b(my face|mijn gezicht|mon visage|photo of me|foto van mij|photo de moi)\b/.test(text)) return true;
+  return /\b(?:put|place|show|insert|make|let|have|laat|doe|zet|plaats|toon|mets|montre|fais) (?:me|mij|moi)\b(?! (?:a|an|een|un|une) (?:clip|video|film|filmpje|scene|animatie|animation)\b)/.test(text);
+}
+
+const negation = /\b(?:no|never|not|don t|geen|niet|zonder|pas|sans|jamais)\b/;
+const creativeTasks = [
+  ['exact-text', 'cellcog-exact-text', /\b(text|tekst|texte|letters?|lettres?|words?|woorden|mots?)\b/, /\b(exact\w*|spell\w*|writ\w*|legib\w*|leesbaar|spellen|schrijf\w*|lisible|ecris|ecrire)\b/],
+  ['physics', 'cellcog-ballistic-motion', /\b(throw\w*|toss\w*|flip\w*|gooi\w*|werp\w*|lanc\w*|jongl\w*|jugg\w*|ballistic|ballistisch|balistique|bounce\w*|stuiter\w*|rebondi\w*)\b/, /\b(arc|land\w*|vall?en|boog|zwaartekracht|physics|trajectory|trajectoire|gravite|retombe\w*|gravity|air|lucht)\b/],
+  ['painted-character', 'cellcog-painted-character', /\b(painted|painterly|gouache|paint\w*|aquarel\w*|geschilder\w*|peint\w*|watercolou?r)\b/, /\b(cartoon|mascot\w*|character|personage|personnage|tekenfilm|animation|animatie|anime)\b/],
+  ['tracking-shot', 'cellcog-tracking-shot', /\b(camera|drone|shot|plan)\b/, /\b(track\w*|travelling|suivi|dolly|volgshot|volgt|volg|achtervolgt)\b/],
+];
+
+function error(code) {
+  return Object.assign(new Error(code), {code});
+}
+
+// Extra audio requirements are actionable only when the chosen adapter actually
+// retains the driving video's audio. A prompt field alone cannot do that.
+const soundWords = /\b(audio|soundtrack|sound|music|geluid|muziek|bande son|piste sonore|son)\b/;
+const audioOnly = /^(?:keep|retain|preserve|use|behoud|bewaar|gebruik|garde|garder|conserve|conserver|utilise) (?:the |het |de |le |la |l )?(?:(?:original|originele?|oorspronkelijke?) )?(?:audio|soundtrack|sound|music|geluid|muziek|bande son|piste sonore|son)(?: original| d origine)?(?: (?:from|of|van|uit|de|du) (?:the |de |het |le |la )?(?:source |bron |bestand |file |fichier |driving )?(?:(?:video|clip|filmpje) ?)?[ab]?)?(?: unchanged| verbatim| onveranderd| a l identique| inchange)?$/;
+const exactWords = /\b(unchanged|verbatim|identical|onveranderd|identiek|a l identique|inchange\w*)\b/;
+
+function originalAudioRequest(clause) {
+  if (negation.test(clause) || !soundWords.test(clause)) return false;
+  if (exactWords.test(clause)) return true;
+  if (!/^(?:keep|retain|preserve|use|behoud|bewaar|gebruik|garde|garder|conserve|conserver|utilise)\b/.test(clause)) return false;
+  return /\b(original\w*|oorspronkelijk\w*|d origine)\b/.test(clause) ||
+    /\b(?:from|of|van|uit|de|du) (?:the |de |het |le |la )?(?:source |bron |bestand |driving )?(?:video|clip|filmpje|[ab])\b/.test(clause);
+}
+
+function describe(text, sources) {
+  const parts = text.split(/\s*(?:[.,;!?]+|\b(?:and|en|et)\b)\s*/).filter(Boolean);
+  const audioPart = parts.find(originalAudioRequest);
+  if (audioPart) {
+    const remainder = parts.filter(part => part !== audioPart).join('. ');
+    const motion = motionRoles(remainder, sources);
+    const namedSource = /\b(?:from|of|van|uit|de|du) (?:source |bron |bestand |file |fichier |video |clip )?([ab])\b/.exec(audioPart);
+    if (motion?.humanPerformer && audioOnly.test(audioPart) && (!namedSource || (namedSource[1] === 'a' ? 0 : 1) === motion.roles.motion)) return {intent: 'motion-transfer', ...motion, originalAudio: true, evidenceId: 'awbench-motion'};
+    return {intent: 'original-audio', unsupported: true};
+  }
+  const motion = motionRoles(text, sources);
+  if (motion) return {intent: 'motion-transfer', ...motion, evidenceId: 'cellcog-motion'};
+  const clauses = text.split(/[.,;!?\n]|\b(?:but|maar|mais)\b/).filter(clause => !negation.test(clause));
+  const positive = clauses.join('. ');
+  // The reference adapters used here generate video; prompt-only audio or
+  // pixel identity is not a source-preserving compositor/remux.
+  if (clauses.some(clause => /\b(?:export|output|render|exporteer|uitvoer|rendu|sortie)\w*\b/.test(clause) &&
+      /\b(?:4k|8k|2160p|4320p)\b/.test(clause))) return {intent: 'unsupported-resolution', unsupported: true};
+  if (/\b(?:pixel[- ]perfect|pixel voor pixel|au pixel pres|bit[- ]identical|bit voor bit|bit a bit)\b/.test(positive) ||
+      clauses.some(clause => originalAudioRequest(clause.trim()))) {
+    return {intent: 'exact-preservation', unsupported: true};
+  }
+  const scene = /\b(scene|scenes|decor|stage|podium|background|achtergrond|concert|dance video|dansvideo|dansclip|video|clip|film|orchestra|orkest|orchestre)\b/;
+  const replacement = /\b(replace|recast|swap|vervang\w*|remplac\w*)\b/;
+  const insertion = /\b(place|put|insert|zet|plaats\w*|mets|mettre|inser\w*)\b/;
+  const placement = /\b(into|onto|in|on|at|op|dans|sur)\b/;
+  const edit = clauses.some(clause => scene.test(clause) &&
+    (replacement.test(clause) || (insertion.test(clause) && placement.test(clause))));
+  if (edit) return {intent: 'scene-replacement', evidenceId: 'omnivbench-reference'};
+  const composition = /\b(make|combine|merge|create|maak|combineer|voeg|creer|cree|combine|reunis|fusionne)\b/;
+  if (scene.test(positive) && composition.test(positive)) {
+    return {intent: 'scene-composition', evidenceId: 'omnivbench-reference'};
+  }
+  const matches = creativeTasks.filter(([, , subject, effect]) => clauses.some(clause => subject.test(clause) && effect.test(clause)));
+  if (matches.length === 1) return {intent: matches[0][0], evidenceId: matches[0][1]};
+  return {intent: 'general-reference', evidenceId: 'omnivbench-reference'};
+}
+
+export function referenceModelCandidates({prompt, sources, durationSeconds}) {
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1900) throw error('invalid_reference_prompt');
+  if (!Array.isArray(sources) || sources.length !== 2 || sources.some(source => !['image', 'video'].includes(source?.kind))) {
+    throw error('reference_model_unsupported');
+  }
+  // Catch an explicit file label/type contradiction before it becomes instructions
+  // to the provider. A lowercase English 'a' or French 'à' can be an article.
+  for (const [, type, label] of prompt.matchAll(new RegExp('\\b(' + photoWord + '|' + videoWord + ')\\s+([ab])\\b', 'gi'))) {
+    if (label !== label.toUpperCase()) continue;
+    const claimedKind = new RegExp('^' + photoWord + '$', 'i').test(type) ? 'image' : 'video';
+    if (sources[label === 'A' ? 0 : 1].kind !== claimedKind) throw error('reference_model_unsupported');
+  }
+  const text = normalized(prompt);
+  const {intent, evidenceId, roles, humanPerformer, originalAudio, unsupported} = describe(text, sources);
+  const candidates = [];
+  function add(model, qualityRank, evidence) {
+    if (referenceModelAccepts(model, {sources, durationSeconds})) {
+      candidates.push({model, qualityRank, evidenceId: evidence});
+    }
+  }
+  if (!unsupported) {
+    const measured = REFERENCE_MODEL_EVIDENCE[evidenceId].scores;
+    for (const model of originalAudio ? [] : [models.kling4, models.seedance25]) {
+      // BytePlus' real-human-face restriction also applies to motion references.
+      // https://docs.byteplus.com/en/docs/ModelArk/seedance-2-5
+      if (model === models.seedance25 && (humanPerformer || likelyHumanReference(text))) continue;
+      const winsMatchedTest = measured && measured[model] === Math.max(...Object.values(measured));
+      add(model, winsMatchedTest ? 1 : 0, evidenceId);
+    }
+    if (roles) {
+      // Policy tier 2: purpose-built motion transfer, with a comparative
+      // human study. Rank is a suitability decision, never a benchmark score.
+      if (!originalAudio) add(models.dreamActor, 2, humanPerformer ? 'awbench-motion' : 'dreamactor-character');
+      if (humanPerformer) add(models.klingMotion, 2, 'awbench-motion');
+    }
+  }
+  if (!candidates.length) throw error('reference_model_unsupported');
+  return {intent, ...(roles ? {roles} : {}), candidates};
+}
+
+export function selectReferenceModel({prompt, sources, durationSeconds, prices}) {
+  const {intent, candidates} = referenceModelCandidates({prompt, sources, durationSeconds});
+  const best = Math.max(...candidates.map(candidate => candidate.qualityRank));
+  const comparable = candidates.filter(candidate => candidate.qualityRank === best);
+  const offers = comparable.map(candidate => {
+    const price = prices && Object.hasOwn(prices, candidate.model) ? prices[candidate.model] : null;
+    if (!Number.isSafeInteger(price) || price <= 0) throw error('reference_model_pricing_unavailable');
+    return {...candidate, intent, estimateUsdMicros: price};
+  });
+  return offers.sort((a, b) => a.estimateUsdMicros - b.estimateUsdMicros || a.model.localeCompare(b.model))[0];
+}

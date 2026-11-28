@@ -39,7 +39,7 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
  };
  if(!closedVideoTesting.valid(mapped,{productionContext:context}))return unavailable;
  const sharedLease=lease??createDurableMediaLease(mapped.DB,{mode:'live',productionContext:context});
- const currentPrice=priceFetch??((key,quality)=>getFalPricePreflight(key,closedVideoTesting.providerTransport(providerFetch),{includeEdit:editEnabled(mapped),includePromptEdit:promptEditEnabled(mapped),includeReferencePair:referencePairEnabled(mapped),includeRecast:recastEnabled(mapped),quality}));
+ const currentPrice=priceFetch??((key,quality,referenceModel)=>getFalPricePreflight(key,closedVideoTesting.providerTransport(providerFetch),{includeEdit:editEnabled(mapped),includePromptEdit:promptEditEnabled(mapped),includeReferencePair:referencePairEnabled(mapped),includeRecast:recastEnabled(mapped),quality,referenceModel}));
  const service=await createClosedVideoService(mapped,{trustedUserId,lease:sharedLease,verifyTenant,providerFetch,gatewayFetch,priceFetch:currentPrice,accessMode:'paid',productionContext:context});
  const workflowRuntime=createWorkflowRuntime(env,{productionContext:context,trustedUserId,providerFetch,priceFetch:currentPrice,cleanupPriceFetch,preparationReservation,...(workflowAdapterFactory?{adapterFactory:workflowAdapterFactory}:{})});
  const workflowService=createWorkflowHttp({runtime:workflowRuntime,lease:sharedLease});

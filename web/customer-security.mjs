@@ -1,4 +1,5 @@
-import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL} from './reference-pair-contract.mjs';
+import {referenceAdapter} from './reference-model-adapters.mjs';
+import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL} from './prompt-edit-contract.mjs';
 // Customer passkeys authorize one exact credit-funded video. These credentials
 // are deliberately separate from owner security and confer no owner authority.
@@ -54,7 +55,7 @@ async function generationOperation(db,userId,payload,now){
  const value=canonicalPayload(payload);
  const q=await db.prepare(`SELECT q.* FROM rig_generation_quotes q WHERE q.id=? AND q.user_id=? AND q.funding_kind='credits' AND q.expires_at>? AND ${identitySQL('q.user_id')}`).bind(value.quoteId,userId,now).first();
  if(!q||!Number.isSafeInteger(q.price_cents)||q.price_cents<=0||!Number.isFinite(q.duration_seconds)||q.duration_seconds<3||q.duration_seconds>30)throw Error('Quote unavailable');
- const input=JSON.parse(q.input_json),temporary=['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL,REFERENCE_PAIR_MODEL].includes(q.model)&&input?.data?.transferPolicy==='fal-temporary-links-v1';
+ const input=JSON.parse(q.input_json),temporary=(referenceAdapter(q.model)||['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model))&&input?.data?.transferPolicy==='fal-temporary-links-v1';
  if(temporary?!Object.hasOwn(value,'transferConsent'):Object.hasOwn(value,'transferConsent'))throw Error('Transfer consent changed');
  const snapshot={id:q.id,userId:q.user_id,model:q.model,inputJson:q.input_json,priceCents:q.price_cents,pricingVersion:q.pricing_version,durationSeconds:q.duration_seconds,fundingKind:q.funding_kind,expiresAt:q.expires_at};
  const payloadJson=JSON.stringify(value),digest=await customerSecurityHash('customer-generation\0'+JSON.stringify({payload:value,quote:snapshot}));

@@ -1,4 +1,6 @@
-import {REFERENCE_PAIR,referencePairEnabled,referencePairEstimateUsdMicros,validReferencePairDuration} from './reference-pair-contract.mjs';
+import {referenceModelCandidates,selectReferenceModel} from './reference-model-selection.mjs';
+import {estimateReferenceModel} from './reference-model-adapters.mjs';
+import {REFERENCE_PAIR,referencePairEnabled,validReferencePairDuration} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,promptEditEnabled} from './prompt-edit-contract.mjs';
 import {workflowLeaseResponse} from './media-lease-response.mjs';
 import {createVideoDraftHandler,videoDraftPath} from './video-drafts.mjs';
@@ -32,6 +34,14 @@ function valid(env,{productionContext}={}){
 // never followed: particularly important for Authorization and signed URLs.
 function providerTransport(fetcher){return async(input,init={})=>{const u=new URL(String(input));if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!['fal.ai','fal.run','fal.media'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))||init.redirect!=='manual')throw Error('Untrusted provider endpoint');const r=await fetcher(input,init);if(r.status>=300&&r.status<400)throw Error('Provider redirect refused');return r;};}
 function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){const recastAvailable=recastEnabled(env,{trustedUserId,accessMode,productionContext});
+ function checkReferenceAccess(seconds){
+  if(accessMode!=='paid'||!referencePairEnabled(env)||!validReferencePairDuration(seconds))throw Error('Invalid reference-pair estimate');
+ }
+ function checkProviderLimit(cost){
+  if(!Number.isSafeInteger(cost)||cost<=0)throw Error('Invalid estimated cost');
+  if(cost>+env.RIG_CLOSED_VIDEO_MAX_USD_MICROS)throw Object.assign(Error('Provider cost exceeds limit'),{code:'provider_limit_exceeded'});
+  return cost;
+ }
  async function availability({durationSeconds,priceCents,quote}){
   if(!Number.isFinite(durationSeconds)||durationSeconds<3||durationSeconds>30||!Number.isSafeInteger(priceCents)||priceCents<=0||priceCents>+env.RIG_CLOSED_VIDEO_MAX_CENTS)return false;
   if(env.RIG_MODE==='live'){
@@ -71,17 +81,31 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){cons
  limitMessage:accessMode==='sponsored'?'Je gratis testtegoed is hiervoor niet voldoende. Kies een kortere video of Standaard.':productionFundingKind(productionContext,trustedUserId)==='owner-provider'?'Deze video valt buiten de ingestelde videolimiet of je account wordt gecontroleerd.':'Je beschikbare RIG-tegoed is hiervoor niet voldoende of je account wordt gecontroleerd.',
  quoteAvailability:availability,
  async permits(request){return await availability(request)===true;},
- async estimate(quality,durationSeconds,refs){
+ async chooseReferenceModel(request){
+  checkReferenceAccess(request.durationSeconds);
+  const {candidates}=referenceModelCandidates(request);
+  const offers=await Promise.allSettled(candidates.map(async ({model})=>{
+   const preflight=await priceFetch(env.FAL_KEY,REFERENCE_PAIR,model);
+   return [model,estimateReferenceModel(model,preflight,request.durationSeconds,request.sources)];
+  }));
+  const prices=Object.fromEntries(offers.filter(offer=>offer.status==='fulfilled').map(offer=>offer.value));
+  const selected=selectReferenceModel({...request,prices});
+  checkProviderLimit(selected.estimateUsdMicros);
+  return {model:selected.model,estimateUsdMicros:selected.estimateUsdMicros,audit:{
+   intent:selected.intent,evidenceId:selected.evidenceId,qualityRank:selected.qualityRank,
+   candidates:candidates.map(({model,evidenceId,qualityRank})=>({model,evidenceId,qualityRank,estimateUsdMicros:prices[model]??null}))
+  }};
+ },
+ async estimate(quality,durationSeconds,refs,model){
   const recast=quality===RECAST_QUALITY,pair=quality===REFERENCE_PAIR;
   if(pair){
-    if(accessMode!=='paid'||!referencePairEnabled(env)||!validReferencePairDuration(durationSeconds))throw Error('Invalid reference-pair estimate');
+    checkReferenceAccess(durationSeconds);
   }else if(!(['standard','pro'].includes(quality)||(quality==='edit-standard'&&editEnabled(env))||(quality===PROMPT_EDIT&&promptEditEnabled(env))||(recast&&recastAvailable))||!Number.isFinite(durationSeconds)||durationSeconds<(recast?RECAST_MIN_DURATION:3)||durationSeconds>(recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30))throw Error('Invalid estimate');
-  const preflight=await priceFetch(env.FAL_KEY,quality);
+  const preflight=await priceFetch(env.FAL_KEY,quality,pair?model:undefined);
   const rate=recast?recastPricePerSecond(preflight):preflight?.prices?.[quality];
   if(!pair&&(preflight?.currency!=='USD'||preflight?.unit!=='second'||!Number.isFinite(rate)||rate<=0))throw Error('Price unavailable');
-  const n=pair?referencePairEstimateUsdMicros(preflight,durationSeconds,refs):Math.ceil(rate*1e6)*Math.ceil(durationSeconds);
-  if(!Number.isSafeInteger(n)||n<=0)throw Error('Invalid estimated cost');
-  if(n>+env.RIG_CLOSED_VIDEO_MAX_USD_MICROS)throw Object.assign(Error('Provider cost exceeds limit'),{code:'provider_limit_exceeded'});
+  const n=pair?estimateReferenceModel(model,preflight,durationSeconds,refs):Math.ceil(rate*1e6)*Math.ceil(durationSeconds);
+  checkProviderLimit(n);
   if(env.RIG_MODE==='live'&&await invitationRenderLimits(env.DB,trustedUserId)){
    if(!validInvitationEstimate(quality,durationSeconds,Math.ceil(rate*1e6))||!invitationPolicyPermitted(await loadProfitPolicy(env.DB)))throw Error('Invitation contract ceiling exceeded');
   }
@@ -141,7 +165,7 @@ export async function createClosedVideoService(env,{trustedUserId,lease,verifyTe
  if(env.RIG_R2_INPUTS_ENABLED==='yes'&&!r2Inputs)return unavailable;
  const inlineO3Owner=env.RIG_O3_INLINE_INPUTS_ENABLED==='yes'&&accessMode==='owner'&&trustedUserId===env.RIG_VIDEO_OWNER_USER_ID?trustedUserId:undefined;
  const recastAvailable=recastEnabled(env,{trustedUserId,accessMode,productionContext});
- const transport=providerTransport(providerFetch), currentPrice=priceFetch||((key,quality)=>getFalPricePreflight(key,transport,{includeEdit:editEnabled(env),includePromptEdit:paid&&promptEditEnabled(env),includeReferencePair:paid&&referencePairEnabled(env),includeRecast:recastAvailable,quality}));
+ const transport=providerTransport(providerFetch), currentPrice=priceFetch||((key,quality,referenceModel)=>getFalPricePreflight(key,transport,{includeEdit:editEnabled(env),includePromptEdit:paid&&promptEditEnabled(env),includeReferencePair:paid&&referencePairEnabled(env),includeRecast:recastAvailable,quality,referenceModel}));
  const makeAssets=()=>createAssets({mode:env.RIG_MODE,...(paid?{productionContext}:{}),origin:env.RIG_PUBLIC_ORIGIN,media:env.RIG_MEDIA,mediaSecret:env.RIG_MEDIA_SECRET,falKey:env.FAL_KEY,providerFetch:transport,gatewayOrigin:env.RIG_SITES_BRIDGE_ORIGIN,gatewayFetch,r2Inputs,inlineO3Owner,authenticate:async()=>({id:trustedUserId}),limit:async(user,scope)=>d1Limit({env,category:'asset',userId:user,method:scope==='asset-read'?'GET':'POST'})});
  const router=createRouter({...(paid?{productionContext}:{}),identity:async()=>trustedUserId,limit:d1Limit,makeAssets:async()=>makeAssets(),makeGenerationServices:async()=>{
   const stores=createD1GenerationStores(env.DB,{mode:env.RIG_MODE,dispatchMode:accessMode,...(paid?{productionContext,fundingNetwork:transport}:{})});

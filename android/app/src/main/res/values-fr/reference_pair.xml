@@ -20,4 +20,5 @@
     <string name="pair_need_photo_a">Ce compte nécessite une photo pour la source A. Choisissez une photo pour continuer.</string>
     <string name="pair_need_video_b">Ce compte nécessite une vidéo pour la source B. Choisissez une vidéo pour continuer.</string>
     <string name="pair_account_choice">Votre compte peut combiner une photo et une vidéo. Vérifiez votre extrait avant de consulter le prix.</string>
+    <string name="pair_unsupported">Aucun modèle disponible ne prend en charge cette demande avec ces fichiers et cette durée.</string>
 </resources>

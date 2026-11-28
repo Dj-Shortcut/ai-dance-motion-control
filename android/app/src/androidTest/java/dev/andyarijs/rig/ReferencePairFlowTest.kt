@@ -110,7 +110,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         200 to JSONObject().put("id",quoteId).put("quality",REFERENCE_PAIR)
                             .put("durationSeconds",seconds).put("billedSeconds",seconds).put("approvalToken","a".repeat(43))
                             .put("idempotencyKey","intent-1").put("funding","credits")
-                            .put("priceCents", if (seconds == 5) 186 else 285).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
+                            .put("modelLabel", "Seedance 2.5").put("priceCents", if (seconds == 5) 186 else 285).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
                     }
                     "/video-drafts" -> {
                         val draft = request.json()
@@ -178,6 +178,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                 compose.onNodeWithText("€1.86").assertIsDisplayed()
                 assertEquals(1, draftSaved.get())
                 assertEquals(0, submissions.get())
+                compose.onNodeWithText("Seedance 2.5").assertIsDisplayed()
                 compose.onNodeWithText("Confirm and generate", ignoreCase = true).assertIsNotEnabled()
                 compose.onNode(isToggleable()).performClick()
                 compose.onNodeWithText("Confirm and generate", ignoreCase = true).performClick()

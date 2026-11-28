@@ -424,6 +424,7 @@
         <item>@string/pair_review_files</item>
         <item>@string/pair_three_seconds</item>
         <item>@string/pair_format</item>
+        <item>@string/pair_unsupported</item>
         <item>@string/msg_prompt_edit_format</item>
         <item>@string/recast_reference_unchanged</item>
         <item>@string/recast_recovery_expired</item>

@@ -20,4 +20,5 @@
     <string name="pair_need_photo_a">This account needs a photo for source A. Choose a photo to continue.</string>
     <string name="pair_need_video_b">This account needs a video for source B. Choose a video to continue.</string>
     <string name="pair_account_choice">Your account can combine a photo with a video. Review your clip before checking the price.</string>
+    <string name="pair_unsupported">No available model supports this request with these files and duration.</string>
 </resources>

@@ -188,6 +188,7 @@ class RigViewModel internal constructor(
                 pendingSubmission = uncertain,
                 priceShortfall = (error as? RigApiException)?.shortfall?.takeUnless { uncertain },
                 error = if (uncertain) "De ontvangst van je videoaanvraag is nog niet bevestigd. Controleer de status."
+                        else if (error is RigApiException && error.code == "reference_model_unsupported") "Geen beschikbaar model ondersteunt deze opdracht met deze bestanden en duur."
                         else if (error is RigApiException && error.code == "reference_pair_format") "Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden."
                         else error.message?.take(350) ?: "Dit lukte niet. Probeer het opnieuw.",
             )

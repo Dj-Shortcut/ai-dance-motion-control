@@ -881,6 +881,9 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
                 val amount = BigDecimal.valueOf(quote.raw.getLong("providerEstimateUsdMicros"), 6)
                 rigString(R.string.screen_fal_estimate, usd(amount))
             } else euro(quote.priceCents!!)
+            quote.raw.optString("modelLabel").takeIf { it.isNotBlank() && it.length <= 80 }?.let {
+                Text(it, color = Muted)
+            }
             Text(estimate,fontSize=26.sp,fontWeight=FontWeight.Bold,color=Accent)
             Text(rigString(R.string.screen_quote_duration, quote.durationSeconds),modifier=Modifier.padding(vertical=12.dp))
             if(quote.funding=="owner-provider") Text(rigString(R.string.screen_own_fal_charge),fontSize=13.sp,color=Muted)

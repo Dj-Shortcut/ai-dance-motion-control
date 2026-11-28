@@ -46,6 +46,8 @@ gewone taal en dezelfde namen op het hoofdscherm en in pop-outs.
 
 Bij twee vrije bronnen bepaalt de gebruiker ook de lengte van het resultaat, van 3 tot en met 30 seconden. Een gekozen videofragment duurt minimaal 3 seconden. Twee videofragmenten mogen samen maximaal 30 seconden duren. Bij een proefje blijven beide bronnen dezelfde en verkort RIG de uitvoer. Voor de volledige versie haalt RIG een nieuwe prijs op. De offerte houdt rekening met de werkelijke duur van beide voorbereide videobronnen.
 
+Bij twee vrije bronnen vergelijkt de server vóór de prijsopgave de modellen die de opdracht, beide voorbereide bestanden en de gevraagde duur ondersteunen. De selectie gebruikt de beschrijving van de gebruiker en gecontroleerde bestandskenmerken. Een vergelijkbaar gepubliceerd testresultaat geeft voorrang aan kwaliteit. Binnen dezelfde geschiktheid beslist de geraamde Fal-prijs voor deze opdracht. Kan de prijs van een van de beste kandidaten niet worden vastgesteld, dan wacht de prijsopgave. Het prijsvenster toont de gekozen modelnaam bij de klantprijs. Een bevestigde offerte houdt dat model vast.
+
 Een proefkeuzekaart start niets. De actuele duur komt uit het modelcontract:
 vijf seconden voor Motion/Edit en zes voor de Recast-kandidaat, zolang een
 proefje korter is dan de volledige selectie en in de bron past. De prijs op de

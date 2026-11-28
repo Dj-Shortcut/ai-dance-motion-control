@@ -1,4 +1,5 @@
-import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL,REFERENCE_PAIR_CONTRACT,REFERENCE_PAIR_CATALOG_USD} from './reference-pair-contract.mjs';
+import {referenceAdapter, referenceBilling, REFERENCE_MODEL_IDS} from './reference-model-adapters.mjs';
+import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_CATALOG_USD,PROMPT_EDIT_USD_MICROS_PER_SECOND} from './prompt-edit-contract.mjs';
 // Read-only provider connection check. Never accepts a caller-supplied URL or
 // model and never submits media or a generation. The calling Worker must first
@@ -49,12 +50,13 @@ async function smallJson(response) {
   return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
 }
 
-export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=false,includeRecast=false,includePromptEdit=false,includeReferencePair=false,quality}={}) {
+export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=false,includeRecast=false,includePromptEdit=false,includeReferencePair=false,quality,referenceModel}={}) {
   if (typeof key !== 'string' || !key || key.length > 1024 || /[\r\n]/.test(key)) throw Error('unavailable');
   if (typeof includeEdit!=='boolean'||typeof includeRecast!=='boolean'||typeof includePromptEdit!=='boolean'||typeof includeReferencePair!=='boolean') throw Error('unavailable');
   const prices = {};
   const billingContracts = {};
-  const allowed={...MODELS,...(includeReferencePair?{[REFERENCE_PAIR]:REFERENCE_PAIR_MODEL}:{}),...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includePromptEdit?{[PROMPT_EDIT]:PROMPT_EDIT_MODEL}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
+  if(referenceModel !== undefined && (!includeReferencePair || quality !== REFERENCE_PAIR || !referenceAdapter(referenceModel))) throw Error('unavailable');
+  const allowed={...MODELS,...(includeReferencePair?{[REFERENCE_PAIR]:referenceModel ?? REFERENCE_PAIR_MODEL}:{}),...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includePromptEdit?{[PROMPT_EDIT]:PROMPT_EDIT_MODEL}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
   if(quality!==undefined&&(typeof quality!=='string'||!Object.hasOwn(allowed,quality)))throw Error('unavailable');
   const models=quality===undefined?allowed:{[quality]:allowed[quality]};
   for (const [quality, endpoint] of Object.entries(models)) {
@@ -66,9 +68,8 @@ export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=fa
     if (matches.length !== 1) throw Error('unavailable');
     const price = matches[0];
     if(quality===REFERENCE_PAIR){
-      if(price.currency!=='USD'||!['second','seconds'].includes(price.unit)||price.unit_price!==REFERENCE_PAIR_CATALOG_USD)throw Error('Reference pair billing unavailable');
-      // A catalog row describes the family. Only the verified input-aware contract can price a pair.
-      billingContracts[REFERENCE_PAIR]=REFERENCE_PAIR_CONTRACT;
+      billingContracts[REFERENCE_PAIR] = referenceBilling(endpoint,price);
+      if (endpoint === REFERENCE_MODEL_IDS.klingMotion || endpoint === REFERENCE_MODEL_IDS.dreamActor) prices[quality] = price.unit_price;
     }else if(quality===PROMPT_EDIT){
       if(price.currency!=='USD'||!['second','seconds'].includes(price.unit)||price.unit_price!==PROMPT_EDIT_CATALOG_USD)throw Error('Prompt edit billing unavailable');
       prices[quality]=PROMPT_EDIT_USD_MICROS_PER_SECOND/1e6;

@@ -20,4 +20,5 @@
     <string name="pair_need_photo_a">Dit account heeft voor bron A een foto nodig. Kies een foto om verder te gaan.</string>
     <string name="pair_need_video_b">Dit account heeft voor bron B een video nodig. Kies een video om verder te gaan.</string>
     <string name="pair_account_choice">Je account kan een foto met een video combineren. Controleer je fragment voordat je de prijs opvraagt.</string>
+    <string name="pair_unsupported">Geen beschikbaar model ondersteunt deze opdracht met deze bestanden en duur.</string>
 </resources>

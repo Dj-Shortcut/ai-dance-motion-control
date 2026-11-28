@@ -86,7 +86,7 @@ try{
      assert.deepEqual(Object.keys(body).sort(),['quality','sources','durationSeconds','prompt','transferPolicy'].sort());
      assert.ok(body.sources.every(s=>assets.some(a=>a.id===s.id&&a.kind===s.kind)));
      if(insufficient){res.writeHead(402,{'content-type':'application/json'}).end(JSON.stringify({code:'insufficient_credits',currency:'EUR',priceCents:699,error:'Onvoldoende tegoed.'}));return;}
-     quotes.push({id,request:body});data={id,quality:body.quality,durationSeconds:body.durationSeconds,billedSeconds:body.durationSeconds,transferPolicy:body.transferPolicy,currency:'EUR',priceCents:151,approvalToken:'a'.repeat(43),idempotencyKey:crypto.randomUUID()};
+     quotes.push({id,request:body});data={id,quality:body.quality,modelLabel:"Seedance 2.5",durationSeconds:body.durationSeconds,billedSeconds:body.durationSeconds,transferPolicy:body.transferPolicy,currency:'EUR',priceCents:151,approvalToken:'a'.repeat(43),idempotencyKey:crypto.randomUUID()};
     }else if(req.url==='/api/video-drafts'){
      assert.ok(quotes.some(q=>q.id===body.trialQuoteId));drafts.set(body.trialQuoteId,body.fullDurationSeconds);data={saved:true,expiresAt:Date.now()+60000};
     }else if(req.url==='/api/generations'){
@@ -173,7 +173,7 @@ try{
    const capture=await call('Page.captureScreenshot',{format:'png'},sessionId);
    await writeFile(join(process.env.RIG_PAIR_SCREENSHOTS,'website-prijs-lokale-simulatie.png'),Buffer.from(capture.data,'base64'));
   }
-  assert.match(text,/1,51/);assert.equal(jobs.length,jobCount,'zero generations until explicit consent');assert.deepEqual(assets.slice(assetCount).map(s=>s.kind),[a,b]);
+  assert.match(text,/1,51/);assert.match(text,/Seedance 2\.5/);assert.equal(jobs.length,jobCount,'zero generations until explicit consent');assert.deepEqual(assets.slice(assetCount).map(s=>s.kind),[a,b]);
   if(historyJob)console.log('PASS opening an unrelated completed trial preserves both newly selected files and the current project');
   const quoted=quotes[quoteCount].request;assert.deepEqual(quoted.sources,assets.slice(assetCount));assert.equal(quoted.durationSeconds,trial?5:outputSeconds);assert.equal(quoted.prompt,'Maak bron B het onderwerp en gebruik de kleuren van bron A.');
   await run("document.querySelector('#confirmGeneration').click()");

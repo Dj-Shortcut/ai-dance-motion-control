@@ -208,6 +208,7 @@
         note(el('quoteMessage').textContent+'\nJe volledige gekozen fragment blijft maximaal 24 uur privé beschikbaar voor het vervolg.');
         if(cleanup)note(el('quoteMessage').textContent+'\nVoor de volledige versie controleer je het masker opnieuw.');
       }
+      if(pair&&typeof data.modelLabel==='string'&&data.modelLabel.length<=80)note(el('quoteMessage').textContent+'\n'+data.modelLabel);
       if(recast){note(el('quoteMessage').textContent+'\nKwaliteit: '+data.outputResolution.toLowerCase()+'.');showQuotePortrait(media);}
       if(edit)note(el('quoteMessage').textContent+'\n\n'+(pair?'Na je bevestiging ontvangt Fal beide bronnen en je opdracht. De bronnen en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':promptEdit?'Na je bevestiging ontvangt Fal je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':cleanup?'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.':recast?falRecastNotice:falTransferNotice));
       el('confirmGeneration').hidden=false;

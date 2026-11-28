@@ -1,4 +1,5 @@
-import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL,REFERENCE_PAIR_CONTRACT,validReferencePairDuration,validReferencePairMedia} from './reference-pair-contract.mjs';
+import {referenceAdapter} from './reference-model-adapters.mjs';
+import {REFERENCE_PAIR,validReferencePairDuration,validReferencePairMedia} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 // Owned continuation metadata only. Never quotes, reserves credit or calls Fal.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -30,8 +31,8 @@ function pairSelection(raw, quote) {
  if (!exact(raw, ['trialQuoteId','fullDurationSeconds','quality']) || !UUID.test(trialQuoteId) ||
      !validReferencePairDuration(fullDurationSeconds)) throw fail('invalid_request',400);
  const data = quote?.input?.data;
- if (quote?.id !== trialQuoteId || quote.model !== REFERENCE_PAIR_MODEL ||
-     quote.input.providerContract !== REFERENCE_PAIR_CONTRACT || data?.quality !== REFERENCE_PAIR ||
+ if (quote?.id !== trialQuoteId || !referenceAdapter(quote.model) ||
+     quote.input.providerContract !== referenceAdapter(quote.model).contract || data?.quality !== REFERENCE_PAIR ||
      !validReferencePairDuration(quote.durationSeconds) || quote.durationSeconds > 6 ||
      data.durationSeconds !== quote.durationSeconds || fullDurationSeconds <= quote.durationSeconds ||
      typeof data.prompt !== 'string' || !data.prompt.trim() || data.prompt !== quote.input.prompt || data.transferPolicy !== 'fal-temporary-links-v1' ||

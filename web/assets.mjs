@@ -1,4 +1,4 @@
-import {REFERENCE_PAIR_MODEL} from './reference-pair-contract.mjs';
+import {referenceAdapter} from './reference-model-adapters.mjs';
 import {PROMPT_EDIT_MODEL} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
 import {RECAST_MODEL} from './recast-contract.mjs';
@@ -87,8 +87,8 @@ export function createAssets(o){
    if(!USER.test(user??'')||!UUID.test(id??''))return null;
    // The public HTTP asset-preparation handler never accepts this context.
    // Only the generation handler can supply a quote-bound policy after consent.
-   if(upload&&[RECAST_MODEL,PROMPT_EDIT_MODEL,REFERENCE_PAIR_MODEL].includes(context?.model)&&context.transferPolicy!==TEMPORARY_LINK_POLICY)throw Error('Model media requires confirmed temporary transfer');
-   if(upload&&context?.transferPolicy!==undefined&&(context.transferPolicy!==TEMPORARY_LINK_POLICY||!['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL,REFERENCE_PAIR_MODEL].includes(context.model)||!UUID.test(context.jobId??'')||context.jobId!==context.jobId.toLowerCase()||!SHA.test(expectedSha??'')))throw Error('Invalid provider transfer context');
+   if(upload&&(referenceAdapter(context?.model)||[RECAST_MODEL,PROMPT_EDIT_MODEL].includes(context?.model))&&context.transferPolicy!==TEMPORARY_LINK_POLICY)throw Error('Model media requires confirmed temporary transfer');
+   if(upload&&context?.transferPolicy!==undefined&&(context.transferPolicy!==TEMPORARY_LINK_POLICY||(!referenceAdapter(context.model)&&!['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL].includes(context.model))||!UUID.test(context.jobId??'')||context.jobId!==context.jobId.toLowerCase()||!SHA.test(expectedSha??'')))throw Error('Invalid provider transfer context');
    if(!await o.limit(user,'asset-read'))throw Error('quota');
    // A service binding or similarly authenticated PRIVATE channel is mandatory.
    const res=await o.media.fetch(createMediaRequest(o,`/v1/assets/${id}`,user,{method:'GET',signal:AbortSignal.timeout(30000)}));
@@ -127,7 +127,7 @@ export function createAssets(o){
      await verifyProviderInput(url,{origin:o.gatewayOrigin,kind,bytes,fetchImpl:o.gatewayFetch||fetch});
     }
    }else url=await uploadVerifiedAsset({asset:{verified:true,mime,size,body:new Blob([bytes],{type:mime})},key:o.falKey,fetchImpl:o.providerFetch||fetch});
-   return {kind,verified:true,url,width,height,...(inline?{inline:true,id,sha256:sha,size}:context?.transferPolicy===TEMPORARY_LINK_POLICY?{id,sha256:sha,size}:{}),...(kind==='video'?{durationVerified:true,durationSeconds:duration,...(fps!==undefined?{fps}:{})}:{})};
+   return {kind,verified:true,url,width,height,...(inline?{inline:true,id,sha256:sha,size}:context?.transferPolicy===TEMPORARY_LINK_POLICY?{id,sha256:sha,size,mime}:{}),...(kind==='video'?{durationVerified:true,durationSeconds:duration,...(fps!==undefined?{fps}:{})}:{})};
  }
  async function handle(req){
    if(req.method!=='POST'||new URL(req.url).pathname!==(o.ephemeral===true?'/api/media/test':'/api/assets'))return null;
