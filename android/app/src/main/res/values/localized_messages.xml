@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="msg_prompt_edit_format">Kies een fragment van 3 tot 30 seconden met minstens 700 pixels per zijde en 24 tot 60 beelden per seconde.</string>
     <string name="msg_motion_min_six">Kies een bewegingsvideo van minstens 6 seconden.</string>
     <string name="msg_start_min_six">Kies een eerder beginpunt zodat er minstens 6 seconden overblijven.</string>
     <string name="msg_restore_selection">Je selectie terughalen</string>
@@ -418,6 +419,7 @@
 
     <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
     <array name="rig_message_catalog">
+        <item>@string/msg_prompt_edit_format</item>
         <item>@string/recast_reference_unchanged</item>
         <item>@string/recast_recovery_expired</item>
         <item>@string/msg_motion_min_six</item>

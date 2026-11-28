@@ -25,7 +25,7 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return value
     }
 
-    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig = RigVideoConfig.fromJson(api.get("/video-config", session))
+    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig = RigVideoConfig.fromJson(api.get("/video-config?promptEdit=1", session))
 
     suspend fun startPhotoOffer(session: NativeAuthSession): RigStartPhotoOffer {
         val value = api.get("/start-photo", session)

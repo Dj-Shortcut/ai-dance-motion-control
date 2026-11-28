@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {runInNewContext} from 'node:vm';
 const script=readFileSync(new URL('./frontend/multiuser/media.js',import.meta.url),'utf8');
-function setup({hidden=false,gap=false,blur=false,delayedPlay=false,failSetup,recorderErrorName,recorderErrorMessage='',errorOnStart=false,playPending=false,failFirstOnly=false}={}){
+function setup({outputDuration=9,hidden=false,gap=false,blur=false,delayedPlay=false,failSetup,recorderErrorName,recorderErrorMessage='',errorOnStart=false,playPending=false,failFirstOnly=false}={}){
  let ms=0,painted=0,paintedAtStart=-1,steps=0,focus=true,resolvePlay,activeRecorder,recorders=0,recorderStops=0,failures=0,playCalls=0;const windowEvents={},docEvents={},tracks=[];
  const track=()=>{const value={stops:0,stop(){this.stops++;}};tracks.push(value);return value;};
  const video={duration:20,currentTime:0,videoWidth:640,videoHeight:480,readyState:2,seeking:false,paused:true,ended:false,pause(){this.paused=true},async play(){playCalls++;this.paused=false;if(playPending)await new Promise(()=>{});if(delayedPlay)await new Promise(resolve=>{resolvePlay=resolve})},addEventListener(){},removeEventListener(){}};
@@ -8,12 +8,25 @@ function setup({hidden=false,gap=false,blur=false,delayedPlay=false,failSetup,re
  class Canvas{getContext(){return {drawImage(){painted++}}}captureStream(){const active=[track()];return {getTracks:()=>active,addTrack(value){if(failSetup==='addTrack')throw Error('track failed');active.push(value);}}}}
  const encoderError=()=>{if(!activeRecorder?.onerror||!recorderErrorName||failFirstOnly&&failures)return;failures++;activeRecorder.onerror({error:{name:recorderErrorName,message:recorderErrorMessage}});};
  class Recorder{constructor(){if(failSetup==='recorder')throw Error('recorder failed');recorders++;activeRecorder=this;this.mimeType='video/mp4';this.state='inactive'}static isTypeSupported(){return true}start(){paintedAtStart=painted;this.state='recording';if(errorOnStart)encoderError()}stop(){recorderStops++;this.state='inactive';this.ondataavailable?.({data:new Blob(['synthetic'],{type:'video/mp4'})});this.onstop?.()}}
- const check={duration:9,events:{},addEventListener(n,f){this.events[n]=f},removeEventListener(n){delete this.events[n]},set src(_){queueMicrotask(()=>this.events.loadedmetadata?.())},removeAttribute(){},load(){}};
+ const check={duration:outputDuration,events:{},addEventListener(n,f){this.events[n]=f},removeEventListener(n){delete this.events[n]},set src(_){queueMicrotask(()=>this.events.loadedmetadata?.())},removeAttribute(){},load(){}};
  const document={visibilityState:hidden?'hidden':'visible',hasFocus:()=>focus,addEventListener(n,f){docEvents[n]=f},removeEventListener(n){delete docEvents[n]},createElement:k=>k==='canvas'?new Canvas():check};
  const window={addEventListener(n,f){windowEvents[n]=f},removeEventListener(n){delete windowEvents[n]}};
  const ctx={window,document,HTMLCanvasElement:Canvas,MediaRecorder:Recorder,Blob,URL:{createObjectURL:()=> 'blob:fake',revokeObjectURL(){}},performance:{now:()=>ms},setTimeout,clearTimeout,queueMicrotask,requestAnimationFrame:f=>setImmediate(()=>{steps++;ms+=34;if(!video.paused)video.currentTime+=gap&&steps===3?5.5:0.034;if(delayedPlay&&steps===30)resolvePlay?.();if(blur&&steps===3){focus=false;windowEvents.blur?.()}if(!errorOnStart)encoderError();f()}),cancelAnimationFrame:clearImmediate};
  runInNewContext(script,ctx);return {ctx,video,tracks,paintedAtStart:()=>paintedAtStart,steps:()=>steps,recorders:()=>recorders,recorderStops:()=>recorderStops,playCalls:()=>playCalls,listeners:()=>Object.keys(windowEvents).length+Object.keys(docEvents).length};
 }
+test('the prompt-edit invitation accepts its five-second trial and six-second full clip at the encoder',async()=>{
+ const crop={x:0,y:0,w:100,h:100},options={minSide:720,maxDuration:6};
+ for(const seconds of [5,6]){
+  const f=setup({outputDuration:seconds});
+  f.video.videoWidth=1280;f.video.videoHeight=720;
+  const result=await f.ctx.window.rigMedia.prepareVideo(f.video,crop,1,seconds,false,()=>{},options);
+  assert.ok(result.blob.size);
+  assert.equal(f.recorders(),1);
+ }
+ const f=setup();
+ await assert.rejects(f.ctx.window.rigMedia.prepareVideo(f.video,crop,0,7,false,()=>{},options),/3 tot 6 seconden/);
+ assert.equal(f.recorders(),0);
+});
 test('first frame is drawn before recorder begins on an intact recording',async()=>{const f=setup();const result=await f.ctx.window.rigMedia.prepareVideo(f.video,{x:0,y:0,w:100,h:100},0,9,false);assert.ok(result.blob.size);assert.ok(f.paintedAtStart()>=1)});
 test('a long playback gap fails instead of accepting a partial video',async()=>{const f=setup({gap:true});await assert.rejects(f.ctx.window.rigMedia.prepareVideo(f.video,{x:0,y:0,w:100,h:100},0,9,false),/onderbroken/)});
 test('painting continues while the play promise resolves late',async()=>{const f=setup({delayedPlay:true});const result=await f.ctx.window.rigMedia.prepareVideo(f.video,{x:0,y:0,w:100,h:100},0,9,false);assert.ok(result.blob.size)});

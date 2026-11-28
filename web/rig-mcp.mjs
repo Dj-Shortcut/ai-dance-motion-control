@@ -1,3 +1,4 @@
+import {failureMessage} from './generation-failure.mjs';
 import {CHATGPT_JOB_STATUS,publicJobSnapshot,jobFailureMessages} from './chatgpt-job-status.mjs';
 // Site-hosted MCP only. The caller supplies platform-verified authentication
 // and a user-bound API adapter; this module never trusts identity headers,
@@ -19,7 +20,7 @@ const outputSchema={type:'object',additionalProperties:true};
 const fileSchema={type:'object',properties:{download_url:{type:'string',maxLength:8192},file_id:{type:'string',maxLength:256},mime_type:{type:'string',maxLength:100},file_name:{type:'string',maxLength:256}},required:['download_url','file_id'],additionalProperties:false};
 const nullableCents={anyOf:[{type:'integer',minimum:0,maximum:500},{type:'null'}]};
 const fundingSchema={enum:['owner','sponsored','credits','owner-provider',null]};
-const jobSchema=schema({jobId:idSchema,state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
+const jobSchema=schema({jobId:idSchema,state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},refundConfirmed:{const:true},failureReason:schema({nl:{type:'string'},en:{type:'string'},fr:{type:'string'}},['nl','en','fr']),videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
 const directoryJob=schema({
  jobId:idSchema,state:jobSchema.properties.state,failureCode:{enum:Object.keys(jobFailureMessages)},
  videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}
@@ -75,15 +76,17 @@ async function api(context,path,method='GET',value){
 const money=c=>new Intl.NumberFormat('nl-BE',{style:'currency',currency:'EUR'}).format(c/100);
 function safeJob(value){
  if(!object(value)||!uuid(value.id)||!['submitting','queued','processing','unknown','needs_review','completed','failed'].includes(value.state))throw Error('Invalid job');
+ const reason=value.state==='failed'?failureMessage(value.failureCode):null;
+ const failure=reason?{failureReason:reason}:{};
  if(value.funding==='owner-provider'){
   if(value.providerCurrency!=='USD'||!Number.isSafeInteger(value.providerEstimateUsdMicros)||value.providerEstimateUsdMicros<1||Object.hasOwn(value,'priceCents')||Object.hasOwn(value,'currency'))throw Error('Invalid provider-funded job');
-  return {jobId:value.id,state:value.state,funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:value.providerEstimateUsdMicros,...(value.state==='failed'&&value.finalizationConfirmed===true?{finalizationConfirmed:true}:{})};
+  return {jobId:value.id,state:value.state,funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:value.providerEstimateUsdMicros,...failure,...(value.state==='failed'&&value.finalizationConfirmed===true?{finalizationConfirmed:true}:{})};
  }
  // An ambiguous 202 from the existing generation API deliberately contains
  // only its durable job ID and state. Preserve that recovery handle.
  if(value.state==='unknown'&&value.priceCents===undefined&&value.currency===undefined)return {jobId:value.id,state:value.state};
  if(!Number.isSafeInteger(value.priceCents)||value.priceCents<1||value.currency!=='EUR')throw Error('Invalid job');
- return {jobId:value.id,state:value.state,priceCents:value.priceCents,currency:'EUR'};
+ return {jobId:value.id,state:value.state,priceCents:value.priceCents,currency:'EUR',...failure,...(value.state==='failed'&&value.refundConfirmed===true?{refundConfirmed:true}:{})};
 }
 function file(value){
  if(!exact(value,['download_url','file_id','mime_type','file_name'])||typeof value.file_id!=='string'||!/^file[-_][A-Za-z0-9_-]{1,250}$/.test(value.file_id)||typeof value.download_url!=='string'||value.download_url.length>8192)return false;
@@ -228,6 +231,7 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
     if(value.videoPath!==`/api/generations/${a.jobId}/video`)throw Error('Wrong result path');
     return textResult({...job,videoUrl:appOrigin+value.videoPath,requiresAuthentication:true},`Je video is klaar. Open het beveiligde resultaat via RIG: ${appOrigin+value.videoPath}`);
    }
+   if(job.state==='failed'&&job.failureReason)return textResult(job,job.failureReason.nl+(job.refundConfirmed?' Je RIG-tegoed is teruggezet.':''));
    return textResult(job,'Dit is de huidige status van dezelfde RIG-opdracht. Start niet opnieuw bij een onzekere status.');
   }
   fail('Deze RIG-handeling is niet beschikbaar.');

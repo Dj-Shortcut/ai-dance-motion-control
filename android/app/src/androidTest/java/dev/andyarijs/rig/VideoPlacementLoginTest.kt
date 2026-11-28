@@ -131,6 +131,7 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
                 val video = File(directory, "voorbeeld.mp4")
                 instrumentation.context.assets.open("native-media-fixture.mp4").use { input -> video.outputStream().use { input.copyTo(it) } }
 
+                fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
                 compose.setContent {
                     RigApp(fixture.model, onLogin = { fixture.model.beginLogin() },
                         onConfirm = { fail("No generation may start") }, onRegister = { fail("No registration may start") },

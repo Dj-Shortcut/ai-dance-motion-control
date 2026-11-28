@@ -1,3 +1,4 @@
+import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_USD_MICROS_PER_SECOND} from './prompt-edit-contract.mjs';
 // A maximum PURCHASE QUANTITY, separate from the usual selected-duration
 // estimate. Fal's motion-control contract caps image orientation at 10s.
 // Reserve 11 whole output seconds at the published Pro ceiling for EACH of
@@ -8,8 +9,8 @@
 export const INVITATION_RENDER_VERSION='first-tester-bounded-v1';
 export const INVITATION_RENDER_MAX_ATTEMPTS=2;
 export const INVITATION_RENDER_MAX_USD_MICROS=3696000;
-const MODELS=Object.freeze({standard:'fal-ai/kling-video/v3/standard/motion-control',pro:'fal-ai/kling-video/v3/pro/motion-control'});
-const RATES=Object.freeze({standard:126000,pro:168000});
+const MODELS=Object.freeze({standard:'fal-ai/kling-video/v3/standard/motion-control',pro:'fal-ai/kling-video/v3/pro/motion-control',[PROMPT_EDIT]:PROMPT_EDIT_MODEL});
+const RATES=Object.freeze({standard:126000,pro:168000,[PROMPT_EDIT]:PROMPT_EDIT_USD_MICROS_PER_SECOND});
 const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function invitationRecipientSQL(user){
@@ -27,10 +28,14 @@ export async function invitationRenderLimits(db,userId){
  if(!row||![0,1].includes(row.recipient)||!Number.isSafeInteger(row.attempts)||row.attempts<0)throw Error('Invitation budget unavailable');
  return row.recipient===1?{version:INVITATION_RENDER_VERSION,maxDurationSeconds:10,remainingAttempts:Math.max(0,INVITATION_RENDER_MAX_ATTEMPTS-row.attempts),referenceImages:1,orientation:'image'}:null;
 }
+export function validInvitationEstimate(quality,duration,rate) {
+ return Object.hasOwn(RATES,quality)&&Number.isFinite(duration)&&duration>=3&&duration<=(quality===PROMPT_EDIT?6:10)&&rate>=0&&rate<=RATES[quality];
+}
 export function invitationRenderContract({model,input,durationSeconds}){
  const quality=input?.data?.quality;
- if(!Object.hasOwn(MODELS,quality)||model!==MODELS[quality]||!Number.isFinite(durationSeconds)||durationSeconds<3||durationSeconds>10||input.data.faceId!=null||!Array.isArray(input.data.angleIds??[])||(input.data.angleIds??[]).length!==0)throw Error('Kies voor je test een fragment van 3 tot 10 seconden en één foto, zonder extra close-up of hoeken.');
- return {version:INVITATION_RENDER_VERSION,orientation:'image',maxOutputSeconds:10,billingSecondsCeiling:11,maxRateUsdMicros:RATES[quality],reservedUsdMicros:1848000};
+ if(!Object.hasOwn(MODELS,quality)||model!==MODELS[quality]||!validInvitationEstimate(quality,durationSeconds,0)||input.data.faceId!=null||!Array.isArray(input.data.angleIds??[])||(input.data.angleIds??[]).length!==0)throw Error('Kies voor je test een fragment van 3 tot 10 seconden en één foto, zonder extra close-up of hoeken.');
+ const prompt=quality===PROMPT_EDIT;
+ return {version:INVITATION_RENDER_VERSION,orientation:prompt?'source':'image',maxOutputSeconds:prompt?6:10,billingSecondsCeiling:prompt?6:11,maxRateUsdMicros:RATES[quality],reservedUsdMicros:1848000};
 }
 export function validInvitationRenderContract(quote){
  try{
@@ -53,13 +58,18 @@ export function invitationPolicyPermitted(policy){
 export function invitationAdmissionPredicate(){
  return `NOT (${invitationRecipientSQL('j.user_id')}) OR (
   json_valid(q.input_json) AND json_extract(q.input_json,'$.invitationRender.version')='${INVITATION_RENDER_VERSION}'
-  AND json_extract(q.input_json,'$.invitationRender.orientation')='image'
-  AND json_extract(q.input_json,'$.invitationRender.maxOutputSeconds')=10
-  AND json_extract(q.input_json,'$.invitationRender.billingSecondsCeiling')=11
   AND json_extract(q.input_json,'$.invitationRender.reservedUsdMicros')=1848000
   AND q.duration_seconds BETWEEN 3 AND 10
-  AND ((q.model='${MODELS.standard}' AND json_extract(q.input_json,'$.invitationRender.maxRateUsdMicros')=126000 AND json_extract(q.input_json,'$.data.quality')='standard')
-    OR (q.model='${MODELS.pro}' AND json_extract(q.input_json,'$.invitationRender.maxRateUsdMicros')=168000 AND json_extract(q.input_json,'$.data.quality')='pro'))
+  AND ((json_extract(q.input_json,'$.invitationRender.orientation')='image'
+    AND json_extract(q.input_json,'$.invitationRender.maxOutputSeconds')=10
+    AND json_extract(q.input_json,'$.invitationRender.billingSecondsCeiling')=11
+    AND ((q.model='${MODELS.standard}' AND json_extract(q.input_json,'$.invitationRender.maxRateUsdMicros')=126000 AND json_extract(q.input_json,'$.data.quality')='standard')
+    OR (q.model='${MODELS.pro}' AND json_extract(q.input_json,'$.invitationRender.maxRateUsdMicros')=168000 AND json_extract(q.input_json,'$.data.quality')='pro')))
+    OR (q.model='${PROMPT_EDIT_MODEL}' AND json_extract(q.input_json,'$.data.quality')='${PROMPT_EDIT}'
+      AND json_extract(q.input_json,'$.invitationRender.orientation')='source'
+      AND json_extract(q.input_json,'$.invitationRender.maxOutputSeconds')=6
+      AND json_extract(q.input_json,'$.invitationRender.billingSecondsCeiling')=6
+      AND json_extract(q.input_json,'$.invitationRender.maxRateUsdMicros')=${RATES[PROMPT_EDIT]} AND q.duration_seconds<=6))
   AND json_array_length(q.input_json,'$.refs')=2
   AND json_extract(q.input_json,'$.data.faceId') IS NULL
   AND json_array_length(q.input_json,'$.data.angleIds')=0

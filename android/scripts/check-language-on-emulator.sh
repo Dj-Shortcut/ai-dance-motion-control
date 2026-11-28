@@ -83,8 +83,18 @@ PY
 if [[ -n ${3:-} ]]; then
     adb install "$3"
     app_tests=dev.andyarijs.rig
+    failed=0
+    run_group() {
+        local selector=$1 report=$2 expected=$3
+        if ! adb shell am instrument -w -e class "$selector" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/$report.txt" ||
+            ! grep -Fq "OK ($expected tests)" "$screens/$report.txt"; then
+            echo "::error::Android instrumentation group $report failed"
+            failed=1
+        fi
+    }
+    run_group "$app_tests.PromptEditFlowTest" prompt-edit-flows 3
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
-    adb shell am instrument -w -e class "$english_tests" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/english-workflows.txt"
+    run_group "$english_tests" english-workflows 15
     screenshots=(
         english-pro-23s-advice english-pro-23s-choices english-select-files english-more-options
         english-crop english-placement english-reference-angles english-recast-scene english-test-code english-credit-receipt english-price-consent
@@ -99,8 +109,7 @@ if [[ -n ${3:-} ]]; then
             adb exec-out run-as dev.andyarijs.rig cat "cache/$screen.png" > "$screens/$screen.png"
         fi
     done
-    grep -q 'OK (15 tests)' "$screens/english-workflows.txt"
-    python3 - "$screens" "${screenshots[@]}" <<'PYIMAGES'
+    python3 - "$screens" "${screenshots[@]}" <<'PYIMAGES' || failed=1
 from pathlib import Path
 import sys
 
@@ -113,9 +122,8 @@ PYIMAGES
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
-    adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/reference-tests.txt"
-    grep -q 'OK (4 tests)' "$screens/reference-tests.txt"
+    run_group "$selected" reference-tests 4
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
-    adb shell am instrument -w -e class "$selected" dev.andyarijs.rig.test/androidx.test.runner.AndroidJUnitRunner | tee "$screens/privacy-and-message-tests.txt"
-    grep -q 'OK (3 tests)' "$screens/privacy-and-message-tests.txt"
+    run_group "$selected" privacy-and-message-tests 3
+    exit "$failed"
 fi
