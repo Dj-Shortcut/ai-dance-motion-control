@@ -343,13 +343,16 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             compose.onNodeWithText(unavailable).assertIsDisplayed()
             compose.onNodeWithText("Check the status of your latest video.").assertIsDisplayed()
             compose.onNodeWithText("View details").assertIsDisplayed()
-            compose.onNodeWithText("Video · Queued").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Video · Queued").assertIsDisplayed()
+            saveScreen("english-history-status-unavailable")
+            compose.onNodeWithText("Video · Queued").performClick()
             fixture.awaitState { it.job?.id == jobId && !it.showHistory }
             compose.onNodeWithText(unavailable).assertDoesNotExist()
             fixture.awaitState { it.job?.terminal == true }
             compose.onNodeWithText("Failed").assertIsDisplayed()
             compose.onNodeWithText("reference photo", substring = true, ignoreCase = true).assertIsDisplayed()
             compose.onNodeWithText(unavailable).assertDoesNotExist()
+            saveScreen("english-history-status-restored")
         }
     }
 
