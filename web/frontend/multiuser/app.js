@@ -690,6 +690,7 @@ function createPairEditor(){
   document.dispatchEvent(new Event('rig-photo-selection'));
   for(const [i,s] of slots.entries()){
    const label=labels[i],canvas=$('pairThumb'+label);
+   $('pairOptions'+label).hidden=!s?.ready||!!s.id;
    $('pairCaption'+label).textContent='Bron '+label+(s?.ready?' · '+(s.name??(s.kind==='video'?'Video':'Foto')):'');
    canvas.hidden=!s?.ready||!!s.id;
    if(!canvas.hidden){
@@ -768,7 +769,7 @@ function createPairEditor(){
   setCrop(label,crop){const s=slots[labels.indexOf(label)];s.crop=crop;s.prepared=null;updateSummary();$('pairCrop'+label).textContent=Object.entries(fullCrop()).every(([k,v])=>crop[k]===v)?'Bijsnijden':'Uitsnede wijzigen';},
   hasChoices(){return slots.some(Boolean)||pairEditing()&&(!!$('editPrompt').value.trim()||output.value!=='6');},
   ready,issue,validDuration:()=>Number.isInteger(output.valueAsNumber)&&output.valueAsNumber>=3&&output.valueAsNumber<=30,
-  reset(){for(let i=0;i<slots.length;i++)resetSlot(i);output.value='6';updateSummary();},
+  reset(){for(let i=0;i<slots.length;i++)resetSlot(i);$('flowAdvanced').open=false;output.value='6';updateSummary();},
   restore(sources,seconds){
    for(const [i,source] of sources.entries()){
     resetSlot(i);slots[i]={id:source.id,kind:source.kind,ready:true};$('pairName'+labels[i]).textContent='Bewaarde '+(source.kind==='video'?'video':'foto');

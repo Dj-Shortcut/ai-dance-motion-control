@@ -119,6 +119,9 @@ try{
  for(const [a,b,refused] of [['image','image'],['video','image'],['image','video'],['video','video'],['image','image',true]]){
   insufficient=refused===true;historyJob=a==='video'&&b==='image'?jobs[0]:null;
   const assetCount=assets.length,quoteCount=quotes.length,jobCount=jobs.length,trial=a==='image'&&b==='image',twoClips=a==='video'&&b==='video',outputSeconds=twoClips?30:8;
+  // Exercise the mixed-media inputs in a narrow phone viewport as well as on desktop.
+  if(a==='image'&&b==='video')await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true},sessionId);
+  else await call('Emulation.clearDeviceMetricsOverride',{},sessionId);
   await call('Page.navigate',{url:origin+'/?case='+a+b},sessionId);
   for(let i=0;i<120&&!await run('window.fixtureReady===true');i++)await new Promise(r=>setTimeout(r,40));
   assert.equal(await run('window.fixtureReady===true'),true,notice.join('\n'));
@@ -132,15 +135,40 @@ try{
     el('startPhotoDescription').value=description;el('startPhotoMake').click();await wait(()=>!el('startPhotoUse').hidden);
     el('startPhotoUse').click();await wait(()=>el('pairNameA').textContent==='rig-startfoto.jpg'&&el('pairImageA').naturalWidth>0);
    };
-   for(const [label,kind] of [['A',${JSON.stringify(a)}],['B',${JSON.stringify(b)}]]){
+   const sources=[['A',${JSON.stringify(a)}],['B',${JSON.stringify(b)}]];
+   const advanced=el('flowAdvanced'),summary=advanced.querySelector('summary');
+   if(advanced.open||summary.checkVisibility())throw Error('Empty advanced options are visible');
+   for(const [label,kind] of sources){
     if(label==='A'&&${trial&&!insufficient}){await usePhoto('Create','Een rood personage');continue;}
     const path=label+(kind==='video'?'.mp4':'.jpg'),blob=await (await fetch('/'+path)).blob(),input=el('pairFile'+label),dt=new DataTransfer();
     dt.items.add(new File([blob],path,{type:blob.type}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(()=>kind==='video'?!el('pairClip'+label).hidden:el('pairImage'+label).complete&&el('pairImage'+label).naturalWidth>0);
-    if(kind==='video'){el('pairLength'+label).value='${twoClips?15:b==='video'?3:4}';el('pairLength'+label).dispatchEvent(new Event('input',{bubbles:true}));el('pairStart'+label).value='0.5';el('pairStart'+label).dispatchEvent(new Event('input',{bubbles:true}));}
    }
-   if(${trial}){
-    el('pairCropA').click();if(!el('cropDialog').open)throw Error('Source crop missing');el('cropW').value='90';el('cropW').dispatchEvent(new Event('input',{bubbles:true}));el('applyCrop').click();if(el('cropDialog').open)throw Error('Source crop not applied');
+   if(advanced.open||!summary.checkVisibility()||summary.textContent.trim()!=='Meer opties')throw Error('More options must start collapsed');
+   for(const [label] of sources){
+    for(const prefix of ['pairCrop','pairStart','pairLength']){
+     const control=el(prefix+label);
+     control.focus();
+     if(control.closest('details')!==advanced||document.activeElement===control)throw Error(control.id+' escaped the closed disclosure');
+    }
+   }
+   summary.click();
+   if(!advanced.open||advanced.querySelector('.legacy-source-options').checkVisibility())throw Error('Incorrect advanced options for the two sources');
+   if(summary.getBoundingClientRect().height<44||advanced.getBoundingClientRect().right>document.documentElement.clientWidth+1)throw Error('More options does not fit the viewport');
+   for(const [label,kind] of sources){
+    const group=el('pairOptions'+label),crop=el('pairCrop'+label);
+    if(group.querySelector('legend').textContent!=='Bron '+label||!crop.checkVisibility())throw Error('Missing crop for source '+label);
+    if(el('pairLength'+label).checkVisibility()!==(kind==='video')||el('pairStart'+label).checkVisibility()!==(kind==='video'))throw Error('Incorrect clip options for source '+label);
+    if(kind==='video'){
+     el('pairLength'+label).value='${twoClips?15:b==='video'?3:4}';el('pairLength'+label).dispatchEvent(new Event('input',{bubbles:true}));
+     el('pairStart'+label).value='0.5';el('pairStart'+label).dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    crop.click();
+    if(!el('cropDialog').open||el('cropTitle').textContent!=='Bron '+label+' bijsnijden')throw Error('Wrong crop target for source '+label);
+    if(${trial}&&label==='A'){
+     el('cropW').value='90';el('cropW').dispatchEvent(new Event('input',{bubbles:true}));el('applyCrop').click();
+    }else el('cropDialog').querySelector('.close').click();
+    if(el('cropDialog').open)throw Error('Crop dialog still open for source '+label);
    }
    if(${trial&&!insufficient}){
     const b=el('pairImageB').src;await usePhoto('Edit','Maak het personage groen');if(el('pairImageB').src!==b)throw Error('Source B changed after editing A');
@@ -155,6 +183,7 @@ try{
     el('pairLengthB').value='16';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));if(!el('prepare').disabled||!el('pairIssue').textContent.includes('30'))throw Error('Overlong source pair accepted');
     el('pairLengthB').value='15';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));
    }
+   summary.click();if(advanced.open)throw Error('More options failed to close');
    await wait(()=>!el('prepare').disabled);el('prepare').click();if(document.body.dataset.flowView!=='where'||el('pairThumbA').hidden||el('pairThumbB').hidden)throw Error('Source previews missing from review');
    el('pairOutput').value='${outputSeconds}';el('pairOutput').dispatchEvent(new Event('input',{bubbles:true}));el('prepare').click();
    el('editPrompt').value='Maak bron B het onderwerp en gebruik de kleuren van bron A.';el('editPrompt').dispatchEvent(new Event('input',{bubbles:true}));
