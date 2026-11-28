@@ -63,3 +63,34 @@ test('bounded GC advances its private cursor past live first-page drafts and del
   for(const [path,method] of [['/api/video-drafts','POST'],[`/api/generations/${f.job}/draft`,'GET'],[`/api/video-drafts/${f.quoteId}/assets/${f.full.id}`,'GET']])assert.equal(sitesPath(path,method),true);for(const [path,method] of [['/api/video-drafts?owner=other','POST'],[`/api/generations/${f.job}/draft`,'POST'],[`/api/video-drafts/${f.quoteId}/assets/${f.full.id}`,'POST']])assert.equal(sitesPath(path,method),false);
  }finally{await f.mf.dispose();}
 });
+
+test('a completed two-source trial restores both original roles for a new full quote',async()=>{
+ const {REFERENCE_PAIR:quality,REFERENCE_PAIR_MODEL:model,REFERENCE_PAIR_CONTRACT:contract}=await import('./reference-pair-contract.mjs');
+ const f=await fixture();
+ try{
+  for(const pair of [[f.image,f.face],[f.image,f.trial],[f.trial,f.image],[f.trial,f.full]]){
+   const quoteId=crypto.randomUUID(),job=crypto.randomUUID();
+   const sources=pair.map(({id,kind})=>({id,kind}));
+   const data={quality,sources,prompt:'Use B as the subject and A as the scene.',durationSeconds:5,transferPolicy:'fal-temporary-links-v1'};
+   const refs=pair.map(({id,kind,sha256,durationSeconds})=>({id,kind,sha256,...(kind==='video'?{durationVerified:true,durationSeconds}:{})}));
+   await f.db.prepare(`INSERT INTO rig_generation_quotes(id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at)
+    VALUES(?,?,?,?,?, 'fixture',5,?,?)`).bind(quoteId,USER,model,JSON.stringify({data,refs,prompt:data.prompt,providerContract:contract}),150,f.now()+600000,f.now()).run();
+   await f.db.prepare("INSERT INTO rig_generation_jobs(id,user_id,quote_id,idempotency_key,price_cents,state,created_at) VALUES(?,?,?,?,150,'completed',?)").bind(job,USER,quoteId,crypto.randomUUID(),f.now()).run();
+   const post={trialQuoteId:quoteId,quality,fullDurationSeconds:15};
+   assert.equal((await f.call('/api/video-drafts',{...post,fullDurationSeconds:4})).status,409);
+   assert.equal((await f.call('/api/video-drafts',post)).status,201);
+   assert.equal((await f.call('/api/video-drafts',post)).status,200);
+   assert.equal((await f.call('/api/video-drafts',{...post,fullDurationSeconds:20})).status,409);
+   const draft=await(await f.call('/api/generations/'+job+'/draft')).json();
+   assert.deepEqual(draft.request,{...data,durationSeconds:15});
+   assert.deepEqual(draft.sources,sources);assert.equal(draft.fullDurationSeconds,15);
+   for(const [i,desc] of draft.assets.sources.entries()){
+    assert.equal(desc.kind,pair[i].kind);assert.equal(desc.sha256,pair[i].sha256);
+    assert.equal((await f.call(desc.path)).status,200);
+   }
+   f.setUser(OTHER);
+   assert.equal((await f.call('/api/generations/'+job+'/draft')).status,404);
+   f.setUser(USER);
+  }
+ }finally{await f.mf.dispose();}
+});

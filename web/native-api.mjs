@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR,REFERENCE_PAIR_CONFIG_PATH} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_CONFIG_PATH} from './prompt-edit-contract.mjs';
 // A deliberately small native transport for the existing private handlers.
 // Authentication and server-side re-signing never expose the Sites bridge key.
@@ -21,7 +22,7 @@ export function nativeApiPath(path,method){
  if(sitesGooglePlayPath(mapped,method)||sitesCustomerSecurityPath(mapped,method)||sitesVideoDraftPath(mapped,method)||sitesAccountServicePath(mapped,method)||sitesTesterCodePath(mapped,method))return mapped;
  if(method==='GET'&&mapped==='/api/owner/security'||method==='POST'&&mapped==='/api/owner/security/verification/options')return mapped;
  if(method==='GET'){
-  if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,'/api/generations/recent','/api/provider-balance'].includes(mapped))return mapped;
+  if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,REFERENCE_PAIR_CONFIG_PATH,'/api/generations/recent','/api/provider-balance'].includes(mapped))return mapped;
   if(new RegExp('^/api/generations/'+UUID+'(?:/video)?$').test(mapped))return mapped;
   if(u.pathname==='/api/estimate/fal'&&u.search)return mapped;
  }
@@ -136,11 +137,11 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
   }
   return json({...quote,approvalToken:value.approvalToken,idempotencyKey:value.idempotencyKey},201);
  }
- if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH].includes(target)&&result.ok){
+ if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,REFERENCE_PAIR_CONFIG_PATH].includes(target)&&result.ok){
   const value=await result.json(),ready=Boolean(configuredAndroidOrigin(env));
   if(target==='/api/session')return json({...value,nativeSecurityReady:ready});
   const {cleanup,...config}=value;
-  return json({...config,...(Array.isArray(config.qualities)?{qualities:config.qualities.filter(quality=>['standard','pro','edit-standard','human-recast',PROMPT_EDIT].includes(quality))}:{}),nativeSecurityReady:ready,...(!ready?{enabled:false,code:'android_passkey_not_configured'}:{})});
+  return json({...config,...(Array.isArray(config.qualities)?{qualities:config.qualities.filter(quality=>['standard','pro','edit-standard','human-recast',PROMPT_EDIT,REFERENCE_PAIR].includes(quality))}:{}),nativeSecurityReady:ready,...(!ready?{enabled:false,code:'android_passkey_not_configured'}:{})});
  }
  return result;
 }

@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL,REFERENCE_PAIR_CONFIG_PATH,REFERENCE_PAIR_CONTRACT} from './reference-pair-contract.mjs';
 import {testCheckoutFunding,seedVerifiedPaidCredit} from './funding-test-support.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +31,7 @@ async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}
  await legacy.prepare('INSERT INTO rig_ledger(event_id,user_id,delta) VALUES(?,?,1000)').bind('legacy-only',ALICE).run();
  const image=new Uint8Array(await readFile(new URL('./test/fixtures/input.jpg',import.meta.url))),video=new Uint8Array(await readFile(new URL('./test/fixtures/silent.mp4',import.meta.url)));
  const assets=new Map(),cdn=new Map(),temporaryCdn=new Set(),priceReads=[],queueInputs=[];let mediaCalls=0,dispatches=0,providerOutcome='complete',priceRate=.1,uploadPrice=null,temporaryResult=false,recastPricing={provider:'fal',currency:'USD',unit:'second',prices:{'human-recast':RECAST_BILLING.usdMicrosPerSecond/1e6},billingContracts:{'human-recast':{...RECAST_BILLING}}};
- async function source(kind,owner=ALICE){const bytes=kind==='image'?image:video,id=crypto.randomUUID(),sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');assets.set(id,{id,kind,bytes,owner,sha256});return id}
+ async function source(kind,owner=ALICE,mediaBytes){const bytes=mediaBytes??(kind==='image'?image:video),id=crypto.randomUUID(),sha256=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');assets.set(id,{id,kind,bytes,owner,sha256});return id}
  const imageId=await source('image'),videoId=await source('video');
  const media={async fetch(req){mediaCalls++;const u=new URL(req.url);if(req.headers.get('authorization')!=='Bearer '+'x'.repeat(40))return new Response(null,{status:401});
   if(req.method==='POST'&&u.pathname==='/v1/normalize/image'){const user=req.headers.get('x-rig-user'),id=await source('image',user),a=assets.get(id);return Response.json({id,ownerId:user,kind:'image',mime:'image/jpeg',sha256:a.sha256,size:a.bytes.length,width:360,height:360},{status:201})}
@@ -47,14 +48,15 @@ async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}
   if(u.origin==='https://v3b.fal.media'&&temporaryCdn.has(u.origin+u.pathname)&&!u.search){const c=cdn.get(u.origin+u.pathname);if(!c)throw Error('missing temporary CDN input');return new Response(c.bytes.slice(),{headers:{'content-type':c.mime,'content-length':String(c.bytes.length)}})}
   if(u.origin==='https://v3b.fal.media'&&u.pathname==='/files/b/fixture/result.mp4'&&(h.get('authorization')==='Bearer fixture-token'||temporaryResult))return new Response(video.slice(),{headers:{'content-type':'video/mp4','content-length':String(video.length)}});
   if(u.origin==='https://v3b.fal.media')return new Response(null,{status:403});
-  if(u.origin==='https://queue.fal.run'&&init.method==='POST'){dispatches++;queueInputs.push({endpoint:u.pathname,body:JSON.parse(init.body),headers:Object.fromEntries(h)});temporaryResult=temporaryCdn.has(JSON.parse(init.body).video_url);if(providerOutcome==='unknown')throw Error('Lost response after submission');return Response.json({request_id:'provider-request-'+dispatches})}
-  if(u.origin==='https://queue.fal.run'&&queueInputs.at(-1)?.endpoint==='/kling/v4/video-to-video/edit'&&!u.pathname.startsWith('/kling/v4/requests/'))throw Error('Wrong status or result endpoint for Kling v4');
+  if(u.origin==='https://queue.fal.run'&&init.method==='POST'){dispatches++;queueInputs.push({endpoint:u.pathname,body:JSON.parse(init.body),headers:Object.fromEntries(h)});const body=queueInputs.at(-1).body;temporaryResult=queueInputs.at(-1).endpoint==='/'+REFERENCE_PAIR_MODEL?[...(body.image_urls??[]),...(body.video_urls??[])].every(url=>temporaryCdn.has(url)):temporaryCdn.has(body.video_url);if(providerOutcome==='unknown')throw Error('Lost response after submission');return Response.json({request_id:'provider-request-'+dispatches})}
+  if(u.origin==='https://queue.fal.run'&&['/kling/v4/video-to-video/edit','/'+REFERENCE_PAIR_MODEL].includes(queueInputs.at(-1)?.endpoint)&&!u.pathname.startsWith('/kling/v4/requests/'))throw Error('Wrong status or result endpoint for Kling v4');
   if(u.origin==='https://queue.fal.run'&&u.pathname.endsWith('/status'))return Response.json({status:'COMPLETED',request_id:'provider-request-'+dispatches,...(providerOutcome==='failure'?{error:'Fixture terminal failure'}:{})});
+  if(u.origin==='https://queue.fal.run'&&providerOutcome==='pair-input-unavailable')return Response.json({detail:[{loc:['body'],type:'input_value_error',msg:'Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.'}]},{status:422});
   if(u.origin==='https://queue.fal.run'&&providerOutcome==='recast-reference-rejected')return Response.json({detail:[{loc:['body','reference_image_urls'],type:'value_error',msg:'None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.'}]},{status:422});
   if(u.origin==='https://queue.fal.run')return Response.json({video:{url:'https://v3b.fal.media/files/b/fixture/result.mp4'}});
   throw Error('Unexpected provider destination');
  };
- const priceFetch=async(_key,quality)=>{priceReads.push(quality);return quality==='human-recast'?recastPricing:({currency:'USD',unit:'second',prices:{standard:priceRate,pro:priceRate,'edit-standard':.14,'prompt-edit':.282}});};
+ const priceFetch=async(_key,quality)=>{priceReads.push(quality);return quality===REFERENCE_PAIR?{provider:'fal',currency:'USD',unit:'second',billingContracts:{[REFERENCE_PAIR]:REFERENCE_PAIR_CONTRACT}}:quality==='human-recast'?recastPricing:({currency:'USD',unit:'second',prices:{standard:priceRate,pro:priceRate,'edit-standard':.14,'prompt-edit':.282}});};
  const service=async(user=ALICE,extra={})=>createProductionVideoService({...env,...extra},{trustedUserId:user,providerFetch:provider,priceFetch});
  const call=async(handler,path,data)=>{
   if(owner&&path==='/api/generations'&&data&&!data.verification){
@@ -75,7 +77,7 @@ async function fixture({owner=false,editVideo=false,recastVideoDuration=null}={}
   const payments=createProductionPayment({...testCheckoutFunding,transport});const result=await payments.user(new Request(SITE+'/api/payments/create',{method:'POST',headers:{origin:SITE,'content-type':'application/json'},body:JSON.stringify({packageId:'five',requestId:crypto.randomUUID()})}),env,user);assert.equal(result.status,200,await result.clone().text());payment.status='paid';
   for(let i=0;i<2;i++)assert.equal((await payments.webhook(new Request(env.RIG_PRODUCTION_WEBHOOK_URL,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:'id='+payment.id}),env)).status,200);
  }
- return {mf,db,legacy,env,imageId,videoId,image,source,service,call,balance,fund,queueInputs,provider,priceFetch,setOutcome:value=>{providerOutcome=value},setPrice:value=>{priceRate=value},setPriceDuringUpload:value=>{uploadPrice=value},setRecastPricing:value=>{recastPricing=value},priceReads:()=>[...priceReads],stats:()=>({mediaCalls,dispatches}),providerUploads:()=>cdn.size};
+ return {mf,db,legacy,env,imageId,videoId,image,video,uploadedBytes:url=>cdn.get(url)?.bytes,source,service,call,balance,fund,queueInputs,provider,priceFetch,setOutcome:value=>{providerOutcome=value},setPrice:value=>{priceRate=value},setPriceDuringUpload:value=>{uploadPrice=value},setRecastPricing:value=>{recastPricing=value},priceReads:()=>[...priceReads],stats:()=>({mediaCalls,dispatches}),providerUploads:()=>cdn.size};
 }
 
 async function beginCustomer(db,stores,args){
@@ -715,4 +717,105 @@ test('prompt edit validates quotes and stops before transfer when the provider b
   assert.equal(f.providerUploads(),0);
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_generation_quotes').first()).n,0);
  } finally {await f.mf.dispose();}
+});
+
+for(const kinds of [['image','image'],['video','video'],['image','video'],['video','image']]){
+ test('reference pair quotes, confirms and retrieves private output for '+kinds.join('+'),async()=>{
+  const f=await fixture({editVideo:true});
+  try {
+   await f.fund();
+   const handler=await f.service(ALICE,{RIG_REFERENCE_PAIR_ENABLED:'yes'});
+   const flags=await (await f.call(handler,REFERENCE_PAIR_CONFIG_PATH)).json();
+   assert.ok(flags.qualities.includes(REFERENCE_PAIR));
+   const bytes=kinds.map((kind,i)=>{
+     const base=kind==='image'?f.image:f.video;
+     // Give the second normalized media fixture a distinct digest.
+     return i===0?base:new Uint8Array([...base,0,0,0,8,102,114,101,101]);
+   });
+   const sources=[];
+   for(const [i,kind] of kinds.entries())sources.push({kind,id:await f.source(kind,ALICE,bytes[i])});
+   const policy='fal-temporary-links-v1',prompt='Use the colors of B as the lighting for A.';
+   const selection={quality:REFERENCE_PAIR,sources,prompt,durationSeconds:4,transferPolicy:policy};
+   const response=await f.call(handler,'/api/generation-quotes',selection);
+   assert.equal(response.status,201,await response.clone().text());
+   const quote=await response.json();assert.ok(quote.priceCents>0);assert.equal(quote.currency,'EUR');assert.equal(quote.durationSeconds,4);
+   assert.equal(quote.providerEstimateUsdMicros,undefined);assert.equal(f.providerUploads(),0);assert.equal(f.stats().dispatches,0);
+   const stored=JSON.parse((await f.db.prepare('SELECT input_json FROM rig_generation_quotes WHERE id=?').bind(quote.id).first()).input_json);
+   assert.deepEqual(stored.data.sources,sources);
+   const videoCount=kinds.filter(k=>k==='video').length;
+   assert.equal(stored.providerEstimateUsdMicros,[940000,1269000,1974000][videoCount]);
+   const confirm={quoteId:quote.id,idempotencyKey:'pair-ordered-submission',transferConsent:policy};
+   const enqueued=await f.call(handler,'/api/generations',confirm);
+   assert.equal(enqueued.status,202,await enqueued.clone().text());
+   const job=await enqueued.json();assert.equal(job.state,'queued');
+   const sent=f.queueInputs[0];assert.equal(sent.endpoint,'/'+REFERENCE_PAIR_MODEL);
+   const counts={image:0,video:0},labels=[];
+   for(const [i,kind] of kinds.entries()){
+    const j=counts[kind]++,url=sent.body[kind+'_urls'][j];
+    assert.deepEqual(f.uploadedBytes(url),bytes[i]);
+    labels.push('Source '+(i?'B (second)':'A (first)')+' = @'+(kind==='video'?'Video':'Image')+(j+1));
+   }
+   assert.equal(sent.body.prompt,labels.join('\n')+'\n'+prompt);
+   assert.equal(sent.body.duration,4);
+   const finished=await (await f.call(handler,'/api/generations/'+job.id)).json();assert.equal(finished.state,'completed');
+   const result=await f.call(handler,finished.videoPath);assert.equal(result.status,200);
+   assert.deepEqual(new Uint8Array(await result.arrayBuffer()),f.video);
+   assert.equal((await f.call(handler,'/api/generations',confirm)).status,200);assert.equal(f.stats().dispatches,1);
+   assert.equal(await f.balance(),500-quote.priceCents);
+  } finally {await f.mf.dispose();}
+ });
+}
+test('reference pair refuses forged roles, synthetic durations and third-party assets before charging',async()=>{
+ const f=await fixture({editVideo:true});try{
+  await f.fund();
+  const handler=await f.service(ALICE,{RIG_REFERENCE_PAIR_ENABLED:'yes'});
+  const sources=[{id:f.videoId,kind:'video'},{id:f.imageId,kind:'image'}];
+  const base={quality:REFERENCE_PAIR,sources,prompt:'Move B behind A.',durationSeconds:4,transferPolicy:'fal-temporary-links-v1'};
+  const stranger=await f.source('image',BOB);
+  for(const change of [{sources:[sources[0],{id:stranger,kind:'image'}]},{sources:[{...sources[0],kind:'image'},sources[1]]},{sources:[{...sources[0],durationSeconds:3},sources[1]]},{sources:[sources[0],sources[0]]},{prompt:' '},{durationSeconds:4.1},{faceId:f.imageId},{transferPolicy:undefined}]){
+   assert.equal((await f.call(handler,'/api/generation-quotes',{...base,...change})).status,400);
+  }
+  assert.equal(f.stats().dispatches,0);assert.equal(f.providerUploads(),0);assert.equal(await f.balance(),500);
+ }finally{await f.mf.dispose()}
+});
+
+test('reference pair returns the classified 422 reason and releases the customer reservation once',async()=>{
+ const f=await fixture();try{
+  await f.fund();f.setOutcome('pair-input-unavailable');
+  const h=await f.service(ALICE,{RIG_REFERENCE_PAIR_ENABLED:'yes'}),policy='fal-temporary-links-v1';
+  const base={quality:REFERENCE_PAIR,sources:[{id:f.videoId,kind:'video'},{id:f.imageId,kind:'image'}],prompt:'Repeat the opening pose of A in the style of B.',durationSeconds:4,transferPolicy:policy};
+  const quote=await(await f.call(h,'/api/generation-quotes',base)).json();
+  const submission=await f.call(h,'/api/generations',{quoteId:quote.id,idempotencyKey:'pair-rejected-refund',transferConsent:policy});
+  assert.equal(submission.status,202,await submission.clone().text());const job=await submission.json(),path='/api/generations/'+job.id;
+  assert.equal(await f.balance(),500-quote.priceCents);
+  for(let i=0;i<2;i++){
+   const result=await(await f.call(h,path)).json();assert.equal(result.state,'failed');assert.equal(result.refundConfirmed,true);
+   assert.equal(result.failureCode,'provider_input_unavailable');assert.ok(result.failureReason.en);assert.equal(await f.balance(),500);
+  }
+  assert.equal(f.stats().dispatches,1);
+ }finally{await f.mf.dispose()}
+});
+
+test('reference pair requires fresh consent, a current quote, sufficient provider budget and both real input durations',async()=>{
+ const f=await fixture({owner:true,editVideo:true,recastVideoDuration:16});
+ try{
+  const policy='fal-temporary-links-v1',sources=[{id:f.videoId,kind:'video'},{id:f.imageId,kind:'image'}];
+  const base={quality:REFERENCE_PAIR,sources,prompt:'Let A follow the color palette in B.',durationSeconds:3,transferPolicy:policy};
+  const armed={RIG_REFERENCE_PAIR_ENABLED:'yes'},h=await f.service(ALICE,armed);
+  const disabled=await f.service();assert.ok(!(await(await f.call(disabled,REFERENCE_PAIR_CONFIG_PATH)).json()).qualities.includes(REFERENCE_PAIR));
+  assert.equal((await f.call(disabled,'/api/generation-quotes',base)).status,503);
+  const over=await f.call(await f.service(ALICE,{...armed,RIG_CLOSED_VIDEO_MAX_USD_MICROS:'2000000'}),'/api/generation-quotes',base);
+  assert.equal(over.status,400);assert.equal((await over.json()).code,'provider_limit_exceeded');
+  assert.equal((await f.call(h,'/api/generation-quotes',{...base,sources:[sources[0],{id:await f.source('video'),kind:'video'}]})).status,400);
+  const quote=await(await f.call(h,'/api/generation-quotes',base)).json();
+  assert.equal(quote.providerEstimateUsdMicros,2679000);
+  const confirm={quoteId:quote.id,idempotencyKey:'pair-consent-bound'};
+  const post=body=>h(new Request(SITE+'/api/generations',{method:'POST',headers:{origin:SITE,'content-type':'application/json'},body:JSON.stringify(body)}));
+  assert.equal((await post(confirm)).status,400);
+  const saved=JSON.parse((await f.db.prepare('SELECT input_json FROM rig_generation_quotes WHERE id=?').bind(quote.id).first()).input_json);
+  saved.refs.reverse();
+  await f.db.prepare('UPDATE rig_generation_quotes SET input_json=? WHERE id=?').bind(JSON.stringify(saved),quote.id).run();
+  assert.equal((await post({...confirm,transferConsent:policy})).status,409);
+  assert.equal(f.stats().dispatches,0);assert.equal(f.providerUploads(),0);
+ }finally{await f.mf.dispose()}
 });

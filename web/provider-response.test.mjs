@@ -93,6 +93,7 @@ test('Fal validation fields are localized without storing quoted inputs, message
  const reason=async entries=>providerInputValidation(Response.json({detail:entries},{status:422}),{requestId:'accepted'});
  assert.equal(await reason([detail('content_policy_violation',['body','prompt'])]),'provider_content_policy');
  assert.equal(await reason([detail('new_error',['body','image_urls',0])]),'provider_image_rejected');
+ assert.equal(await reason([detail('new_error',['body','video_urls',1])]),'provider_video_rejected');
  assert.equal(await reason([detail('string_too_long',['body','prompt'])]),'provider_prompt_rejected');
  assert.equal(await reason([detail('input_value_error'),detail('image_too_large')]),'provider_image_too_large');
  assert.equal(await reason([detail('image_too_large'),{}]),false);

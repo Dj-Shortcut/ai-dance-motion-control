@@ -79,7 +79,7 @@
     if(ownerProvider(data))return (reason||'De video kon niet worden gemaakt.')+(failureFinalized(data)?' De opdracht is afgesloten. De werkelijke Fal-kosten zie je op fal.ai.':' De opdracht wordt nog gecontroleerd. Start niet opnieuw.');
     return reason?reason+(data.refundConfirmed===true?' Je RIG-tegoed is teruggezet.':' Je RIG-tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.'):null;
   }
-  function showReviewedType(quality){const edit=quality==='edit-standard'||quality==='human-recast';el('quoteTitle').textContent=edit?'In de video':quality==='prompt-edit'?'Jouw opdracht':'Op je foto';el('confirmGeneration').textContent=window.rigVideoFunding==='credits'?'Bevestig video':quality==='prompt-edit'?'Bevestig video':edit?'Bevestig videobewerking':'Bevestig persoonsvideo';if(window.rigVideoFunding==='credits')window.rigCustomerVerification?.mount?.(el('quoteDialog'));else window.rigCustomerVerification?.hide?.();}
+  function showReviewedType(quality){const edit=quality==='edit-standard'||quality==='human-recast';el('quoteTitle').textContent=edit?'In de video':['reference-pair','prompt-edit'].includes(quality)?'Jouw opdracht':'Op je foto';el('confirmGeneration').textContent=window.rigVideoFunding==='credits'?'Bevestig video':['reference-pair','prompt-edit'].includes(quality)?'Bevestig video':edit?'Bevestig videobewerking':'Bevestig persoonsvideo';if(window.rigVideoFunding==='credits')window.rigCustomerVerification?.mount?.(el('quoteDialog'));else window.rigCustomerVerification?.hide?.();}
   async function call(path, options={}) {
     const response=await window.rigRequest(path,{credentials:'same-origin',cache:'no-store',...options});
     let data; try { data=await response.json(); } catch { throw new Error('De dienst is momenteel niet beschikbaar.'); }
@@ -110,7 +110,7 @@
     showReviewedType(media.quality);
     try {
       if(window.rigCanPriceSelection?.(media.quality)===false)throw new Error('Deze videobewerking is tijdelijk niet beschikbaar.');
-      const recast=media.quality==='human-recast',promptEdit=media.quality==='prompt-edit',edit=recast||promptEdit||media.quality==='edit-standard',bounded=invitation(),limit=(promptEdit?bounded?.promptEditMaxDurationSeconds:bounded?.maxDurationSeconds)??(edit&&!promptEdit?15:30),min=recast?6:3;
+      const pair=media.quality==='reference-pair',recast=media.quality==='human-recast',promptEdit=media.quality==='prompt-edit',edit=pair||recast||promptEdit||media.quality==='edit-standard',bounded=invitation(),limit=(promptEdit?bounded?.promptEditMaxDurationSeconds:bounded?.maxDurationSeconds)??(edit&&!promptEdit&&!pair?15:30),min=recast?6:3;
       if(bounded&&(bounded.remainingAttempts===0||media.trialToken&&bounded.remainingAttempts<2))throw new Error(bounded.remainingAttempts===0?'Je videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':'Je hebt nog één videopoging. Kies meteen je volledige fragment.');
       if(bounded&&(edit&&!promptEdit||media.face||media.angles.length))throw new Error('Deze uitnodiging gebruikt één foto, zonder close-up of extra hoeken.');
       if(bounded&&media.fullDraft&&media.fullDraft.selectedSeconds>limit)throw new Error('Kies voor deze uitnodiging een korter volledig fragment binnen je uitnodiging.');
@@ -126,18 +126,30 @@
       const cleanup=media.cleanup;
       if(cleanup){const module=await loadCleanupModule();if(!recast||!module.cleanupAllowed(window)||cleanup.version!=='owner-cleanup-v1'||cleanup.reviewed!==true||!/^[A-Za-z0-9_-]{1,100}$/.test(cleanup.sourceId||'')||!/^[A-Za-z0-9_-]{1,100}$/.test(cleanup.maskId||''))throw new Error('Controleer het masker opnieuw voor je de prijs bekijkt.');}
       const refs=media.assetRefs;
-      const imageId=refs?.imageId??await quoteUpload('image',media.image.blob),videoId=cleanup?cleanup.sourceId:refs?.videoId??await quoteUpload('video',media.video.blob,{duration:seconds,keepSound:media.keepSound,maxDuration:limit});
-      const faceId=media.face?(refs?.faceId??await quoteUpload('face',media.face)):null;
-      const angleIds=[];for(let i=0;i<media.angles.length;i++)angleIds.push(refs?.angleIds?.[i]??await quoteUpload('angle',media.angles[i]));
+      let request,imageId,videoId,faceId,angleIds=[];
+      if(pair){
+        if(!Array.isArray(media.sources)||media.sources.length!==2||media.sources.some(source=>!['image','video'].includes(source?.kind)))throw Error('Kies twee bronnen.');
+        const sources=[];
+        for(const source of media.sources){
+          const id=source.id??await quoteUpload(source.kind,source.blob,source.kind==='video'?{duration:source.duration,keepSound:true,maxDuration:30}:{});
+          sources.push({id,kind:source.kind});
+        }
+        request={quality:media.quality,sources,durationSeconds:seconds,prompt:media.prompt,transferPolicy:falTransferPolicy};
+      }else{
+        imageId=refs?.imageId??await quoteUpload('image',media.image.blob);
+        videoId=cleanup?cleanup.sourceId:refs?.videoId??await quoteUpload('video',media.video.blob,{duration:seconds,keepSound:media.keepSound,maxDuration:limit});
+        faceId=media.face?(refs?.faceId??await quoteUpload('face',media.face)):null;
+        for(let i=0;i<media.angles.length;i++)angleIds.push(refs?.angleIds?.[i]??await quoteUpload('angle',media.angles[i]));
+        request={imageId,videoId,faceId,angleIds,quality:media.quality,keepSound:media.keepSound,prompt:media.prompt,...(edit?{transferPolicy:falTransferPolicy}:{steadyCamera:media.steady}),...(cleanup?{cleanupMaskId:cleanup.maskId}:{})};
+      }
       if(window.rigPreparedMedia()!==media)throw new Error('Je instellingen zijn gewijzigd. Bereid je bestanden opnieuw voor.');
-      const request={imageId,videoId,faceId,angleIds,quality:media.quality,keepSound:media.keepSound,prompt:media.prompt,...(edit?{transferPolicy:falTransferPolicy}:{steadyCamera:media.steady}),...(cleanup?{cleanupMaskId:cleanup.maskId}:{})};
       const data=await quoteCall('/api/generation-quotes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(data.id||'')||!Number.isFinite(data.durationSeconds)||!Number.isInteger(data.billedSeconds)||data.billedSeconds!==Math.ceil(data.durationSeconds))throw new Error('De prijs kon niet worden bevestigd.');
       const ownFal=window.rigVideoFunding==='owner-provider';
       if(ownFal){
         if(window.rigVideoMode!=='live'||!ownerProvider(data)||data.providerCurrency!=='USD'||!Number.isSafeInteger(data.providerEstimateUsdMicros)||data.providerEstimateUsdMicros<1||data.durationSeconds<3||Object.hasOwn(data,'priceCents')||Object.hasOwn(data,'currency'))throw new Error('De Fal-raming kon niet worden bevestigd.');
       }else if(ownerProvider(data)||!Number.isSafeInteger(data.priceCents)||data.priceCents<1||data.currency!=='EUR')throw new Error('De prijs kon niet worden bevestigd.');
-      if((recast||promptEdit?data.quality!==media.quality:data.quality!==undefined&&data.quality!==media.quality)||data.durationSeconds>limit||recast&&data.durationSeconds<5)throw new Error('De prijs hoort niet bij je gekozen videobewerking.');
+      if(pair&&data.durationSeconds!==seconds||(pair||recast||promptEdit?data.quality!==media.quality:data.quality!==undefined&&data.quality!==media.quality)||data.durationSeconds>limit||recast&&data.durationSeconds<5)throw new Error('De prijs hoort niet bij je gekozen videobewerking.');
       if(edit&&data.transferPolicy!==falTransferPolicy||!edit&&data.transferPolicy!==undefined)throw new Error('De bestandsoverdracht kon niet worden bevestigd. Bereid je bestanden opnieuw voor.');
       if(cleanup?data.workflowVersion!=='rig-workflow-v2':data.workflowVersion==='rig-workflow-v2')throw new Error('De volledige verwerkingsprijs kon niet worden bevestigd. Bekijk opnieuw de prijs.');
       if(recast&&data.outputResolution!=='1080P')throw new Error('De 1080p-kwaliteit kon niet worden bevestigd. Vraag opnieuw de prijs op.');
@@ -173,6 +185,12 @@
         }
       }
       if(cleanup)note(el('quoteMessage').textContent+'\nDit is de totale raming voor tekst en overlays bijwerken en je persoon in de video plaatsen. Sluit RIG tijdens de lokale tussenstap niet af; je kunt een onderbroken opdracht later hervatten.');
+      if(pair&&media.trialToken){
+        const full=media.fullDurationSeconds;
+        if(!Number.isInteger(full)||full<=seconds||full>limit)throw Error('De lengte voor het vervolg klopt niet.');
+        const stored=await quoteCall('/api/video-drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trialQuoteId:data.id,quality:media.quality,fullDurationSeconds:full})});
+        if(stored.saved!==true||!Number.isSafeInteger(stored.expiresAt)||stored.expiresAt<=Date.now())throw Error('Je bronnen konden niet worden bewaard voor het vervolg.');
+      }
       if(media.trialToken&&media.fullDraft){
         const full=media.fullDraft;
         const reviewedMessage=el('quoteMessage').textContent;
@@ -189,7 +207,7 @@
         if(cleanup)note(el('quoteMessage').textContent+'\nVoor de volledige versie controleer je het masker opnieuw.');
       }
       if(recast){note(el('quoteMessage').textContent+'\nKwaliteit: '+data.outputResolution.toLowerCase()+'.');showQuotePortrait(media);}
-      if(edit)note(el('quoteMessage').textContent+'\n\n'+(promptEdit?'Na je bevestiging ontvangt Fal je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':cleanup?'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.':recast?falRecastNotice:falTransferNotice));
+      if(edit)note(el('quoteMessage').textContent+'\n\n'+(pair?'Na je bevestiging ontvangt Fal beide bronnen en je opdracht. De bronnen en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':promptEdit?'Na je bevestiging ontvangt Fal je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':cleanup?'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.':recast?falRecastNotice:falTransferNotice));
       el('confirmGeneration').hidden=false;
     } catch(error) { if(bindingCurrent(work.binding)&&!disposed){quote=null;clearQuotePortrait();note(work.abort.signal.aborted?'Het voorbereiden is onderbroken. Je video is niet gestart. Bekijk de prijs opnieuw.':error.message || 'De prijs kon niet worden berekend.');} }
     finally { if(quoteWork===work){quoteWork=null;if(!disposed&&bindingCurrent(work.binding)){setActive(false);el('confirmUpload').disabled=false;}else active=false;} }

@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR,referencePairEnabled,referencePairEstimateUsdMicros,validReferencePairDuration} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,promptEditEnabled} from './prompt-edit-contract.mjs';
 import {workflowLeaseResponse} from './media-lease-response.mjs';
 import {createVideoDraftHandler,videoDraftPath} from './video-drafts.mjs';
@@ -38,7 +39,7 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){cons
  },
  async retailPrice(quality,durationSeconds,providerEstimateUsdMicros){
   if(quality===RECAST_QUALITY&&!recastAvailable)throw Error('Recast unavailable');
-  const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
+  const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT||quality===REFERENCE_PAIR)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
   return retailPriceCents(await loadProfitPolicy(env.DB),{quality,billedSeconds:Math.ceil(durationSeconds),rateCents:rate,providerEstimateUsdMicros,
    fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
  },
@@ -66,7 +67,16 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){cons
   }
   try{const state=await createSponsoredInvitationStore(env.DB).eligibility(trustedUserId);return state.state==='eligible'&&state.remainingCents>=priceCents}catch{return false}
  },
- async estimate(quality,durationSeconds){const recast=quality===RECAST_QUALITY;if(!(['standard','pro'].includes(quality)||(quality==='edit-standard'&&editEnabled(env))||(quality===PROMPT_EDIT&&promptEditEnabled(env))||(recast&&recastAvailable))||!Number.isFinite(durationSeconds)||durationSeconds<(recast?RECAST_MIN_DURATION:3)||durationSeconds>(recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30))throw Error('Invalid estimate');const p=await priceFetch(env.FAL_KEY,quality),rate=recast?recastPricePerSecond(p):p?.prices?.[quality];if(p?.currency!=='USD'||p?.unit!=='second'||!Number.isFinite(rate)||rate<=0)throw Error('Price unavailable');const n=Math.ceil(rate*1e6)*Math.ceil(durationSeconds);if(!Number.isSafeInteger(n)||n<=0)throw Error('Invalid estimated cost');
+ async estimate(quality,durationSeconds,refs){
+  const recast=quality===RECAST_QUALITY,pair=quality===REFERENCE_PAIR;
+  if(pair){
+    if(accessMode!=='paid'||!referencePairEnabled(env)||!validReferencePairDuration(durationSeconds))throw Error('Invalid reference-pair estimate');
+  }else if(!(['standard','pro'].includes(quality)||(quality==='edit-standard'&&editEnabled(env))||(quality===PROMPT_EDIT&&promptEditEnabled(env))||(recast&&recastAvailable))||!Number.isFinite(durationSeconds)||durationSeconds<(recast?RECAST_MIN_DURATION:3)||durationSeconds>(recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30))throw Error('Invalid estimate');
+  const preflight=await priceFetch(env.FAL_KEY,quality);
+  const rate=recast?recastPricePerSecond(preflight):preflight?.prices?.[quality];
+  if(!pair&&(preflight?.currency!=='USD'||preflight?.unit!=='second'||!Number.isFinite(rate)||rate<=0))throw Error('Price unavailable');
+  const n=pair?referencePairEstimateUsdMicros(preflight,durationSeconds,refs):Math.ceil(rate*1e6)*Math.ceil(durationSeconds);
+  if(!Number.isSafeInteger(n)||n<=0)throw Error('Invalid estimated cost');
   if(n>+env.RIG_CLOSED_VIDEO_MAX_USD_MICROS)throw Object.assign(Error('Provider cost exceeds limit'),{code:'provider_limit_exceeded'});
   if(env.RIG_MODE==='live'&&await invitationRenderLimits(env.DB,trustedUserId)){
    if(!validInvitationEstimate(quality,durationSeconds,Math.ceil(rate*1e6))||!invitationPolicyPermitted(await loadProfitPolicy(env.DB)))throw Error('Invitation contract ceiling exceeded');
@@ -127,7 +137,7 @@ export async function createClosedVideoService(env,{trustedUserId,lease,verifyTe
  if(env.RIG_R2_INPUTS_ENABLED==='yes'&&!r2Inputs)return unavailable;
  const inlineO3Owner=env.RIG_O3_INLINE_INPUTS_ENABLED==='yes'&&accessMode==='owner'&&trustedUserId===env.RIG_VIDEO_OWNER_USER_ID?trustedUserId:undefined;
  const recastAvailable=recastEnabled(env,{trustedUserId,accessMode,productionContext});
- const transport=providerTransport(providerFetch), currentPrice=priceFetch||((key,quality)=>getFalPricePreflight(key,transport,{includeEdit:editEnabled(env),includePromptEdit:paid&&promptEditEnabled(env),includeRecast:recastAvailable,quality}));
+ const transport=providerTransport(providerFetch), currentPrice=priceFetch||((key,quality)=>getFalPricePreflight(key,transport,{includeEdit:editEnabled(env),includePromptEdit:paid&&promptEditEnabled(env),includeReferencePair:paid&&referencePairEnabled(env),includeRecast:recastAvailable,quality}));
  const makeAssets=()=>createAssets({mode:env.RIG_MODE,...(paid?{productionContext}:{}),origin:env.RIG_PUBLIC_ORIGIN,media:env.RIG_MEDIA,mediaSecret:env.RIG_MEDIA_SECRET,falKey:env.FAL_KEY,providerFetch:transport,gatewayOrigin:env.RIG_SITES_BRIDGE_ORIGIN,gatewayFetch,r2Inputs,inlineO3Owner,authenticate:async()=>({id:trustedUserId}),limit:async(user,scope)=>d1Limit({env,category:'asset',userId:user,method:scope==='asset-read'?'GET':'POST'})});
  const router=createRouter({...(paid?{productionContext}:{}),identity:async()=>trustedUserId,limit:d1Limit,makeAssets:async()=>makeAssets(),makeGenerationServices:async()=>{
   const stores=createD1GenerationStores(env.DB,{mode:env.RIG_MODE,dispatchMode:accessMode,...(paid?{productionContext,fundingNetwork:transport}:{})});
@@ -156,7 +166,7 @@ export async function createClosedVideoService(env,{trustedUserId,lease,verifyTe
     return result;
    };
   }
-  return {...stores,...(paid?{productionContext,fundingKind:productionFundingKind(productionContext,trustedUserId),invitationLimits:await invitationRenderLimits(env.DB,trustedUserId)}:{}),inputGatewayOrigin:env.RIG_SITES_BRIDGE_ORIGIN,inputR2Config:r2Inputs,inlineO3Owner,assets:makeAssets(),results:createResultStore(env.BUCKET,privateResultFetch(env.FAL_KEY,transport)),falKey:env.FAL_KEY,pricing:{standard:+env.RIG_PRICE_STANDARD,pro:+env.RIG_PRICE_PRO,...(paid&&promptEditEnabled(env)?{[PROMPT_EDIT]:+env.RIG_PRICE_EDIT}:{}),...(editEnabled(env)?{editStandard:+env.RIG_PRICE_EDIT}:{}),...(recastAvailable?{recast:+env.RIG_PRICE_RECAST}:{}),version:env.RIG_PRICE_VERSION},trialGuard:guard(env,currentPrice,{trustedUserId,accessMode,productionContext})};
+  return {...stores,...(paid?{productionContext,fundingKind:productionFundingKind(productionContext,trustedUserId),invitationLimits:await invitationRenderLimits(env.DB,trustedUserId)}:{}),inputGatewayOrigin:env.RIG_SITES_BRIDGE_ORIGIN,inputR2Config:r2Inputs,inlineO3Owner,assets:makeAssets(),results:createResultStore(env.BUCKET,privateResultFetch(env.FAL_KEY,transport)),falKey:env.FAL_KEY,pricing:{standard:+env.RIG_PRICE_STANDARD,pro:+env.RIG_PRICE_PRO,...(paid&&referencePairEnabled(env)?{[REFERENCE_PAIR]:+env.RIG_PRICE_EDIT}:{}),...(paid&&promptEditEnabled(env)?{[PROMPT_EDIT]:+env.RIG_PRICE_EDIT}:{}),...(editEnabled(env)?{editStandard:+env.RIG_PRICE_EDIT}:{}),...(recastAvailable?{recast:+env.RIG_PRICE_RECAST}:{}),version:env.RIG_PRICE_VERSION},trialGuard:guard(env,currentPrice,{trustedUserId,accessMode,productionContext})};
  },generationFactory:s=>{const generation=createGenerationHandler(s,transport),drafts=createVideoDraftHandler({...s,bucket:env.BUCKET});return req=>videoDraftPath(new URL(req.url).pathname,req.method)?drafts(req):generation(req);}});
  return async req=>{
   const p=new URL(req.url).pathname;

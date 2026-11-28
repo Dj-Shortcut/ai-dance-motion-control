@@ -23,8 +23,8 @@ te tonen. De actuele aanmelding, mogelijkheden en resultaten komen uit de app.
 | Scherm | Originele referentie | Werkelijke bediening |
 | --- | --- | --- |
 | Start | [Main.dc.html](design-reference/claude-mobile/Main.dc.html) | Intro met Foto/Video/Resultaat-illustratie; de bestaande hoofdactie begint de flow. Geen voorbeeldtegels, nepvideo of onbevestigde aanmeldclaim. |
-| Foto en video · stap 1 van 3 | [Kies.dc.html](design-reference/claude-mobile/Kies.dc.html) | De eigen foto of een gekozen videoframe, de bronvideo en de fragmentregelaars. Bij vrije bewerking gebruikt RIG één foto en één videofragment. `Meer opties` bevat uitsnijden, precieze start/duur, close-up/hoeken en de bestaande instellingen. |
-| Waar? · stap 2 van 3 | [Waar.dc.html](design-reference/claude-mobile/Waar.dc.html) | Bij vrije bewerking controleer je het gekozen fragment. Je opdracht in stap 3 bepaalt hoe de foto en video worden gebruikt. Voor oudere verwerkingsmodi blijven de twee keuzes met previews uit de eigen media beschikbaar: `Op je foto` en `In de video`. Toon alleen wat de server aanbiedt; de beschrijving moet overeenkomen met het gekozen verwerkingscontract. |
+| Foto en video · stap 1 van 3 | [Kies.dc.html](design-reference/claude-mobile/Kies.dc.html) | Bij vrije bewerking kiest de gebruiker bestand A en bestand B. Elk bestand kan een foto of een video zijn. Elke video heeft zijn eigen fragmentkeuze. In oudere modi zijn de eigen foto of een gekozen videoframe en de bewegingsvideo afzonderlijk herkenbaar. `Meer opties` bevat uitsnijden, precieze start/duur, close-up/hoeken en de bestaande instellingen. |
+| Waar? · stap 2 van 3 | [Waar.dc.html](design-reference/claude-mobile/Waar.dc.html) | Bij vrije bewerking controleer je beide bestanden in hun gekozen volgorde. De opdracht in stap 3 bepaalt wat elk ervan bijdraagt. Voor oudere verwerkingsmodi blijven de twee keuzes met previews uit de eigen media beschikbaar: `Op je foto` en `In de video`. Toon alleen wat de server aanbiedt; de beschrijving moet overeenkomen met het gekozen verwerkingscontract. |
 | Maak · stap 3 van 3 | [Maak.dc.html](design-reference/claude-mobile/Maak.dc.html) | De bestaande `briefDialog` als volledig scherm, met omschrijving en de keuze tussen proefje en volledige selectie. `Bekijk de prijs` bereidt de keuze voor; definitieve prijs en betaalde bevestiging blijven in de bestaande vervolgpop-outs. |
 | Klaar | [Klaar.dc.html](design-reference/claude-mobile/Klaar.dc.html) | Echte opdrachtstatus of afspeelbaar resultaat. Bewaren gebruikt het echte bestand; delen verschijnt alleen als de browser het bestand kan delen. Geen verzonnen percentage of resterende tijd. |
 
@@ -43,6 +43,8 @@ Hergebruik de ene vaste `prepare`-actie voor start, verdergaan en het vervolg op
 een proefje. Instellingen staat onder `Meer opties`, niet als los icoon onderaan.
 De omschrijving en verdere keuzes blijven in de bestaande pop-out. Gebruik korte
 gewone taal en dezelfde namen op het hoofdscherm en in pop-outs.
+
+Bij twee vrije bronnen bepaalt de gebruiker ook de lengte van het resultaat, van 3 tot en met 30 seconden. Een gekozen videofragment duurt minimaal 3 seconden. Twee videofragmenten mogen samen maximaal 30 seconden duren. Bij een proefje blijven beide bronnen dezelfde en verkort RIG de uitvoer. Voor de volledige versie haalt RIG een nieuwe prijs op. De offerte houdt rekening met de werkelijke duur van beide voorbereide videobronnen.
 
 Een proefkeuzekaart start niets. De actuele duur komt uit het modelcontract:
 vijf seconden voor Motion/Edit en zes voor de Recast-kandidaat, zolang een

@@ -14,6 +14,7 @@ import dev.andyarijs.rig.data.TEMPORARY_TRANSFER
 import kotlinx.coroutines.launch
 import okhttp3.Request
 import okio.Buffer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -21,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -53,11 +55,19 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                 }
             }
             val uploaded = CopyOnWriteArrayList<String>()
+            val quoteId = "5477f47b-b580-4aa8-925a-3b3f8c351a64"
+            val ids = listOf("d9cb0359-4ff7-40fc-a7e4-c5ab31bd9064", "b3faef33-a7f2-4827-9415-e066caf23f0c")
+            val stored = ConcurrentHashMap<String, ByteArray>()
+            val quoteDurations = CopyOnWriteArrayList<Int>()
+            val continuation = first == "video" && second == "image"
             val submissions = AtomicInteger()
             val draftSaved = AtomicInteger()
             NativeViewModelFixture(funding = "sponsored", qualities = listOf(REFERENCE_PAIR),
                 assessPhoto = { _, _, _ -> error("An arbitrary source must not trigger person detection") },
-                download = { request -> if (request.url.encodedPath.endsWith("/$jobId/video")) clip.readBytes() else null }
+                download = { request ->
+                    val path = request.url.encodedPath
+                    if (path.endsWith("/$jobId/video")) clip.readBytes() else stored[path]
+                }
             ) { request ->
                 when (val path = request.url.encodedPath.removePrefix("/api/native")) {
                     "/assets" -> {
@@ -65,6 +75,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         val kind = request.header("X-Rig-Asset-Kind")
                         assertEquals(kinds[index], kind)
                         val buffer = Buffer().also { requireNotNull(request.body).writeTo(it) }
+                        if (continuation) stored["/api/native/video-drafts/$quoteId/assets/${ids[index]}"] = buffer.clone().readByteArray()
                         if (kind == "video") {
                             assertEquals("video/mp4", request.body!!.contentType().toString())
                             assertEquals(if (index == 0) "4" else "5", request.header("X-Rig-Duration-Seconds"))
@@ -74,7 +85,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                             assertEquals("image/jpeg", request.body!!.contentType().toString())
                             assertEquals(0xffd8, buffer.readShort().toInt() and 0xffff)
                         }
-                        uploaded.add("source-$index")
+                        uploaded.add(ids[index])
                         201 to JSONObject().put("status", "ready").put("kind", kind).put("id", uploaded[index])
                     }
                     "/generation-quotes" -> {
@@ -83,21 +94,23 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         assertEquals(REFERENCE_PAIR, input.getString("quality"))
                         assertEquals(prompt, input.getString("prompt"))
                         assertEquals(TEMPORARY_TRANSFER, input.getString("transferPolicy"))
-                        assertEquals(5, input.getInt("durationSeconds"))
+                        val seconds = if (quoteDurations.isEmpty()) 5 else 9
+                        assertEquals(seconds, input.getInt("durationSeconds"))
+                        quoteDurations.add(seconds)
                         val sources = input.getJSONArray("sources")
                         assertEquals(2, sources.length())
                         kinds.forEachIndexed { index, kind ->
                             assertEquals(kind, sources.getJSONObject(index).getString("kind"))
                             assertEquals(uploaded[index], sources.getJSONObject(index).getString("id"))
                         }
-                        200 to JSONObject().put("id","quote-1").put("quality",REFERENCE_PAIR)
-                            .put("durationSeconds",5).put("billedSeconds",5).put("approvalToken","a".repeat(43))
+                        200 to JSONObject().put("id",quoteId).put("quality",REFERENCE_PAIR)
+                            .put("durationSeconds",seconds).put("billedSeconds",seconds).put("approvalToken","a".repeat(43))
                             .put("idempotencyKey","intent-1").put("funding","sponsored")
-                            .put("priceCents",186).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
+                            .put("priceCents", if (seconds == 5) 186 else 285).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
                     }
                     "/video-drafts" -> {
                         val draft = request.json()
-                        assertEquals("quote-1", draft.getString("trialQuoteId"))
+                        assertEquals(quoteId, draft.getString("trialQuoteId"))
                         assertEquals(REFERENCE_PAIR, draft.getString("quality"))
                         assertEquals(9, draft.getInt("fullDurationSeconds"))
                         draftSaved.incrementAndGet()
@@ -109,7 +122,14 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         202 to JSONObject().put("id", jobId).put("state", "queued")
                     }
                     "/generations/$jobId" -> 200 to JSONObject().put("id", jobId).put("state", "completed")
-                    "/generations/$jobId/draft" -> 200 to JSONObject().put("available", true)
+                    "/generations/$jobId/draft" -> {
+                        val sources = JSONArray(kinds.mapIndexed { i, k -> JSONObject().put("id",ids[i]).put("kind",k) })
+                        val assets = JSONArray(kinds.mapIndexed { i, k -> JSONObject().put("id",ids[i]).put("kind",k)
+                            .put("path","/api/video-drafts/$quoteId/assets/${ids[i]}") })
+                        200 to JSONObject().put("available", true).put("selectedSeconds",9).put("assets",JSONObject().put("sources",assets))
+                            .put("request",JSONObject().put("quality",REFERENCE_PAIR).put("prompt",prompt)
+                                .put("durationSeconds",9).put("transferPolicy",TEMPORARY_TRANSFER).put("sources",sources))
+                    }
                     else -> error("Unexpected request: $path")
                 }
             }.use { fixture ->
@@ -148,6 +168,19 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                 val result = fixture.awaitState { it.result != null }
                 assertArrayEquals(clip.readBytes(), result.result!!.readBytes())
                 compose.onNodeWithText("Your video is ready.").assertIsDisplayed()
+                if (continuation) {
+                    fixture.awaitState { !it.busy && it.fullAvailable && it.result != null }
+                    fixture.onMain { fixture.model.continueFull() }
+                    val restored = fixture.awaitState { !it.busy && (it.step == 3 || it.error != null) }
+                    assertNull(restored.error)
+                    assertEquals(prompt, restored.prompt)
+                    assertEquals(9, restored.duration)
+                    compose.onNodeWithText("See the price").performClick()
+                    fixture.awaitState { !it.busy && (it.quote != null || it.error != null) }
+                    compose.onNodeWithText("€2.85").assertIsDisplayed()
+                    assertEquals(listOf(5, 9), quoteDurations)
+                    assertEquals(2, uploaded.size)
+                }
                 assertEquals(1, submissions.get())
             }
         } finally { dir.deleteRecursively() }

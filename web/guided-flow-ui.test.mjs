@@ -35,7 +35,7 @@ function fixture({withGeneration=false,requirePromptEdit=false,canShare=false,qu
  w.rigRequest=async(path,options={})=>{
   calls.push([path,options]);let data;
   if(path.startsWith('/api/generation-intents/')&&path.endsWith('/reconcile')&&reconcileJob)data=reconcileJob;
-  else if(path==='/api/video-config?promptEdit=1'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
+  else if(path==='/api/video-config?referencePair=1'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
   else if(path==='/api/generations/recent')data={job:recentJob};
   else if(path==='/api/payments/balance')data={mode:'live',currency:'EUR',balance:5000};
   else if(path.startsWith('/api/estimate/fal?')){const query=new URL(path,w.location.origin).searchParams,seconds=Number(query.get('duration'));data={quality:query.get('quality'),durationSeconds:seconds,customerProposal:{currency:'EUR',priceCents:Math.ceil(seconds)*40,binding:false}};}

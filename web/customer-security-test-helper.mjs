@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR_MODEL} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT_MODEL} from './prompt-edit-contract.mjs';
 // TEST ONLY: real software-authenticator signatures and isolated fixture rows.
 // Never imported by a production entrypoint; no real user key is automated.
@@ -34,7 +35,7 @@ export async function verificationForCustomer(db,userId,payload,now=Date.now(),{
 }
 export async function beginCustomerForTest(db,stores,args,{env,now=Date.now()}={}){
  if(args.quote?.fundingKind!=='credits'||await stores.jobs.getByIdempotency(args.userId,args.idempotencyKey))return stores.jobs.begin(args);
- const temporary=['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL].includes(args.quote.model)&&args.quote.input?.data?.transferPolicy==='fal-temporary-links-v1';
+ const temporary=['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL,REFERENCE_PAIR_MODEL].includes(args.quote.model)&&args.quote.input?.data?.transferPolicy==='fal-temporary-links-v1';
  const payload={quoteId:args.quoteId,idempotencyKey:args.idempotencyKey,...(temporary?{transferConsent:'fal-temporary-links-v1'}:{})};
  const verification=await verificationForCustomer(db,args.userId,payload,now,{env});
  return stores.jobs.begin({...args,verification,verificationPayload:payload});

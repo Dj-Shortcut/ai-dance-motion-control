@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 // Server-only budget estimates. These are conservative planning assumptions,
 // never a provider invoice, actual FX transaction, or a customer-visible price.
@@ -33,7 +34,7 @@ export function profitPolicyRow(policy){
 export function retailPriceCents(policy,{quality,billedSeconds,rateCents,providerEstimateUsdMicros,fundingKind='credits',maxPriceCents=1200}){
  profitPolicyRow(policy);
  const recast=quality===RECAST_QUALITY;
- if(!['standard','pro','edit-standard',PROMPT_EDIT,RECAST_QUALITY].includes(quality)||!whole(billedSeconds,recast?RECAST_MIN_DURATION:3,recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30)||!whole(rateCents,1,250)||recast&&fundingKind!=='owner-provider')throw Error('Invalid retail price');
+ if(!['standard','pro','edit-standard',PROMPT_EDIT,REFERENCE_PAIR,RECAST_QUALITY].includes(quality)||!whole(billedSeconds,recast?RECAST_MIN_DURATION:3,recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30)||!whole(rateCents,1,250)||recast&&fundingKind!=='owner-provider')throw Error('Invalid retail price');
  let price=Math.max(quality==='pro'?policy.minProPriceCents:policy.minPriceCents,rateCents*billedSeconds);
  if(!whole(maxPriceCents,1,1200)||price>maxPriceCents)throw Error('Retail price exceeds cap');
  if(providerEstimateUsdMicros===undefined)return price;

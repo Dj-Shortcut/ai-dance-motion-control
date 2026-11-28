@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
 import {isPolledFailure} from './generation-failure.mjs';
 import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext,productionFundingKind} from './production-generation-context.mjs';
@@ -125,7 +126,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(!quote||quote.id!==quoteId||quote.userId!==userId||!['credits','owner-provider'].includes(quote.fundingKind))throw Error('Invalid funding quote');
    {
     const payload=verificationPayload??{quoteId,idempotencyKey};
-    const temporary=['edit-standard',RECAST_QUALITY,PROMPT_EDIT].includes(quote.input?.data?.quality)&&quote.input.data.transferPolicy==='fal-temporary-links-v1';
+    const temporary=['edit-standard',RECAST_QUALITY,PROMPT_EDIT,REFERENCE_PAIR].includes(quote.input?.data?.quality)&&quote.input.data.transferPolicy==='fal-temporary-links-v1';
     if(!payload||payload.quoteId!==quoteId||payload.idempotencyKey!==idempotencyKey||(temporary?payload.transferConsent!=='fal-temporary-links-v1':Object.hasOwn(payload,'transferConsent')))throw Error('Verification operation does not match generation');
    }
    const policy=await loadProfitPolicy(db);
