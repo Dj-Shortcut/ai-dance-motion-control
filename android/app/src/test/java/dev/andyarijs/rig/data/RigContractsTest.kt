@@ -1,5 +1,6 @@
 package dev.andyarijs.rig.data
 
+import dev.andyarijs.rig.RigScreenState
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -9,6 +10,25 @@ class RigContractsTest {
     private val request = RigQuoteRequest("image-1", "video-1", "pro", "Neem de beweging van de bronvideo over.")
     private fun quote() = JSONObject().put("id", "quote-1").put("priceCents", 150).put("currency", "EUR")
         .put("approvalToken", "a".repeat(43)).put("idempotencyKey", "intent-1").put("durationSeconds", 5.5).put("billedSeconds", 6).put("quality", "pro")
+
+    @Test fun freePairsAreTheDefaultAndLegacyPromptEditsRequireAnAvailablePlacement() {
+        val pair = RigScreenState()
+        val prompt = RigVideoConfig(true, "credits", listOf("pro", PROMPT_EDIT), JSONObject())
+        assertEquals(REFERENCE_PAIR, pair.quality)
+        assertTrue(pair.copy(config = prompt.copy(qualities = listOf(REFERENCE_PAIR))).placementAvailable)
+        assertFalse(pair.copy(config = prompt).placementAvailable)
+        val requested = pair.withQuality(PROMPT_EDIT)
+        assertTrue(requested.copy(config = prompt).showPromptClip)
+        assertTrue(requested.copy(config = prompt).placementAvailable)
+        val legacy = requested.copy(config = prompt.copy(qualities = listOf("standard")))
+        assertEquals(PROMPT_EDIT, legacy.quality)
+        assertFalse(legacy.showPromptClip)
+        assertFalse(legacy.placementAvailable)
+        assertTrue(legacy.withQuality("standard").placementAvailable)
+        val unavailable = requested.copy(config = prompt.copy(qualities = emptyList()))
+        assertTrue(unavailable.showPromptClip)
+        assertFalse(unavailable.placementAvailable)
+    }
 
     @Test fun promptEditsBindOneImageAndOneClipWithTheTemporaryPolicyAndConfirmedPrice() {
         val creative = RigQuoteRequest("photo", "clip", quality = PROMPT_EDIT, prompt = "Place my apple on the table.")

@@ -136,6 +136,7 @@
     <string name="crop_portrait_suggest">Kadreer mijn portret</string>
     <string name="crop_portrait_finding">Portret zoeken…</string>
     <string name="crop_portrait_manual">Sleep de hoeken om je portret te kadreren.</string>
+    <string name="prompt_legacy_choices">Vrije bewerking is niet beschikbaar. Kies hieronder een beschikbare bewerking.</string>
     <string name="prompt_clip_title">Kies je fragment.</string>
     <string name="prompt_clip_help">Bepaal waar je video begint en hoe lang hij duurt.</string>
     <string name="prompt_edit_hint">Wat wil je met deze foto en video maken?</string>

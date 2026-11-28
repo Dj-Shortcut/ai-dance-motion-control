@@ -28,7 +28,7 @@ function fixture({withGeneration=false,requirePromptEdit=false,canShare=false,qu
  for(const dialog of d.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){if(!this.open)return;this.open=false;this.dispatchEvent(new w.Event('close'));};}
  for(const video of d.querySelectorAll('video')){for(const [key,value] of Object.entries({duration:60,currentTime:0,paused:true,readyState:2,videoWidth:1280,videoHeight:720}))Object.defineProperty(video,key,{configurable:true,writable:true,value});video.pause=()=>{};video.play=async()=>{};const src=Object.getOwnPropertyDescriptor(w.HTMLMediaElement.prototype,'src');Object.defineProperty(video,'src',{configurable:true,get(){return src.get.call(this);},set(value){src.set.call(this,value);if(restoredUrls.has(value))queueMicrotask(()=>{video.duration=restoredUrls.get(value);for(const event of ['loadedmetadata','loadeddata','seeked'])video.dispatchEvent(new w.Event(event));});}});}
  w.Image=class{constructor(){this.naturalWidth=1280;this.naturalHeight=720;}set src(value){this.onload?.();}};
- w.rigMedia={preparationCapability:()=>({supported:true}),bounds:crop=>crop,dimensions:()=>({width:1280,height:720}),paint(){},prepareImage:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareImageFile:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareVideo:async(video,crop,start,duration,keepSound)=>{const output={blob:new Blob(['prepared-clip'],{type:'video/mp4'}),duration,width:1280,height:720};prepared.push({start,duration,keepSound,crop:{...crop},output});return output;}};
+ w.rigMedia={preparationCapability:()=>({supported:true}),bounds:crop=>crop,dimensions:()=>({width:1280,height:720}),paint(){},prepareImage:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareImageFile:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareVideo:async(video,crop,start,duration,keepSound,progress,options)=>{const output={blob:new Blob(['prepared-clip'],{type:'video/mp4'}),duration,width:1280,height:720};prepared.push({start,duration,keepSound,crop:{...crop},options,output});return output;}};
  w.rigOpenVideo=async path=>`blob:rig-private-${path.split('/').at(-2)}`;
  if(canShare){Object.defineProperty(w.navigator,'canShare',{configurable:true,value:()=>true});Object.defineProperty(w.navigator,'share',{configurable:true,value:async value=>{shared.push(value);}});w.fetch=async url=>{assert.match(String(url),/^blob:/);return shareRead?shareRead(url):new Response(new Blob(['owned-private-video'],{type:'video/mp4'}));};}
  let assets=0,quotes=0,generations=0;const durations=new Map();
@@ -609,6 +609,24 @@ test('one photo, one clip and the written instruction reach the reviewed quote; 
   await settle(()=>f.el('quoteMessage').textContent.includes('bronvideo')&&f.el('quoteMessage').textContent.includes('teruggezet'));
   assert.equal(f.el('checkGeneration').hidden,true);
  }finally{f.close();}
+});
+
+test('an invitation prompt-edit prepares the six-second selection and quotes the chosen five- or six-second clip',async()=>{
+ for(const trial of [true,false]){
+  const f=fixture({withGeneration:true,requirePromptEdit:true,qualities:['standard','pro','prompt-edit'],
+   invitationLimits:{...boundedInvitation,promptEditMaxDurationSeconds:6}});
+  try{
+   await enableInvitation(f);f.make();f.change('duration',6);
+   f.change('editPrompt','Laat de appel uit mijn foto in de video rollen.','input');
+   f.el(trial?'tryShortVideo':'chooseFullVideo').click();f.el('confirmBrief').click();
+   await settle(()=>f.el('uploadDialog').open);
+   assert.deepEqual(f.prepared.map(clip=>[clip.duration,clip.options.maxDuration]),trial?[[6,6],[5,6]]:[[6,6]]);
+   f.el('confirmUpload').click();await quoteReady(f);
+   const quote=[...f.serverStore.quotes.values()][0];
+   assert.equal(quote.quality,'prompt-edit');assert.equal(f.w.rigPreparedMedia().selectedSeconds,trial?5:6);
+   assert.ok(!writePaths(f).includes('/api/generations'));
+  }finally{f.close();}
+ }
 });
 
 test('a prompt-led Site cannot price a new draft on stale capabilities or after prompt editing is withdrawn',async()=>{

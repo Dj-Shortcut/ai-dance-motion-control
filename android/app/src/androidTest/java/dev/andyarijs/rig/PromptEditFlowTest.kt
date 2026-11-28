@@ -36,6 +36,26 @@ class PromptEditFlowTest : DutchRigUiTest() {
     @Test fun aPhotoAndClipReachTheEditorAndReturnPlayableBytes() = exercise(refused = false)
     @Test fun aRejectedWalletJobShowsTheEnglishReasonAndVerifiedCreditReturn() = exercise(refused = true)
 
+    @Test fun aStandardOnlyAccountMustChooseAnAvailablePlacementExplicitly() {
+        NativeViewModelFixture(qualities = listOf("standard")) { request ->
+            error("No video or price request expected: ${request.url.encodedPath}")
+        }.use { fixture ->
+            fixture.awaitState { it.config?.qualities == listOf("standard") }
+            fixture.onMain { fixture.model.step(2) }
+            compose.setContent {
+                RigApp(fixture.model, onLogin = {}, onConfirm = { fail("No generation expected") },
+                    onRegister = {}, onPurchase = { fail("No purchase expected") })
+            }
+            assertEquals(PROMPT_EDIT, fixture.model.state.value.quality)
+            compose.onNodeWithText("Op je foto").assertIsNotSelected().assertIsEnabled()
+            compose.onNodeWithText("In de video").assertIsNotSelected().assertIsNotEnabled()
+            compose.onNodeWithText("Verder").assertIsNotEnabled()
+            compose.onNodeWithText("Op je foto").performClick()
+            fixture.awaitState { it.quality == "standard" }
+            compose.onNodeWithText("Verder").assertIsEnabled()
+        }
+    }
+
     private fun exercise(refused: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val dir = Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "prompt-edit").toFile()

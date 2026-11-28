@@ -67,6 +67,7 @@ data class RigScreenState(
     val needsLegacyPhoto: Boolean get() = legacyPairSelection && subject?.isVideo == true
     val needsLegacyVideo: Boolean get() = legacyPairSelection && motion?.isVideo == false
     val prompted: Boolean get() = quality == PROMPT_EDIT
+    val showPromptClip: Boolean get() = prompted && (config == null || !config.enabled || config.qualities.isEmpty() || PROMPT_EDIT in config.qualities)
     val inVideo: Boolean get() = paired || prompted || quality == null || quality == "human-recast" || quality == "edit-standard"
 
     val fragmentIssue: String? get() = when {
@@ -516,7 +517,9 @@ class RigViewModel internal constructor(
                 state.refiningJobId == null && config.enabled && REFERENCE_PAIR in config.qualities -> state.withQuality(REFERENCE_PAIR)
             state.paired && REFERENCE_PAIR !in config.qualities && restoredFullRequest == null && state.refiningJobId == null && state.job == null -> {
                 val hasFiles = state.subject != null || state.motion != null
-                val promptEdit = PROMPT_EDIT.takeIf { it in config.qualities }
+                // With a new draft, keep the generic placement choice visible until
+                // the customer explicitly picks a mode their account supports.
+                val promptEdit = PROMPT_EDIT.takeIf { !hasFiles || it in config.qualities }
                 val fallback = state.withQuality(promptEdit).copy(legacyPairSelection = hasFiles,
                     duration = if (state.motion?.isVideo == true) state.sourceBSeconds else state.duration,
                     trial = false)
@@ -528,7 +531,7 @@ class RigViewModel internal constructor(
                 }
                 fallback.copy(step = step)
             }
-            state.quality == null && config.videoEditQuality != null -> state.withQuality(config.videoEditQuality)
+            state.quality == null && !state.legacyPairSelection && config.videoEditQuality != null -> state.withQuality(config.videoEditQuality)
             else -> state
         }
         val needsFragment = restoredFullRequest == null && resolved.fragmentIssue != null
@@ -826,7 +829,7 @@ class RigViewModel internal constructor(
         }
     }
     fun newVideo() = change {
-        it.copy(legacyPairSelection = false, quality = if (it.config == null || REFERENCE_PAIR in it.config.qualities) REFERENCE_PAIR else PROMPT_EDIT.takeIf { q -> q in it.config.qualities }, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
+        it.copy(legacyPairSelection = false, quality = if (it.config == null || REFERENCE_PAIR in it.config.qualities) REFERENCE_PAIR else PROMPT_EDIT, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
             refiningJobId = null, canRefineReference = false, rejectedReference = null)
     }
     private fun work(stage: String, block: suspend () -> Unit) {
