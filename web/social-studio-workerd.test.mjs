@@ -2,11 +2,12 @@ import test from 'node:test';
 import {generateKeyPair,exportPKCS8} from 'jose';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
+import {runInNewContext} from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare} from 'miniflare';
 import {sitesDigest} from './sites-bridge-protocol.mjs';
-import {installTestCustomerCredential} from './customer-security-test-helper.mjs';
+import {createTestAuthenticator} from './owner-security-test-helper.mjs';
 import {nativePkceChallenge} from './native-auth.mjs';
 import ingress from './production-ingress.mjs';
 import {createRigSitesApp} from './rig-sites-app.mjs';
@@ -23,6 +24,36 @@ const env={RIG_CONNECTOR_ENABLED:'yes',RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_PRODUC
 const bundled=await build({stdin:{resolveDir:new URL('.',import.meta.url).pathname,
  contents:"export {privateWorker as default} from './production-commerce-workerd-fixture.mjs'"},
  bundle:true,write:false,platform:'browser',format:'esm'});
+
+// Run the shipped click handler against the test server and replace only the hardware prompt.
+async function enrollUsingDevicePage(request,host,pilot){
+ const page=await request('/auth/device',{headers:{...host,'accept-language':'en'}});
+ const document=new JSDOM(await page.text(),{url:origin+'/auth/device'}).window.document;
+ assert.match(document.querySelector('meta[name="viewport"]').content,/width=device-width/);
+ const js=await build({entryPoints:[new URL('frontend/multiuser/social-link-proof.mjs',import.meta.url).pathname],
+  bundle:true,write:false,platform:'browser',format:'iife',plugins:[{name:'software-authenticator',setup(b){
+   b.onResolve({filter:/^@simplewebauthn\/browser$/},()=>({path:'auth',namespace:'test'}));
+   b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export const startRegistration=globalThis.registerPasskey, startAuthentication=()=>{throw Error("Unexpected authentication")};'}));
+  }}]});
+ let device;
+ const sent=[];
+ const done=Promise.withResolvers();
+ runInNewContext(js.outputFiles[0].text,{document,location:{hostname:new URL(origin).hostname,replace:done.resolve},
+  async fetch(path,init){
+   assert.equal(init.credentials,'same-origin');assert.equal(init.method,'POST');assert.equal(init.headers['x-rig-expected-user'],pilot);
+   sent.push(path);return request(path,{...init,headers:{...host,origin,...init.headers}});
+  },
+  registerPasskey:({optionsJSON})=>{
+   assert.equal(optionsJSON.rp.id,new URL(origin).hostname);assert.equal(optionsJSON.authenticatorSelection.userVerification,'required');
+   device=createTestAuthenticator({userHandle:optionsJSON.user.id});return device.registration(optionsJSON);
+  }});
+ const button=document.querySelector('#rigFirstDevice');button.click();button.click();
+ const timeout=setTimeout(()=>done.reject(Error(document.querySelector('[role="status"]').textContent||'Device page did not finish')),8000);
+ try{assert.equal(await done.promise,'/auth/methods');}
+ finally{clearTimeout(timeout);}
+ assert.deepEqual(sent,['/api/security/registration/options','/api/security/registration/verify']);
+ return device;
+}
 
 async function studioFixture(t,{settings={},uiFiles,googleSubject}={}){
  const mf=new Miniflare({cf:false,modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-01-01',
@@ -198,10 +229,32 @@ test('one pilot links with a passkey, signs out, signs in with Google from Claud
   return {...headers,cookie:prior+cookies(callback,'complete')};
  };
  const linking=await authorize('link','link-verified',host);
- assert.equal((await request('/auth/complete',{headers:linking})).status,200);
+ const confirmation=await request('/auth/complete',{headers:linking});assert.equal(confirmation.status,200);
+ assert.match(await confirmation.text(),/href="\/auth\/device"/);
  assert.equal((await request('/auth/link-options',{method:'POST',headers:{...linking,origin}})).status,403);
  assert.equal(await count('rig_social_identities'),0);
- const device=await installTestCustomerCredential(db,pilot);
+ // Establish the first real credential through the same endpoints the pilot page uses.
+ const deviceEntry=await request('/auth/device');
+ assert.equal(deviceEntry.status,303);assert.equal(deviceEntry.headers.get('location'),'/signin-with-chatgpt?return_to=%2Fauth%2Fdevice');
+ for(const url of ['/auth/device?account='+pilot,'/auth/device?return_to=https://other.example'])assert.equal((await request(url,{headers:host})).status,404);
+ const unknown=await request('/auth/device',{headers:{'oai-authenticated-user-id':'unknown-visitor'}});
+ assert.equal(unknown.status,403);assert.equal(await count('rig_sites_identities'),1);
+ for(const [lang,title] of [['nl','Passkey instellen'],['en','Set up a passkey'],['fr','Créer une clé d’accès']]){
+  const view=await request('/auth/device',{headers:{...host,'accept-language':lang}});
+  assert.equal(view.status,200);
+  const document=JSDOM.fragment(await view.text());
+  const button=document.querySelector('#rigFirstDevice');
+  assert.equal(button.textContent,title);assert.equal(button.dataset.user,pilot);
+  assert.ok(document.querySelector('script[src="/auth/link-proof.js"]'));
+ }
+ const register=(step,body,headers={})=>request('/api/security/registration/'+step,{method:'POST',
+  headers:{...host,origin,'content-type':'application/json','x-rig-expected-user':pilot,...headers},body:JSON.stringify(body)});
+ assert.equal((await register('options',{label:'Pilot'},{'x-rig-expected-user':'u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'})).status,403);
+ assert.equal((await register('options',{label:'Pilot'},{origin:'https://other.example'})).status,403);
+ const device=await enrollUsingDevicePage(request,host,pilot);
+ const repeat=await register('options',{label:'Replacement'});assert.ok(!repeat.ok);assert.equal((await repeat.json()).code,'credential_management_locked');
+ const ready=await request('/auth/device',{headers:host});assert.equal(ready.status,303);assert.equal(ready.headers.get('location'),'/auth/methods');
+ assert.equal(await count('rig_customer_credentials'),1);assert.equal(await count('rig_generation_jobs'),0);
  const options=await request('/auth/link-options',{method:'POST',headers:{...linking,origin}});
  assert.equal(options.status,200);
  const proof=device.assertion((await options.json()).publicKey);
