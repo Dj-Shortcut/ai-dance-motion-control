@@ -37,6 +37,7 @@ class DancePhotoLifecycleTest {
                 withContext(NonCancellable) { withTimeout(10_000) { reply.await() } }
             }
             NativeViewModelFixture(signedIn = false, assessPhoto = check) { error("A local photo check made a network request") }.use { fixture ->
+                fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
                 withTimeout(30_000) {
                     fixture.onMain { fixture.model.select(Uri.fromFile(video), "subject") }
                     fixture.awaitState { it.subject != null && !it.busy }

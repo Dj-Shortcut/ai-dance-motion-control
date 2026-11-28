@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection,historyConfirmsValidationFailure} from './provider-response.mjs';
+import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection,historyConfirmsValidationFailure,providerSubmissionRejection,isProviderSubmissionRejection,completedStatusFailure} from './provider-response.mjs';
 
 test('provider metadata enforces a streaming byte limit and does not trust content-length',async()=>{
  assert.deepEqual(await providerJSON(Response.json({request_id:'ok'}),{limit:128}),{request_id:'ok'});
@@ -33,7 +33,7 @@ test('only explicitly bounded inline validation errors may contain a large echoe
  assert.equal(await providerInputValidation(response(),{requestId:'same-request'}),false);
  assert.equal(await providerInputValidation(response(),{requestId:'same-request',allowInlineEcho:true}),'provider_input_unavailable');
  assert.equal(await providerInputValidation(response(),{requestId:'different',allowInlineEcho:true}),false);
- assert.equal(await providerInputValidation(response({...body,detail:[{...body.detail[0],msg:'Unknown failure'}]}),{requestId:'same-request',allowInlineEcho:true}),false);
+ assert.equal(await providerInputValidation(response({...body,detail:[{...body.detail[0],msg:'Unknown failure'}]}),{requestId:'same-request',allowInlineEcho:true}),'provider_input_rejected');
  assert.equal(await providerInputValidation(response({...body,detail:[{...body.detail[0],input:'A'.repeat(8*1024*1024)}]}),{requestId:'same-request',allowInlineEcho:true}),false);
 });
 
@@ -86,4 +86,30 @@ test('history recovery requires one finished 422 for the exact model and UUID, w
  assert.equal(await check(new Response(JSON.stringify(page),{headers:{'Content-Type':'text/plain'}})),false);
  await assert.rejects(check(Response.json({...page,extra:'x'.repeat(8192)})),/too large/);
  await assert.rejects(check(new Response('{',{headers:{'Content-Type':'application/json'}})));
+});
+
+test('Fal validation fields are localized without storing quoted inputs, messages or URLs',async()=>{
+ const detail=(type,loc=['body'])=>({type,loc,msg:'Private input URL: https://private.invalid/file',input:{reference_image_urls:['secret']}});
+ const reason=async entries=>providerInputValidation(Response.json({detail:entries},{status:422}),{requestId:'accepted'});
+ assert.equal(await reason([detail('content_policy_violation',['body','prompt'])]),'provider_content_policy');
+ assert.equal(await reason([detail('new_error',['body','image_urls',0])]),'provider_image_rejected');
+ assert.equal(await reason([detail('string_too_long',['body','prompt'])]),'provider_prompt_rejected');
+ assert.equal(await reason([detail('input_value_error'),detail('image_too_large')]),'provider_image_too_large');
+ assert.equal(await reason([detail('image_too_large'),{}]),false);
+});
+test('only an unaccepted, direct, well-formed Fal 422 provides proof tied to the exact submission',async()=>{
+ const detail=[{type:'unsupported_video_format',msg:'Format unsupported',loc:['body','video_url']}];
+ const identity={userId:'user1',jobId:'job1'};
+ const proof=await providerSubmissionRejection(Response.json({detail},{status:422}),identity);
+ assert.equal(proof.code,'provider_video_format');assert.ok(isProviderSubmissionRejection(proof,identity));
+ assert.equal(isProviderSubmissionRejection({...proof},identity),false);assert.equal(isProviderSubmissionRejection(proof,{...identity,jobId:'job2'}),false);
+ for(const extra of [{request_id:'accepted'},{status:'IN_QUEUE'},{response_url:'https://private.invalid/'}]){
+  assert.equal(await providerSubmissionRejection(Response.json({detail,...extra},{status:422}),identity),null);
+ }
+});
+test('a timeout of RIG’s poll stays unresolved; a matching finished request can carry Fal’s own timeout reason',async()=>{
+ const options={signal:AbortSignal.timeout(500),requestId:'accepted',fetchResult:async()=>{throw Error('Network timeout')}};
+ assert.equal(await completedStatusFailure({error_type:'request_timeout'},options),'provider_timeout');
+ assert.equal(await completedStatusFailure({error:'Reported failure'},options),'provider_failed');
+ assert.equal(await completedStatusFailure({error_type:{}},options),null);
 });

@@ -35,3 +35,16 @@ test('Recast cannot be selected by default or fall back from unknown units, chan
  assert.throws(()=>recastPricePerSecond({...valid,billingContracts:undefined}));assert.throws(()=>recastPricePerSecond({...valid,unit:'units'}));assert.throws(()=>recastPricePerSecond({...valid,prices:{'human-recast':.05}}));
  assert.throws(()=>recastPricePerSecond({...valid,prices:{'human-recast':.30}}));
 });
+
+test('Kling v4 prompt edit checks its own catalog row and prices both input and output at 1080p SDR',async()=>{
+ const endpoint='kling/v4/video-to-video/edit';
+ const run=(row)=>getFalPricePreflight('fixture',async(url,options)=>{
+  assert.equal(new URL(url).searchParams.get('endpoint_id'),endpoint);
+  assert.equal(options.method,'GET');
+  return Response.json({prices:[row]});
+ },{includePromptEdit:true,quality:'prompt-edit'});
+ const row={endpoint_id:endpoint,unit:'seconds',unit_price:.157,currency:'USD'};
+ const result=await run(row);
+ assert.equal(result.prices['prompt-edit'],.282);
+ for(const change of [{unit_price:.141},{unit:'units'},{endpoint_id:'fal-ai/kling-video/v4/video-to-video/edit'},{currency:'EUR'}])await assert.rejects(run({...row,...change}));
+});

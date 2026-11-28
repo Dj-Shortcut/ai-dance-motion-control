@@ -67,6 +67,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             NativeViewModelFixture(qualities = listOf("pro", "human-recast"), assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
                 error("Unexpected request: ${request.url.encodedPath}")
             }.use { fixture ->
+                fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
                 selectEnglish(fixture)
                 compose.onNodeWithText("Make a video").performClick()
                 val uri = Uri.fromFile(source)
@@ -141,6 +142,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             NativeViewModelFixture(assessPhoto = { _, _, _ -> DancePhotoAssessment.PARTIAL_BODY }) { request ->
                 error("Unexpected request: ${request.url.encodedPath}")
             }.use { fixture ->
+                fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
                 selectEnglish(fixture)
                 compose.onNodeWithText("Make a video").performClick()
                 fixture.onMain { fixture.model.select(Uri.fromFile(photo), "subject") }

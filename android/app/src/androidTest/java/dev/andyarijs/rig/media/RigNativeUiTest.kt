@@ -132,6 +132,7 @@ class RigNativeUiTest : DutchRigUiTest() {
             compose.onNodeWithText("Maak een video").performClick()
             compose.onNodeWithText("Kies je beeld.").assertIsDisplayed()
             // Selection uses the same real pipeline that the system picker invokes.
+            compose.runOnUiThread { model.quality("pro") } // Legacy motion draft.
             compose.runOnUiThread { model.select(Uri.fromFile(source), "subject") }
             compose.waitUntil(30_000) { model.state.value.subject != null && !model.state.value.busy }
             compose.runOnUiThread { model.frame(4000); model.select(Uri.fromFile(source), "motion") }

@@ -1,0 +1,70 @@
+// Store one of these reason codes, never the provider's free text, input, URL or prompt.
+const message = (nl, en, fr) => Object.freeze({nl, en, fr});
+const messages = Object.freeze({
+  provider_subject_not_detected: message('De videodienst herkende geen persoon op je referentiefoto.', 'The video service could not detect a person in your reference photo.', 'Le service vidéo n’a détecté personne sur votre photo de référence.'),
+  provider_input_unavailable: message('Fal kon een invoerbestand niet openen.', 'Fal could not open an input file.', 'Fal n’a pas pu ouvrir un fichier fourni.'),
+  provider_image_unreadable: message('Fal kon je foto niet lezen.', 'Fal could not read your photo.', 'Fal n’a pas pu lire votre photo.'),
+  provider_image_too_small: message('De afmetingen van je foto zijn te klein voor deze bewerking.', 'Your photo’s dimensions are too small for this edit.', 'Les dimensions de votre photo sont trop petites pour cette modification.'),
+  provider_image_too_large: message('De afmetingen van je foto zijn te groot voor deze bewerking.', 'Your photo’s dimensions are too large for this edit.', 'Les dimensions de votre photo sont trop grandes pour cette modification.'),
+  provider_face_not_detected: message('Fal kon geen gezicht herkennen voor deze bewerking.', 'Fal could not detect a face for this edit.', 'Fal n’a pas détecté de visage pour cette modification.'),
+  provider_file_too_large: message('Een van de bestanden is te groot voor deze bewerking.', 'One of the files is too large for this edit.', 'Un des fichiers est trop volumineux pour cette modification.'),
+  provider_image_format: message('Fal ondersteunt het bestandsformaat van deze foto niet.', 'Fal does not support this photo format.', 'Fal ne prend pas en charge le format de cette photo.'),
+  provider_video_format: message('Fal ondersteunt het bestandsformaat van deze video niet.', 'Fal does not support this video format.', 'Fal ne prend pas en charge le format de cette vidéo.'),
+  provider_video_too_long: message('Het fragment is te lang voor deze bewerking.', 'The clip is too long for this edit.', 'L’extrait est trop long pour cette modification.'),
+  provider_video_too_short: message('Het fragment is te kort voor deze bewerking.', 'The clip is too short for this edit.', 'L’extrait est trop court pour cette modification.'),
+  provider_content_policy: message('Fal heeft de opdracht geweigerd bij de inhoudscontrole.', 'Fal declined this request during its content safety check.', 'Fal a refusé cette demande lors du contrôle du contenu.'),
+  provider_image_rejected: message('Fal wees de foto af. Er zijn geen verdere details beschikbaar.', 'Fal rejected the photo. No further details are available.', 'Fal a refusé la photo. Aucun autre détail n’est disponible.'),
+  provider_video_rejected: message('Fal wees het videofragment af. Er zijn geen verdere details beschikbaar.', 'Fal rejected the video clip. No further details are available.', 'Fal a refusé l’extrait vidéo. Aucun autre détail n’est disponible.'),
+  provider_prompt_rejected: message('Fal wees de beschrijving af. Er zijn geen verdere details beschikbaar.', 'Fal rejected the prompt. No further details are available.', 'Fal a refusé la description. Aucun autre détail n’est disponible.'),
+  provider_input_rejected: message('Fal wees de invoer af. Er zijn geen verdere details beschikbaar.', 'Fal rejected the input. No further details are available.', 'Fal a refusé les données fournies. Aucun autre détail n’est disponible.'),
+  provider_timeout: message('Fal heeft de opdracht afgebroken omdat de tijd verstreken was.', 'Fal stopped the request because it timed out.', 'Fal a interrompu la demande car le délai a expiré.'),
+  provider_unavailable: message('De verwerking stopte door een technische storing bij Fal.', 'Processing stopped because of a technical issue at Fal.', 'Le traitement a été interrompu par un incident technique chez Fal.'),
+  provider_cancelled: message('Fal meldt dat de opdracht werd geannuleerd.', 'Fal reports that the request was cancelled.', 'Fal indique que la demande a été annulée.'),
+  provider_billing_locked: message('Fal accepteert momenteel geen opdrachten van RIG.', 'Fal is currently declining requests from RIG.', 'Fal refuse actuellement les demandes de RIG.'),
+  provider_no_media: message('Fal heeft geen video kunnen maken.', 'Fal could not produce a video.', 'Fal n’a pas pu produire de vidéo.'),
+  output_invalid: message('RIG kon het videobestand van Fal niet afspelen.', 'RIG could not play the video file returned by Fal.', 'RIG n’a pas pu lire la vidéo renvoyée par Fal.'),
+  provider_failed: message('De video is niet gemaakt. Er is geen verdere foutmelding beschikbaar.', 'The video could not be made. No further error details are available.', 'La vidéo n’a pas pu être créée. Aucun autre détail n’est disponible.'),
+  preparation_failed: message('RIG kon deze opdracht niet naar Fal versturen.', 'RIG could not send this request to Fal.', 'RIG n’a pas pu envoyer cette demande à Fal.')
+});
+
+export const failureMessage = code => typeof code==='string' && Object.hasOwn(messages, code) ? messages[code] : null;
+export function isPolledFailure(code) {
+  return Boolean(failureMessage(code)) && code !== 'preparation_failed' && code !== 'provider_billing_locked';
+}
+
+// https://fal.ai/docs/documentation/model-apis/errors
+const modelErrors = new Map(Object.entries({
+  content_policy_violation:'provider_content_policy', image_load_error:'provider_image_unreadable',
+  image_too_small:'provider_image_too_small', image_too_large:'provider_image_too_large',
+  face_detection_error:'provider_face_not_detected', file_download_error:'provider_input_unavailable',
+  file_too_large:'provider_file_too_large', unsupported_image_format:'provider_image_format',
+  unsupported_video_format:'provider_video_format', video_duration_too_long:'provider_video_too_long',
+  video_duration_too_short:'provider_video_too_short', no_media_generated:'provider_no_media'
+}));
+
+// Known queue error types are terminal only on a matching COMPLETED response.
+// https://fal.ai/docs/documentation/model-apis/request-errors
+export function statusFailureCode(type) {
+  if (modelErrors.has(type)) return modelErrors.get(type);
+  switch (type) {
+    case 'request_timeout': case 'startup_timeout': case 'generation_timeout': return 'provider_timeout';
+    case 'client_cancelled': return 'provider_cancelled';
+    case 'runner_scheduling_failure': case 'runner_connection_timeout': case 'runner_disconnected':
+    case 'runner_connection_refused': case 'runner_connection_error': case 'runner_incomplete_response':
+    case 'runner_server_error': case 'internal_error': case 'internal_server_error': case 'downstream_service_error':
+    case 'downstream_service_unavailable': return 'provider_unavailable';
+    case 'bad_request': return 'provider_input_rejected';
+    default: return null;
+  }
+}
+
+export function validationFailureCode(detail) {
+  const known=modelErrors.get(detail.type);
+  if (known) return known;
+  switch (detail.loc[1]) {
+    case 'image_url': case 'image_urls': case 'reference_image_urls': case 'elements': return 'provider_image_rejected';
+    case 'video_url': return 'provider_video_rejected';
+    case 'prompt': return 'provider_prompt_rejected';
+    default: return 'provider_input_rejected';
+  }
+}

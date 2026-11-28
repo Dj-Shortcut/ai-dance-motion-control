@@ -119,7 +119,8 @@
   }
   async function prepareVideo(video,crop,start,duration,keepSound,onProgress=()=>{},options={}) {
     const maxDuration=options.maxDuration??30;
-    if(![15,30].includes(maxDuration)||!Number.isFinite(start)||!Number.isFinite(duration)||start<0||duration<3||duration>maxDuration||start+duration>video.duration+0.001) throw Error(`Kies een geldig fragment van 3 tot ${[15,30].includes(maxDuration)?maxDuration:30} seconden binnen de video.`);
+    const supportedLimit=[6,15,30].includes(maxDuration);
+    if(!supportedLimit||!Number.isFinite(start)||!Number.isFinite(duration)||start<0||duration<3||duration>maxDuration||start+duration>video.duration+0.001) throw Error(`Kies een geldig fragment van 3 tot ${supportedLimit?maxDuration:30} seconden binnen de video.`);
     if(document.visibilityState!=='visible'||!document.hasFocus()) throw Error('Houd RIG in beeld tijdens het voorbereiden van de video.');
     if(typeof MediaRecorder==='undefined'||typeof HTMLCanvasElement.prototype.captureStream!=='function') throw Error('Je browser kan de video niet lokaal voorbereiden.');
     const mime=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4'].find(x=>MediaRecorder.isTypeSupported(x));
