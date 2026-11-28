@@ -23,6 +23,8 @@ Voor Apple vermeldt de ontwikkelaarsdocumentatie een bijbehorende app in de App 
 
 ## Vrijgave
 
+De eerste vrijgave is voor Google. Stel Apple-login in bij de iOS-release. De Claude-toestemmingspagina toont uitgelogde klanten dezelfde beschikbare aanmeldmethoden als Studio. Na de aanmelding komt de klant terug bij dezelfde aanvraag en kiest die **Toegang geven** of **Annuleren**.
+
 1. Maak een verifieerbare back-up van de bestaande productie-D1 en noteer de huidige versies van Site, relay en private Worker. Controleer de bestaande tenant, de geconfigureerde eigenaars-ID en de reviewerconfiguratie. Pas de toevoegende migratie `web/production-migrations/0030_social_signin.sql` toe op dezelfde database als de bestaande klantpasskeys. Ze verandert geen saldo.
 2. Publiceer de drie componenten op hun bestaande adressen met de functie uit. Bewaar op de Site een afzonderlijk willekeurig geheim van 32 bytes als 64 hextekens in `RIG_SOCIAL_COOKIE_KEY`. Configureer per aanbieder de waarden uit de tabel. Gebruik de geheime instellingen van de hosting voor sleutels, buiten broncode, logs en taakbeschrijvingen. De publieke relay heeft uitsluitend zijn bestaande verbinding met de private Worker nodig.
 3. Zet `RIG_SOCIAL_LOGIN_ENABLED=yes` eerst op de private Worker en relay. Verifieer dat de bestaande hosted login en rekening werken. Test de Site met dezelfde instellingen in een afgeschermde vrijgave voordat je de publieke aanmeldkeuzes inschakelt.

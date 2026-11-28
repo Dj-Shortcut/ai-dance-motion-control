@@ -43,7 +43,7 @@ function language(header) {
 
 function page(lang,title,body,status=200) {
   const html = '<!doctype html><html lang="'+lang+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+
-    ' · RIG</title><style>body{margin:3rem auto;padding:0 1.25rem;max-width:28rem;background:#111617;color:#f4f6f5;font:1rem/1.5 system-ui}form{margin:.75rem 0}button,a{font:inherit}button{cursor:pointer;background:#252d2e;border:1px solid #697675;border-radius:.65rem;color:inherit;padding:.65rem 1rem}a{color:#a5dfbd}</style><main><h1>'+
+    ' · RIG</title><style>body{margin:3rem auto;padding:0 1.25rem;max-width:28rem;background:#111617;color:#f4f6f5;font:1rem/1.5 system-ui}form{margin:.75rem 0}button,a{font:inherit}button,.signin-options a{cursor:pointer;background:#252d2e;border:1px solid #697675;border-radius:.65rem;color:inherit;padding:.65rem 1rem}a{color:#a5dfbd}.signin-options{display:grid;gap:.75rem}.signin-options form{margin:0}.signin-options a,.signin-options button{box-sizing:border-box;width:100%;text-align:center;text-decoration:none}</style><main><h1>'+
     title+'</h1>'+body+'</main></html>';
   return new Response(html,{status, headers:{...commonHeaders,'referrer-policy':'same-origin','content-type':'text/html; charset=utf-8'}});
 }
@@ -99,6 +99,14 @@ function form(path,label,back) {
   const hidden = back ? '<input type="hidden" name="return_to" value="'+htmlEscape(back)+'">' : '';
   const cleanup=path==='/auth/signout' ? '<input type="hidden" name="cleanup" value="trial">' : '';
   return '<form method="post" action="'+path+'">'+hidden+cleanup+'<button type="submit">'+label+'</button></form>';
+}
+
+export function socialSignInPage(lang, providers, back, {title=text[lang].choose, intro=''}={}) {
+  const signIn=text[lang].signin;
+  const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
+  const choices='<a href="'+htmlEscape(hosted)+'">'+signIn+' ChatGPT</a>'+
+    providers.map(provider=>form('/auth/start/'+provider,signIn+' '+labels[provider],back)).join('');
+  return page(lang,title,(intro?'<p>'+htmlEscape(intro)+'</p>':'')+'<div class="signin-options">'+choices+'</div><p>'+socialLoginCopy(lang).returning+'</p>');
 }
 
 async function lookup(action) {
@@ -194,9 +202,7 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (!validReturn(back,origin)) return failure();
       const ctx=await lookup(()=>context(req,env));
       if (ctx) return signedAccount(ctx) ? redirect(back) : failure(403);
-      const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
-      return page(lang,t.choose,'<a href="'+htmlEscape(hosted)+'">'+t.signin+' ChatGPT</a>'+
-        choices.map(p=>form('/auth/start/'+p,t.signin+' '+labels[p],back)).join('')+'<p>'+socialLoginCopy(lang).returning+'</p>');
+      return socialSignInPage(lang,choices,back);
     }
     if (path==='/auth/methods' && req.method==='GET' && !url.search) {
       const ctx=await lookup(()=>context(req,env));

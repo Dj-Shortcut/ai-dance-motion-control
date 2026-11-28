@@ -1,6 +1,7 @@
 import test from 'node:test';
 import {generateKeyPair,exportPKCS8} from 'jose';
 import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare} from 'miniflare';
@@ -50,8 +51,8 @@ test('anonymous Studio customer can use either provider, return to the same wall
  const request=(path,{method='GET',headers={},body}={})=>app.fetch(new Request(origin+path,{method,headers,body}),env);
  const formHeaders={origin,'content-type':'application/x-www-form-urlencoded'};
  const cookies=(res,match)=>res.headers.getSetCookie().map(s=>s.split(';')[0]).find(s=>s.startsWith('__Host-rig-social-'+match+'='));
- async function login(provider,code){
-  const start=await request('/auth/start/'+provider,{method:'POST',headers:formHeaders,body:'return_to=%2F'});
+ async function login(provider,code,returnTo='/'){
+  const start=await request('/auth/start/'+provider,{method:'POST',headers:formHeaders,body:new URLSearchParams({return_to:returnTo})});
   assert.equal(start.status,303);
   const state=new URL(start.headers.get('location')).searchParams.get('state');
   const params=new URLSearchParams({state,code});
@@ -60,7 +61,7 @@ test('anonymous Studio customer can use either provider, return to the same wall
    await request('/auth/callback/google?'+params,{headers});
   assert.equal(callback.status,303);
   const finish=await request('/auth/complete',{headers:{cookie:cookies(callback,'complete')}});
-  assert.equal(finish.status,303,JSON.stringify(calls));assert.equal(finish.headers.get('location'),'/');
+  assert.equal(finish.status,303,JSON.stringify(calls));assert.equal(finish.headers.get('location'),returnTo);
   return cookies(finish,'session');
  }
  const account=async cookie=>{const r=await request('/api/session',{headers:{cookie}});assert.equal(r.status,200);return r.json();};
@@ -96,11 +97,33 @@ test('anonymous Studio customer can use either provider, return to the same wall
  assert.equal((await exchanged.json()).userId,customer.userId);
  const delegated=new URLSearchParams({client_id:'rig-connector-hosted',redirect_uri:'https://claude.ai/api/mcp/auth_callback',code_challenge:challenge,state});
  const ask=new URLSearchParams(delegated);ask.set('response_type','code');ask.set('code_challenge_method','S256');ask.set('scope','rig.read');ask.set('resource',bridge+'/mcp');
- const claude=await request('/connect/authorize?'+ask,{headers:{cookie:apple}});
- assert.equal(claude.status,200);assert.match(await claude.text(),/action="\/connect\/approve"/);
- const allow=await request('/connect/approve',{method:'POST',headers:{...formHeaders,cookie:apple},body:delegated});
+ const claudePath='/connect/authorize?'+ask;
+ const entry=await request(claudePath);
+ assert.equal(entry.status,200);
+ const chooser=JSDOM.fragment(await entry.text());
+ const googleForm=chooser.querySelector('form[action="/auth/start/google"]');
+ assert.ok(googleForm);assert.equal(chooser.querySelector('form[action="/connect/approve"]'),null);
+ const fromClaude=await login('google','four',googleForm.elements.namedItem('return_to').value);
+ const claude=await request(claudePath,{headers:{cookie:fromClaude}});
+ assert.equal(claude.status,200);
+ const approval=JSDOM.fragment(await claude.text());
+ const consentForm=approval.querySelector('form[action="/connect/approve"]');
+ assert.ok(consentForm);
+ const cancel=new URL(approval.querySelector('a.secondary').href);
+ assert.equal(cancel.searchParams.get('error'),'access_denied');assert.equal(cancel.searchParams.get('state'),state);
+ assert.equal(await db.prepare('SELECT COUNT(*) AS total FROM rig_connector_codes').first('total'),0);
+ const fields=new URLSearchParams([...consentForm.querySelectorAll('input')].map(el=>[el.name,el.value]));
+ assert.deepEqual(Object.fromEntries(fields),Object.fromEntries(delegated));
+ const allow=await request('/connect/approve',{method:'POST',headers:{...formHeaders,cookie:fromClaude},body:fields});
  assert.ok(allow.ok);
- assert.equal(await db.prepare('SELECT user_id FROM rig_connector_codes').first('user_id'),(await account(apple)).userId);
+ const callback=new URL(JSDOM.fragment(await allow.text()).querySelector('a.primary').href);
+ assert.equal(callback.origin+callback.pathname,delegated.get('redirect_uri'));assert.equal(callback.searchParams.get('state'),state);
+ const token=await relay('/oauth/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams({grant_type:'authorization_code',code:callback.searchParams.get('code'),code_verifier:verifier,client_id:delegated.get('client_id'),redirect_uri:delegated.get('redirect_uri')})});
+ assert.equal(token.status,200);const credentials=await token.json();assert.equal(credentials.scope,'rig.read');
+ const balance=await relay('/mcp',{method:'POST',headers:{authorization:'Bearer '+credentials.access_token,'content-type':'application/json'},
+  body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'rig_get_account',arguments:{}}})});
+ assert.equal(balance.status,200);assert.equal((await balance.json()).result.structuredContent.balanceCents,500);
  const logout=await request('/auth/signout',{method:'POST',headers:{...formHeaders,cookie:google},body:'return_to=%2F&cleanup=trial'});
  assert.equal(logout.status,200);assert.ok((await logout.text()).includes('data-user-id="'+customer.userId+'"'));assert.equal((await request('/api/session',{headers:{cookie:google}})).status,401);
  assert.equal((await account(apple)).balanceCents,0);

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
 import relay from './production-ingress.mjs';
 import {productionTenantTesting} from './production-tenant.mjs';
 import {handleConnectorSiteLogin,connectorAuthorizationRequest} from './connector-sites-login.mjs';
@@ -122,15 +123,28 @@ test('the Studio page offers the secondary Claude action only while the switch i
  assert.equal((await get('/connect/claude?lang=de',env)).status,404);assert.equal((await get('/connect/claude',{...env,RIG_CONNECTOR_ENABLED:'no'})).status,404);assert.equal((await get('/connect/unknown',env)).status,404);
 });
 
-test('Claude consent can resume the exact account authorization after a direct provider login',async()=>{
+test('Claude immediately offers the configured RIG sign-in methods in each language for the original transaction',async()=>{
  const configured={...env,RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',
   RIG_GOOGLE_CLIENT_SECRET:'fixture-only',RIG_SOCIAL_COOKIE_KEY:'ab'.repeat(32),
   RIG_SITES_PROJECT_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32)};
  const path='/connect/authorize'+query;
- const response=await handleConnectorSiteLogin(new Request(SITE+path,{headers:{'accept-language':'en'}}),configured,{context:async()=>null,readBytes});
- const html=await response.text();
- assert.equal(response.status,200);
- assert.match(html,/Choose a sign-in method/);
- assert.ok(html.includes('/auth/signin?return_to='+encodeURIComponent(path)));
- assert.doesNotMatch(html,/href="\/oauth\/token|type="hidden" name="code"/);
+ for(const [lang,signIn] of [['nl','Inloggen met'],['en','Sign in with'],['fr','Se connecter avec']]){
+  const response=await handleConnectorSiteLogin(req(path,undefined,{'accept-language':lang}),configured,{context:async()=>null,readBytes});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('referrer-policy'),'same-origin');
+  const dom=new JSDOM(await response.text(),{url:SITE+path});
+  try{
+   const doc=dom.window.document;
+   assert.equal(doc.documentElement.lang,lang);
+   const hosted=doc.querySelector('a');
+   assert.equal(hosted.textContent,signIn+' ChatGPT');
+   assert.equal(new URL(hosted.href).pathname,'/signin-with-chatgpt');
+   assert.equal(new URL(hosted.href).searchParams.get('return_to'),path);
+   assert.equal(doc.forms.length,1);
+   const google=doc.forms[0];
+   assert.equal(google.method,'post');assert.equal(google.action,SITE+'/auth/start/google');
+   assert.equal(google.elements.namedItem('return_to').value,path);
+   assert.equal(google.querySelector('button').textContent,signIn+' Google');
+  }finally{dom.window.close();}
+ }
 });

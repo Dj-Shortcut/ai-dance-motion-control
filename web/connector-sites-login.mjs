@@ -1,5 +1,4 @@
-import {enabledSocialProviders} from './social-login.mjs';
-import {consentSignIn} from './social-login-ui.mjs';
+import {enabledSocialProviders,socialSignInPage} from './social-login.mjs';
 // Consent page for linking an assistant (Claude) to an existing RIG account.
 // It runs only on the Sites host, where the platform authenticates the account.
 // A browser never supplies a user ID, scope or token lifetime, and a code can
@@ -97,7 +96,12 @@ export async function handleConnectorSiteLogin(req,env,{context,readBytes}={}){
   // No redirect on an invalid client or redirect: the error stays on RIG.
   if(!tx)return message('failed','retry',400);
   let ctx;try{ctx=await context(req,env);}catch{return message('unavailable','retryLater',503);}
-  if(!ctx){const signIn=consentSignIn(url.pathname+url.search,enabledSocialProviders(env),lang,t.withChatGPT);return page(lang,'<h1>'+t.signin+'</h1><p>'+t.signinHelp+'</p><a class="primary" href="'+escape(signIn.href)+'">'+signIn.label+'</a>');}
+  if(!ctx){
+   const back=url.pathname+url.search,providers=enabledSocialProviders(env);
+   if(providers.length)return socialSignInPage(lang,providers,back,{title:t.heading,intro:t.signinHelp});
+   const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
+   return page(lang,'<h1>'+t.signin+'</h1><p>'+t.signinHelp+'</p><a class="primary" href="'+escape(hosted)+'">'+t.withChatGPT+'</a>');
+  }
   if(ctx.session?.mode!=='live')return message('unavailable','retryLater',503);
   const kind=connectorRedirectKind(tx.redirectUri),host=new URL(tx.redirectUri).host;
   const reference=USER.test(ctx.userId||'')?'<p><small>'+t.accountReference+'</small><code class="account-reference">RIG-'+escape(ctx.userId.slice(2).toUpperCase())+'</code></p>':'';
