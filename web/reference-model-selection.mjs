@@ -126,12 +126,12 @@ function error(code) {
 // Extra audio requirements are actionable only when the chosen adapter actually
 // retains the driving video's audio. A prompt field alone cannot do that.
 const soundWords = /\b(audio|soundtrack|sound|music|geluid|muziek|bande son|piste sonore|son)\b/;
-const audioOnly = /^(?:keep|retain|preserve|use|behoud|bewaar|gebruik|garde|garder|conserve|conserver|utilise) (?:the |het |de |le |la |l )?(?:(?:original|originele?|oorspronkelijke?) )?(?:audio|soundtrack|sound|music|geluid|muziek|bande son|piste sonore|son)(?: original| d origine)?(?: (?:from|of|van|uit|de|du) (?:the |de |het |le |la )?(?:source |bron |bestand |file |fichier |driving )?(?:(?:video|clip|filmpje) ?)?[ab]?)?(?: unchanged| verbatim| onveranderd| a l identique| inchange)?$/;
+const audioOnly = /^(?:keep|retain|preserve|use|behoud|bewaar|gebruik|garde|garder|conserve|conserver|utilise) (?:the |het |de |le |la |l )?(?:(?:original|originele?|oorspronkelijke?) )?(?:audio|soundtrack|sound|music|geluid|muziek|bande son|piste sonore|son)(?: original| d origine)?(?: (?:from|of|van|uit|de|du) (?:the |de |het |le |la )?(?:source |bron |bestand |file |fichier |driving )?(?:(?:video|clip|filmpje) ?)?(?<source>[ab])?)?(?: unchanged| verbatim| onveranderd| a l identique| inchange)?$/;
 const exactWords = /\b(unchanged|verbatim|identical|onveranderd|identiek|a l identique|inchange\w*)\b/;
 
 function originalAudioRequest(clause) {
   if (negation.test(clause) || !soundWords.test(clause)) return false;
-  if (exactWords.test(clause)) return true;
+  if (exactWords.test(clause) || audioOnly.exec(clause)?.groups.source) return true;
   if (!/^(?:keep|retain|preserve|use|behoud|bewaar|gebruik|garde|garder|conserve|conserver|utilise)\b/.test(clause)) return false;
   return /\b(original\w*|oorspronkelijk\w*|d origine)\b/.test(clause) ||
     /\b(?:from|of|van|uit|de|du) (?:the |de |het |le |la )?(?:source |bron |bestand |driving )?(?:video|clip|filmpje|[ab])\b/.test(clause);
@@ -143,13 +143,19 @@ function describe(text, sources) {
   if (audioPart) {
     const remainder = parts.filter(part => part !== audioPart).join('. ');
     const motion = motionRoles(remainder, sources);
-    const namedSource = /\b(?:from|of|van|uit|de|du) (?:source |bron |bestand |file |fichier |video |clip )?([ab])\b/.exec(audioPart);
-    if (motion?.humanPerformer && audioOnly.test(audioPart) && (!namedSource || (namedSource[1] === 'a' ? 0 : 1) === motion.roles.motion)) return {intent: 'motion-transfer', ...motion, originalAudio: true, evidenceId: 'awbench-motion'};
+    const audioMatch = audioOnly.exec(audioPart);
+    const namedSource = audioMatch?.groups.source;
+    if (motion?.humanPerformer && audioMatch && (!namedSource || (namedSource === 'a' ? 0 : 1) === motion.roles.motion)) return {intent: 'motion-transfer', ...motion, originalAudio: true, evidenceId: 'awbench-motion'};
     return {intent: 'original-audio', unsupported: true};
   }
   const motion = motionRoles(text, sources);
   if (motion) return {intent: 'motion-transfer', ...motion, evidenceId: 'cellcog-motion'};
-  const clauses = text.split(/[.,;!?\n]|\b(?:but|maar|mais)\b/).filter(clause => !negation.test(clause));
+  const clauses = text.split(/[.,;!?\n]|\b(?:but|maar|mais)\b/).flatMap(clause => {
+    if (!negation.test(clause)) return [clause];
+    // Dutch 'en' joins commands; French 'en' introduces a format ('exporter en 4K').
+    const conjunction = /\b(?:geen|niet|zonder)\b/.test(clause) ? /\b(?:and|en|et)\b/ : /\b(?:and|et)\b/;
+    return clause.split(conjunction).filter(command => !negation.test(command));
+  });
   const positive = clauses.join('. ');
   // The reference adapters used here generate video; prompt-only audio or
   // pixel identity is not a source-preserving compositor/remux.

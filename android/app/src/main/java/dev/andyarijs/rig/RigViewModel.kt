@@ -512,7 +512,8 @@ class RigViewModel internal constructor(
         val state = mutable.value
         if (state.session?.userId != session.userId || state.config != config) return
         val resolved = when {
-            state.subject == null && state.motion == null && state.prompt.isEmpty() && config.enabled && REFERENCE_PAIR in config.qualities -> state.withQuality(REFERENCE_PAIR)
+            state.subject == null && state.motion == null && state.prompt.isEmpty() && restoredFullRequest == null &&
+                state.refiningJobId == null && config.enabled && REFERENCE_PAIR in config.qualities -> state.withQuality(REFERENCE_PAIR)
             state.paired && REFERENCE_PAIR !in config.qualities && restoredFullRequest == null && state.refiningJobId == null && state.job == null -> {
                 val hasFiles = state.subject != null || state.motion != null
                 val promptEdit = PROMPT_EDIT.takeIf { it in config.qualities }
@@ -592,7 +593,7 @@ class RigViewModel internal constructor(
                     val start = if (index == 0) s.sourceAStartMs else s.startMs
                     val seconds = if (index == 0) s.sourceASeconds else s.sourceBSeconds
                     val clip = media.prepareMotion(source, start, seconds, crop, referencePair = true) { progress -> mutable.update { it.copy(progress = progress) } }
-                    RigSourceRef(repository.upload("video", clip.file, clip.durationSeconds, clip.hasAudio, session), "video")
+                    RigSourceRef(repository.upload("video", clip.file, clip.durationSeconds, clip.hasAudio, session, referencePair = true), "video")
                 } else {
                     val photo = media.prepareImage(source, crop)
                     RigSourceRef(repository.upload("image", photo.file, session = session), "image")
@@ -866,23 +867,53 @@ class RigViewModel internal constructor(
         val motion = originalMotion ?: if (recovery != null) source("preparedMotion") else null
         val face = source("face")
         val angles = d.optJSONArray("angles")?.let { a -> (0 until min(3, a.length())).mapNotNull { n -> runCatching { media.inspect(Uri.parse(a.getString(n))) }.getOrNull() } } ?: emptyList()
+        val fullRequest = if (user == null) null else d.optJSONObject("fullRequest")?.let(RigQuoteRequest::fromJson)
+        val hasSelection = fullRequest != null || (subject != null && motion != null)
+        val existingQuality = if (d.has("quality") && d.isNull("quality")) null else d.optString("quality", PROMPT_EDIT)
+        // Only an existing trial or a retry of a specific job is tied to its old model.
+        val keepPreviousModel = fullRequest != null || recovery != null ||
+            d.optString("refiningJobId").takeIf { !d.isNull("refiningJobId") }?.matches(RIG_ID) == true
+        val available = mutable.value.config?.takeIf { it.enabled }?.qualities.orEmpty()
+        val migrateToPair = !keepPreviousModel && existingQuality == PROMPT_EDIT && PROMPT_EDIT !in available && REFERENCE_PAIR in available
+        val quality = when {
+            keepPreviousModel -> fullRequest?.quality ?: existingQuality
+            migrateToPair -> REFERENCE_PAIR
+            existingQuality != REFERENCE_PAIR && PROMPT_EDIT in available -> PROMPT_EDIT
+            else -> existingQuality
+        }
+        val wasPair = d.optBoolean("legacyPairSelection")
+        val subjectCrop = if (original == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("subjectCrop"))
+        val frameMs = selectedFrame(subject, d.optLong("frameMs"))
+        // Prompt Edit used exactly this frame, even when the first file was a video.
+        val still = if (migrateToPair && !wasPair && subject?.isVideo == true)
+            media.inspect(Uri.fromFile(media.prepareFrame(subject, frameMs, subjectCrop).file)) else null
+        val startMs = if (originalMotion == null) 0L else d.optLong("startMs")
+        val duration = d.optInt("duration", 5)
+        val restoredMotion = motion?.takeUnless { migrateToPair && it.isVideo && it.durationMs < 3_000L }
+        var bSeconds = d.optInt("sourceBSeconds", 5)
+        var bStart = startMs
+        if (migrateToPair && !wasPair && restoredMotion?.isVideo == true) {
+            bStart = startMs.coerceIn(0L, restoredMotion.durationMs - 3_000L)
+            val remainingSeconds = (restoredMotion.durationMs - bStart) / 1000
+            bSeconds = duration.coerceIn(3, minOf(30L, remainingSeconds).toInt())
+        }
         currentCoroutineContext().ensureActive()
         if (mutable.value.session?.userId != user || repository.store.session()?.userId != user) return
         if (expectedJob != null && mutable.value.job?.id != expectedJob) return
-        restoredFullRequest = if (user == null) null else d.optJSONObject("fullRequest")?.let(RigQuoteRequest::fromJson)
-        val hasSelection = restoredFullRequest != null || (subject != null && motion != null)
-        val existingQuality = if (d.has("quality") && d.isNull("quality")) null else d.optString("quality", PROMPT_EDIT)
-        // Only an existing trial or a retry of a specific job is tied to its old model.
-        val keepPreviousModel = restoredFullRequest != null || recovery != null ||
-            d.optString("refiningJobId").takeIf { !d.isNull("refiningJobId") }?.matches(RIG_ID) == true
-        val promptEditing = mutable.value.config?.qualities?.contains(PROMPT_EDIT) == true
-        val quality = restoredFullRequest?.quality ?: if (existingQuality != REFERENCE_PAIR && promptEditing && !keepPreviousModel) PROMPT_EDIT else existingQuality
+        restoredFullRequest = fullRequest
         mutable.update {
-            val restored = it.copy(step = if (hasSelection) d.optInt("step",1) else 0, subject = subject, motion = motion,
-                face = face, angles = if(face!=null) angles else emptyList(), frameMs = selectedFrame(subject, d.optLong("frameMs")),
-                legacyPairSelection = d.optBoolean("legacyPairSelection"), sourceAStartMs = d.optLong("sourceAStartMs"), sourceASeconds = d.optInt("sourceASeconds", 5), sourceBSeconds = d.optInt("sourceBSeconds", 5),
-                startMs = if (originalMotion == null) 0L else d.optLong("startMs"), duration = d.optInt("duration",5),
-                subjectCrop = if (original == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("subjectCrop")),
+            val savedStep = d.optInt("step", 1)
+            val step = when {
+                migrateToPair && (subject == null || restoredMotion == null) -> 1
+                migrateToPair && !wasPair && (bStart != startMs || bSeconds != duration) -> minOf(2, savedStep)
+                hasSelection -> savedStep
+                else -> 0
+            }
+            val restored = it.copy(step = step, subject = still ?: subject, motion = restoredMotion,
+                face = face, angles = if(face!=null) angles else emptyList(), frameMs = if (still == null) frameMs else 0,
+                legacyPairSelection = wasPair && !migrateToPair, sourceAStartMs = d.optLong("sourceAStartMs"), sourceASeconds = d.optInt("sourceASeconds", 5), sourceBSeconds = bSeconds,
+                startMs = bStart, duration = if (migrateToPair) duration.coerceIn(3, 30) else duration,
+                subjectCrop = if (still == null) subjectCrop else NormalizedCrop.FULL,
                 motionCrop = if (originalMotion == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("motionCrop")),
                 prompt = d.optString("prompt"), quality = quality, keepSound = d.optBoolean("keepSound",true), trial = d.optBoolean("trial"),
                 refiningJobId = expectedJob ?: d.optString("refiningJobId").takeIf { user != null && RIG_ID.matches(it) })
@@ -890,6 +921,7 @@ class RigViewModel internal constructor(
                 job = null, result = null, quote = null, canRefineReference = false, rejectedReference = null,
                 fullAvailable = false, draftLookupFailed = false, startPhotoPreview = null)
         }
+        if (migrateToPair) persistDraft()
     }
     private fun cropJson(c: NormalizedCrop) = JSONArray(listOf(c.left,c.top,c.right,c.bottom))
     private fun cropFrom(a: JSONArray?) = runCatching { if(a==null) NormalizedCrop.FULL else NormalizedCrop(a.getDouble(0).toFloat(),a.getDouble(1).toFloat(),a.getDouble(2).toFloat(),a.getDouble(3).toFloat()) }.getOrDefault(NormalizedCrop.FULL)

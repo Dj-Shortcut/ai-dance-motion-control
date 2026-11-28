@@ -57,16 +57,32 @@ test('a small result without content-length is safely buffered, saved, and can b
  assert.equal(await store.store(job,url),job.resultKey);assert.equal(await store.store(job,url),job.resultKey);assert.equal(calls,1);
  assert.deepEqual(new Uint8Array(await (await store.read(job)).arrayBuffer()),bytes);
 });
-test('an unknown-size response over the buffer limit does not write any object',async()=>{
- let pulls=0;const stream=new ReadableStream({pull(c){pulls++;c.enqueue(new Uint8Array(1024*1024));if(pulls>20)c.close()}});
- const b=bucket(),store=createResultStore(b,async()=>new Response(stream),streamFactory);
- await assert.rejects(store.store(job,url),InvalidResultMp4Error);assert.equal(b.items.size,0);assert.ok(pulls<=19);
-});
-test('documented-sized valid 35 MiB result remains supported',async()=>{
- const size=35*1024*1024,large=new Uint8Array(size);large.set(bytes);const free=size-bytes.length;const view=new DataView(large.buffer);view.setUint32(bytes.length,free);large.set([102,114,101,101],bytes.length+4);
- let at=0;const body=new ReadableStream({pull(c){if(at===size)return c.close();const end=Math.min(size,at+256*1024);c.enqueue(large.subarray(at,end));at=end}});
- const b=bucket(),store=createResultStore(b,async()=>new Response(body,{headers:{'content-length':String(size)}}));
- assert.equal(await store.store(job,url),job.resultKey);assert.equal(b.items.get(job.resultKey).size,size);
+test('a 35 MiB video can be retried with its length after hitting the unknown-size buffer limit',async()=>{
+ const size=35*1024*1024,large=new Uint8Array(size);
+ large.set(bytes);
+ new DataView(large.buffer).setUint32(bytes.length,size-bytes.length);
+ large.set([102,114,101,101],bytes.length+4);
+ const b=bucket();
+ let includeLength=false, canceledAt=null;
+ const store=createResultStore(b,async()=>{
+  let at=0;
+  const body=new ReadableStream({
+   pull(controller){
+    if(at===size)return controller.close();
+    const end=Math.min(size,at+256*1024);
+    controller.enqueue(large.subarray(at,end));
+    at=end;
+   },
+   cancel(){canceledAt=at;}
+  });
+  return new Response(body,{headers:includeLength?{'content-length':String(size)}:{}});
+ });
+ await assert.rejects(store.store(job,url),e=>e instanceof Error && !(e instanceof InvalidResultMp4Error));
+ assert.equal(b.items.size,0);
+ assert.ok(canceledAt>16*1024*1024 && canceledAt<size,'unbounded transfer stopped before buffering the entire result');
+ includeLength=true;
+ assert.equal(await store.store(job,url),job.resultKey);
+ assert.equal(b.items.get(job.resultKey).size,size);
 });
 test('fragmented video with real samples is accepted; damaged fragment tables are refused',async()=>{
  assert.deepEqual(inspectResultMp4(fragmented),{inspectionLevel:'container-only',fragmented:true});

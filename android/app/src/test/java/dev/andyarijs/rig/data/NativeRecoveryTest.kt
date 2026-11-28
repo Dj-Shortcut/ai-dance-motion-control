@@ -165,6 +165,18 @@ class NativeRecoveryTest {
         assertEquals("image/jpeg", request.getHeader("Content-Type"))
     }
 
+    @Test fun onlyTwentySevenSecondPairUploadUsesReferenceVideoTransport() = runBlocking {
+        val prepared = File(directory, "prepared.mp4").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        for ((pair, seconds, expectedKind) in listOf(Triple(true, 27, "reference-video"), Triple(true, 3, "video"), Triple(false, 27, "video"))) {
+            server.enqueue(response(JSONObject().put("id", "asset-1").put("kind", "video").put("status", "ready")))
+            assertEquals("asset-1", repository().upload("video", prepared, durationSeconds = seconds, referencePair = pair))
+            val request = server.takeRequest()
+            assertEquals(expectedKind, request.getHeader("X-Rig-Asset-Kind"))
+            assertEquals(seconds.toString(), request.getHeader("X-Rig-Duration-Seconds"))
+            assertEquals("video/mp4", request.getHeader("Content-Type"))
+        }
+    }
+
     @Test fun switchingAccountBetweenPreparedAssetsStopsTheRemainingRequests() = runBlocking {
         val session = requireNotNull(store.session())
         val prepared = File(directory, "prepared.jpg").apply { writeBytes(byteArrayOf(1, 2)) }

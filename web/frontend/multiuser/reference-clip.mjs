@@ -21,7 +21,7 @@ export async function prepareReferenceClip({file,video,crop,start,duration,onPro
      if(sample.timestamp+sample.duration<duration-.001)return sample;
      const tail=sample.clone();tail.setTimestamp(duration);tail.setDuration(.14);return [sample,tail];
     }}:{})},
-   audio:{codec:'aac'},
+   audio:{codec:'aac',forceTranscode:true},
   });
   check();
   if(!conversion.isValid||!conversion.utilizedTracks.includes(track)||audio&&!conversion.utilizedTracks.includes(audio))throw Error('Deze browser kan dit fragment met het oorspronkelijke geluid niet voorbereiden.');

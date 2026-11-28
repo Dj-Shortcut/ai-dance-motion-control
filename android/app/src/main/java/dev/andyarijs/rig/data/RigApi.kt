@@ -82,7 +82,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         }
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         checkSession(session)
         require(kind in setOf("image", "video", "face", "angle"))
         require(file.isFile && file.length() in 1..16L * 1024 * 1024) { "Je gekozen fragment kon niet worden voorbereid. Het bronbestand wordt niet geüpload." }
@@ -99,7 +99,9 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> val buffer = ByteArray(64 * 1024); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
         val sha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        val request = builder("/assets", session = session).header("X-Rig-Asset-Kind", kind).header("X-Rig-Native-Body-Sha256", sha256).apply {
+        // Ordinary 27-second motion clips have a different normalization limit.
+        val uploadKind = if (referencePair && kind == "video" && durationSeconds == 27) "reference-video" else kind
+        val request = builder("/assets", session = session).header("X-Rig-Asset-Kind", uploadKind).header("X-Rig-Native-Body-Sha256", sha256).apply {
             if (kind == "video") { header("X-Rig-Duration-Seconds", durationSeconds.toString()); header("X-Rig-Keep-Sound", keepSound.toString()) }
         }.post(body).build()
         client.newCall(request).execute().use { response ->

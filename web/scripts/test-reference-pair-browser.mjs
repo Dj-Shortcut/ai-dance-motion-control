@@ -15,10 +15,14 @@ const chrome=process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications
 let browser,server,diagnostic='';
 try{
  for(const [id,frequency] of [['A',440],['B',880]]){
-  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=17','-f','lavfi','-i','sine=frequency='+frequency+':duration=17','-c:v','libx264','-c:a','aac','-movflags','faststart',join(temporary,id+'.mp4')]);
+  const seconds=id==='A'?29:17;
+  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration='+seconds,'-f','lavfi','-i','sine=frequency='+frequency+':duration='+seconds,'-c:v','libx264','-c:a','aac','-movflags','faststart',join(temporary,id+'.mp4')]);
   execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color='+ (id==='A'?'red':'blue')+':s=640x360','-frames:v','1',join(temporary,id+'.jpg')]);
  }
  execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=lime:s=640x360','-frames:v','1',join(temporary,'edited.jpg')]);
+ execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=red:s=50x50','-frames:v','1',join(temporary,'small.jpg')]);
+ const audioPackets=path=>JSON.parse(execFileSync('ffprobe',['-v','error','-select_streams','a:0','-show_packets','-show_data_hash','sha256','-show_entries','packet=pts_time,duration_time,data_hash','-of','json',path])).packets;
+ const audioInB=audioPackets(join(temporary,'B.mp4'));
  const photoResult=await readFile(join(temporary,'edited.jpg')),createdPhoto=await readFile(join(temporary,'A.jpg'));
  const fixtureVideo=await readFile(join(temporary,'A.mp4'));
  const appBoot= `
@@ -42,8 +46,9 @@ try{
   const item=[await readFile(new URL(name,frontend)),name.endsWith('.css')?'text/css':'text/javascript'];
   resources.set('/'+name,item);resources.set('/multiuser/'+name,item);
  }
- for(const name of ['A.mp4','B.mp4','A.jpg','B.jpg'])resources.set('/'+name,[name==='A.mp4'?fixtureVideo:await readFile(join(temporary,name)),name.endsWith('jpg')?'image/jpeg':'video/mp4']);
- const assets=[],quotes=[],jobs=[],photoOperations=[],drafts=new Map(),notice=[];let insufficient=false,historyJob=null;
+ for(const name of ['A.mp4','B.mp4','A.jpg','B.jpg','small.jpg'])resources.set('/'+name,[name==='A.mp4'?fixtureVideo:await readFile(join(temporary,name)),name.endsWith('jpg')?'image/jpeg':'video/mp4']);
+ const assets=[],quotes=[],jobs=[],photoOperations=[],drafts=new Map(),notice=[];let insufficient=false,historyJob=null,legacyConfig=false;
+ const savedMedia=new Map();
  server=createServer(async(req,res)=>{
   try{
    if(req.url.startsWith('/api/')){
@@ -61,18 +66,25 @@ try{
      photoOperations.push(mode);res.writeHead(200,{'content-type':'image/jpeg'}).end(mode==='create'?createdPhoto:photoResult);return;
     }
     let data;
-    if(req.url==='/api/video-config?referencePair=1')data={enabled:true,qualities:['reference-pair'],funding:'credits',mode:'live',currency:'EUR'};
+    if(req.url==='/api/video-config?referencePair=1')data={enabled:true,qualities:legacyConfig?['prompt-edit']:['reference-pair'],funding:'credits',mode:'live',currency:'EUR'};
     else if(req.url==='/api/start-photo')data={available:true,canCreate:true,canEdit:true};
     else if(req.url==='/api/generations/recent')data={job:historyJob?{id:historyJob,state:'completed'}:null};
     else if(req.url==='/api/payments/balance')data={balance:500,mode:'live',currency:'EUR'};
     else if(req.url==='/api/assets'){
-     const id=crypto.randomUUID(),kind=req.headers['x-rig-asset-kind'];
+     const id=crypto.randomUUID(),role=req.headers['x-rig-asset-kind'];
+     const kind=role==='reference-video'?'video':role;
      const path=join(temporary,id+(kind==='video'?'.mp4':'.jpg'));await writeFile(path,raw);
      const meta=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]));
      if(kind==='video'){
-      assert.equal(req.headers['x-rig-keep-sound'],'true');const selected=Number(req.headers['x-rig-duration-seconds']);assert.ok([3,4,15].includes(selected));if(selected===3)assert.ok(Number(meta.format.duration)>=3.08,'minimum duration tail');
+      assert.equal(req.headers['x-rig-keep-sound'],'true');const selected=Number(req.headers['x-rig-duration-seconds']);assert.ok([3,4,27].includes(selected));assert.equal(role,selected===27?'reference-video':'video');if(selected===3)assert.ok(Number(meta.format.duration)>=3.08,'minimum duration tail');
       assert.ok(Math.abs(Number(meta.format.duration)-selected)<.51,'chosen interval');
       assert.ok(meta.streams.some(s=>s.codec_type==='audio'),'audio stream retained');
+      if(selected===3){
+       const end=0.5+selected;
+       const crossing=audioInB.find(p=>Number(p.pts_time)<end && Number(p.pts_time)+Number(p.duration_time)>end);
+       assert.ok(crossing,'input contains AAC spanning the selected end');
+       assert.ok(audioPackets(path).every(p=>p.data_hash!==crossing.data_hash),'a complete source packet from outside the selection was copied');
+      }
       const hashes=execFileSync('ffmpeg',['-v','error','-i',path,'-an','-vf','fps=2','-f','framemd5','-']).toString().split('\n').filter(l=>l&&!l.startsWith('#')).map(l=>l.split(',').at(-1).trim());
       assert.ok(new Set(hashes).size>4,'clip retains distinct frames');
      }else {assert.equal(meta.streams[0].codec_name,'mjpeg');if(assets.length===0){
@@ -80,7 +92,10 @@ try{
        const pixel=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
        assert.ok(pixel[1]>200&&pixel[0]<60&&pixel[2]<60,'selected edited photo reaches quote');
       }}
-     assets.push({id,kind});data={id,kind,status:'ready'};
+     // The private normalization contract is exercised by cloud-media-service.test.mjs.
+     const selected=Number(req.headers['x-rig-duration-seconds']);
+     savedMedia.set(id,{id,kind,...(kind==='video'?{durationSeconds:selected===27?26.9:selected===3?3.1:selected}:{})});
+     assets.push({id,kind});data={...savedMedia.get(id),status:'ready'};
     }else if(req.url==='/api/generation-quotes'){
      const id=crypto.randomUUID();assert.equal(body.quality,'reference-pair');assert.equal(body.transferPolicy,'fal-temporary-links-v1');
      assert.deepEqual(Object.keys(body).sort(),['quality','sources','durationSeconds','prompt','transferPolicy'].sort());
@@ -93,7 +108,7 @@ try{
      assert.equal(body.transferConsent,'fal-temporary-links-v1');assert.ok(body.verification);jobs.push(body.quoteId);data={id:body.quoteId,state:'completed'};
     }else if(req.url.endsWith('/draft')){
      const id=req.url.split('/').at(-2),q=quotes.find(q=>q.id===id),seconds=drafts.get(id);
-     data=seconds?{available:true,quality:'reference-pair',selectedSeconds:seconds,durationSeconds:seconds,expiresAt:Date.now()+60000,request:{...q.request,durationSeconds:seconds}}:{available:false,reason:'missing'};
+     data=seconds?{available:true,quality:'reference-pair',selectedSeconds:seconds,durationSeconds:seconds,expiresAt:Date.now()+60000,request:{...q.request,durationSeconds:seconds},assets:{sources:q.request.sources.map(s=>savedMedia.get(s.id))}}:{available:false,reason:'missing'};
     }else if(req.url.startsWith('/api/generations/'))data={id:req.url.split('/').at(-1),state:'completed',videoPath:req.url+'/video'};
     else throw Error('Unexpected mock API '+req.url);
     res.setHeader('content-type','application/json');res.end(JSON.stringify(data));return;
@@ -138,6 +153,13 @@ try{
    const sources=[['A',${JSON.stringify(a)}],['B',${JSON.stringify(b)}]];
    const advanced=el('flowAdvanced'),summary=advanced.querySelector('summary');
    if(advanced.open||summary.checkVisibility())throw Error('Empty advanced options are visible');
+   if(${insufficient}){
+    const dt=new DataTransfer(),blob=await (await fetch('/small.jpg')).blob();
+    dt.items.add(new File([blob],'small.jpg',{type:blob.type}));
+    const input=el('pairFileA');input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+    await wait(()=>[el('pairIssue'),el('pairNameA')].some(node=>node.checkVisibility()&&/klein|groter|minimaal|minstens|groot genoeg/i.test(node.textContent)));
+    if(!el('prepare').disabled)throw Error('An unusably small photo enabled navigation');
+   }
    for(const [label,kind] of sources){
     if(label==='A'&&${trial&&!insufficient}){await usePhoto('Create','Een rood personage');continue;}
     const path=label+(kind==='video'?'.mp4':'.jpg'),blob=await (await fetch('/'+path)).blob(),input=el('pairFile'+label),dt=new DataTransfer();
@@ -160,7 +182,7 @@ try{
     if(group.querySelector('legend').textContent!=='Bron '+label||!crop.checkVisibility())throw Error('Missing crop for source '+label);
     if(el('pairLength'+label).checkVisibility()!==(kind==='video')||el('pairStart'+label).checkVisibility()!==(kind==='video'))throw Error('Incorrect clip options for source '+label);
     if(kind==='video'){
-     el('pairLength'+label).value='${twoClips?15:b==='video'?3:4}';el('pairLength'+label).dispatchEvent(new Event('input',{bubbles:true}));
+     el('pairLength'+label).value=${twoClips?"label==='A'?'27':'3'":b==='video'?"'3'":"'4'"};el('pairLength'+label).dispatchEvent(new Event('input',{bubbles:true}));
      el('pairStart'+label).value='0.5';el('pairStart'+label).dispatchEvent(new Event('input',{bubbles:true}));
     }
     crop.click();
@@ -180,8 +202,8 @@ try{
     if(!completion.keepDraftView||document.body.dataset.flowView!=='files'||el('pairVideoA').src!==before[0]||el('pairImageB').src!==before[1]||el('prepare').textContent!=='Verder')throw Error('History replaced the new pair draft');
    }
    if(${twoClips}){
-    el('pairLengthB').value='16';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));if(!el('prepare').disabled||!el('pairIssue').textContent.includes('30'))throw Error('Overlong source pair accepted');
-    el('pairLengthB').value='15';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));
+    el('pairLengthB').value='4';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));if(!el('prepare').disabled||!el('pairIssue').textContent.includes('30'))throw Error('Overlong source pair accepted');
+    el('pairLengthB').value='3';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));
    }
    summary.click();if(advanced.open)throw Error('More options failed to close');
    await wait(()=>!el('prepare').disabled);el('prepare').click();if(document.body.dataset.flowView!=='where'||el('pairThumbA').hidden||el('pairThumbB').hidden)throw Error('Source previews missing from review');
@@ -216,6 +238,56 @@ try{
   }
   assert.deepEqual(notice,[]);console.log('PASS '+a+' + '+b+' → ordered files, requested duration and prompt, quoted price, confirmed mock job'+(trial?', full trial continuation':''));
  }
+ // Reopen a completed trial with a server-saved 20s video. Replacing its
+ // companion with a new 15s clip must be blocked before another upload.
+ const savedId=crypto.randomUUID(),saved=[{id:crypto.randomUUID(),kind:'video'},{id:crypto.randomUUID(),kind:'image'}];
+ savedMedia.set(saved[0].id,{...saved[0],durationSeconds:20});savedMedia.set(saved[1].id,saved[1]);
+ quotes.push({id:savedId,request:{quality:'reference-pair',sources:saved,prompt:'Behoud mijn kleuren.',durationSeconds:5,transferPolicy:'fal-temporary-links-v1'}});
+ drafts.set(savedId,10);historyJob=savedId;insufficient=false;
+ async function openScenario(name){
+  await call('Page.navigate',{url:origin+'/?case='+name},sessionId);
+  for(let i=0;i<120&&!await run('window.fixtureReady===true');i++)await new Promise(r=>setTimeout(r,40));
+  assert.equal(await run('window.fixtureReady===true'),true);
+ }
+ const helpers=`
+  const el=id=>document.getElementById(id);
+  const wait=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Timed out: '+el('status').textContent+' / '+el('pairIssue').textContent);};
+  const select=async(id,name)=>{
+   const media=await (await fetch('/'+name)).blob(),dt=new DataTransfer();
+   dt.items.add(new File([media],name,{type:media.type}));const input=el(id);
+   input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+  };`;
+ await openScenario('restore');
+ const uploadsBefore=assets.length;
+ await run(`(async()=>{${helpers}
+  await wait(()=>!el('recentVideo').hidden);
+  el('recentVideo').click();
+  await wait(()=>document.body.dataset.flowView==='result'&&!el('prepare').disabled&&el('prepare').textContent.includes('Volledige'));
+  el('prepare').click();await wait(()=>el('briefDialog').open);
+  el('closeBrief').click();window.rigFlow.revealFiles();
+  await select('pairFileB','B.mp4');await wait(()=>!el('pairClipB').hidden);
+  el('pairLengthB').value='15';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));
+  await wait(()=>el('prepare').disabled&&el('pairIssue').checkVisibility()&&el('pairIssue').textContent.includes('30'));
+  el('pairLengthB').value='9';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));
+  await wait(()=>!el('prepare').disabled&&!el('pairIssue').textContent);
+ })()`);
+ assert.equal(assets.length,uploadsBefore);
+ console.log('PASS restored video counts toward the limit before uploading a replacement');
+ // A legacy draft may receive its capability update after its first selection.
+ legacyConfig=true;historyJob=null;await openScenario('late-capability');
+ await run(`(async()=>{${helpers}
+  const prompt=el('editPrompt');prompt.value='Bewaar mijn bestaande keuze';prompt.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ legacyConfig=false;
+ await run(`(async()=>{${helpers}
+  await window.rigRefreshVideoCapabilities();
+  if(window.rigGenerationQuality()==='reference-pair')throw Error('Legacy draft unexpectedly switched early');
+  el('newVideo').click();el('prepare').click();
+  await select('pairFileA','A.jpg');await select('pairFileB','B.jpg');
+  await wait(()=>el('pairImageA').naturalWidth&&el('pairImageB').naturalWidth&&!el('prepare').disabled);
+ })()`);
+ assert.deepEqual(notice,[]);
+ console.log('PASS starting a new project after a capability change accepts both files');
 }finally{
  if(browser&&browser.exitCode===null&&browser.signalCode===null){const stopped=once(browser,'exit');browser.kill();await stopped;}
  if(server?.listening){const closed=once(server,'close');server.close();server.closeAllConnections();await closed;}

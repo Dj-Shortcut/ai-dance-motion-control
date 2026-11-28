@@ -134,7 +134,9 @@ export function createAssets(o){
    if(new URL(req.url).origin!==o.origin||req.headers.get('origin')!==o.origin)return fail(403);
    let user;try{user=await o.authenticate(req)}catch{return fail(401)}if(!user||!USER.test(user.id??''))return fail(401);
    try {if(!await o.limit(user.id,'asset-write'))return answer(429,{error:'Probeer later opnieuw.'});}catch{return fail(503)}
-   const role=req.headers.get('x-rig-asset-kind');if(!['image','video','face','angle'].includes(role))return fail(400);
+   const requestedRole=req.headers.get('x-rig-asset-kind'),referencePairBoundary=requestedRole==='reference-video';
+   if(referencePairBoundary&&req.headers.get('x-rig-duration-seconds')!=='27')return fail(400);
+   const role=referencePairBoundary?'video':requestedRole;if(!['image','video','face','angle'].includes(role))return fail(400);
    const kind=role==='video'?'video':'image';
    const mime=(req.headers.get('content-type')||'').split(';')[0].toLowerCase();
    if(!(kind==='video'?['video/mp4','video/webm','video/quicktime']:['image/jpeg','image/png','image/webp']).includes(mime))return fail(400);
@@ -149,7 +151,7 @@ export function createAssets(o){
    }
    let mediaPhase='request';
    try{
-     const r=await o.media.fetch(createMediaRequest(o,path,user.id,{method:'POST',signal:AbortSignal.timeout(60000),headers:{'Content-Type':'application/octet-stream',...(o.ephemeral===true?{'X-Rig-Ephemeral-Test':'1'}:{})},body:bytes}));
+     const r=await o.media.fetch(createMediaRequest(o,path,user.id,{method:'POST',signal:AbortSignal.timeout(60000),headers:{'Content-Type':'application/octet-stream',...(referencePairBoundary?{'X-Rig-Reference-Pair-Boundary':'1'}:{}),...(o.ephemeral===true?{'X-Rig-Ephemeral-Test':'1'}:{})},body:bytes}));
      if(!r.ok)return mediaFailure(r);mediaPhase='response';const m=await boundedJson(r);
      if(!validManifest(m,user.id,kind))return answer(400,{error:'Het beeld moet minstens 340 × 340 pixels zijn en passende verhoudingen hebben.'});
      // Never expose internal identifiers, hashes or provider URLs in trial mode.

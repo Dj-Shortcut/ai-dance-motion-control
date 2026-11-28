@@ -116,7 +116,12 @@ export function createCloudMediaService({secret,bucket,images,video,enabled=fals
   const normalize=u.pathname.match(/^\/v1\/normalize\/(image|video)$/);if(req.method!=='POST'||!normalize)return json(404,{error:'Niet gevonden.'});
   if(req.headers.get('content-type')!=='application/octet-stream')return json(415,{error:'Ongeldig bestandstype.'});const declared=req.headers.get('content-length');if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>MAX))return json(413,{error:'Bestand te groot.'});
   let key=null,wrote=false,dispatched=false,storageUncertain=false,phase='input',signal;
-  try{let settings={};if(normalize[1]==='video')settings=parseVideo(u);else if(u.search)throw Error('unexpected query');signal=AbortSignal.timeout(60000);const input=await readBounded(req.body,signal);if(declared!==null&&Number(declared)!==input.length)throw Error('invalid length');
+  try{let settings={};if(normalize[1]==='video')settings=parseVideo(u);else if(u.search)throw Error('unexpected query');
+   if(req.headers.has('X-Rig-Reference-Pair-Boundary')){
+    if(settings.durationSeconds!==27||req.headers.get('X-Rig-Reference-Pair-Boundary')!=='1')throw Error('invalid pair boundary');
+    settings.referencePairBoundary=true;
+   }
+   signal=AbortSignal.timeout(60000);const input=await readBounded(req.body,signal);if(declared!==null&&Number(declared)!==input.length)throw Error('invalid length');
    phase=normalize[1];dispatched=true;const output=normalize[1]==='image'?await normalizeImage(images,input,signal):await prepareVideo({input,mime:videoMime(input),...settings,signal,captureRejected:diagnostic||summary});dispatched=false;
    phase='storage';const id=crypto.randomUUID(),m={id,ownerId:owner,kind:normalize[1],mime:output.mime,sha256:output.sha256,size:output.bytes.length,width:output.width,height:output.height,expiresAt:Date.now()+24*60*60*1000,...(normalize[1]==='video'?{durationSeconds:output.durationSeconds,fps:output.fps}:{})};if(!validMeta(m,id,owner))throw Error('invalid media');key=`rig-inputs/${owner}/${id}`;
    wrote=true;storageUncertain=true;const saved=await raceDeadline(bucket.put(key,output.bytes,{onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:m.mime,cacheControl:'private, no-store'},customMetadata:{manifest:JSON.stringify(m)}}),signal);if(!saved){wrote=false;storageUncertain=false;throw Error('write failed')}storageUncertain=false;

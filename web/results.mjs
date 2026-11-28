@@ -43,7 +43,7 @@ export function createResultStore(bucket,fetchImpl=fetch){
         }
         length=lengthOf(response);
       }catch(error){void response.body?.cancel().catch(()=>{});throw error;}
-      const reader=response.body.getReader(),limit=length===null?maxUnknownBytes:maxBytes;
+      const reader=response.body.getReader();
       // A known-size response uses one bounded allocation. Unknown-size output
       // is capped more tightly; no object is written until validation succeeds.
       let data=length===null?null:new Uint8Array(length),chunks=[],total=0;
@@ -53,7 +53,8 @@ export function createResultStore(bucket,fetchImpl=fetch){
       try{
         for(;;){const {done,value}=await bounded(reader.read(),signal);if(done)break;if(!(value instanceof Uint8Array))throw Error('Invalid result');
           if(length!==null && total+value.byteLength>length)throw Error('Incorrect result length');
-          if(total+value.byteLength>limit)throw new InvalidResultMp4Error('Result exceeds the private storage limit');
+          if(total+value.byteLength>maxBytes)throw new InvalidResultMp4Error('Result exceeds the private storage limit');
+          if(length===null && total+value.byteLength>maxUnknownBytes)throw Error('Result length required for a larger download');
           if(data)data.set(value,total);else chunks.push(value);
           total+=value.byteLength;
         }

@@ -60,8 +60,8 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return RigProviderBalance.fromJson(value)
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): String {
-        val result = api.upload(kind, file, durationSeconds, keepSound, session)
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): String {
+        val result = api.upload(kind, file, durationSeconds, keepSound, session, referencePair)
         val id = result.getString("id")
         require(RIG_ID.matches(id))
         // The current media service normalizes synchronously and exposes no

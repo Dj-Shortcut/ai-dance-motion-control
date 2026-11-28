@@ -108,6 +108,26 @@ test('filters technical incompatibility before price and declines unsupported ou
   }
 });
 
+test('an audio source label with an article must match the driving video', () => {
+  const reverseDance = 'Make the person in photo B do exactly the same dance as the person in video A.';
+  for (const [instruction, sources, still, driving] of [[dance, [photo, clip], 'A', 'B'], [reverseDance, [clip, photo], 'B', 'A']]) {
+    for (const request of ['Keep the original audio from the source', 'Keep audio from the file', 'Behoud het originele geluid van de bron', 'Garde le son original de la source']) {
+      assert.throws(() => plan(instruction + ' ' + request + ' ' + still + '.', sources), {code: 'reference_model_unsupported'}, request);
+      assert.deepEqual(ids(plan(instruction + ' ' + request + ' ' + driving + '.', sources)), [model.klingMotion], request);
+    }
+  }
+});
+
+test('an instruction to avoid music cannot cancel a separate native resolution requirement', () => {
+  for (const prompt of ['Export native 4K and do not add music.', 'Do not add music and export native 4K.',
+    'Exporteer in 4K en voeg geen muziek toe.', 'Exporter en 4K et ne pas ajouter de musique.']) {
+    assert.throws(() => plan(prompt, [photo, photo]), {code: 'reference_model_unsupported'}, prompt);
+  }
+  for (const prompt of ['Do not export 4K.', 'Do not export in 4K and 8K.', 'Exporteer niet in 4K.', 'Ne pas exporter en 4K.']) {
+    assert.equal(plan(prompt, [photo, photo]).intent, 'general-reference', prompt);
+  }
+});
+
 test('price failures never silently lower the quality tier or allow invalid quotes', () => {
   for (const price of [0, null, undefined, -1, NaN, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => select(painted, [photo, photo], {...prices, [model.seedance25]: price}), {code: 'reference_model_pricing_unavailable'});

@@ -91,7 +91,7 @@
   const delay = (ms,signal) => new Promise((resolve,reject)=>{let timer;const finish=()=>{signal?.removeEventListener('abort',abort);resolve();},abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(Error('De verwerking is onderbroken.'));};if(signal?.aborted)return abort();timer=setTimeout(finish,ms);signal?.addEventListener('abort',abort,{once:true});});
   async function upload(kind, blob, options={}) {
     if (!(blob instanceof Blob) || blob.size < 1 || blob.size > 16*1024*1024) throw new Error('Een bestand is leeg of groter dan 16 MB.');
-    const headers={'Content-Type':blob.type || 'application/octet-stream','X-Rig-Asset-Kind':kind};
+    const headers={'Content-Type':blob.type || 'application/octet-stream','X-Rig-Asset-Kind':options.referencePair&&kind==='video'&&options.duration===27?'reference-video':kind};
     if(kind==='video'){if(!Number.isInteger(options.duration)||options.duration<3||options.duration>(options.maxDuration??30))throw new Error('Kies een geldig fragment.');headers['X-Rig-Duration-Seconds']=String(options.duration);headers['X-Rig-Keep-Sound']=String(options.keepSound===true);}
     let data = await call('/api/assets',{method:'POST',headers,body:blob,signal:options.signal});
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(data.id || '')) throw new Error('Het bestand kon niet worden gecontroleerd.');
@@ -101,7 +101,7 @@
       if (data.id!==id) throw new Error('Het bestand kon niet worden gecontroleerd.');
     }
     if (data.status!=='ready' || data.kind && data.kind!==kind) throw new Error('Het bestand is nog niet klaar voor gebruik.');
-    return id;
+    return options.referencePair?data:id;
   }
   async function getQuote() {
     if(active||suspended||!lifecycleCurrent())return;clearQuotePortrait();if(window.rigScopedStorage.getItem('rig-generation-pending') || window.rigScopedStorage.getItem('rig-generation-job')){el('uploadDialog').close();el('quoteDialog').showModal();note('Er is al een opdracht gestart. Controleer eerst de status.');el('checkGeneration').hidden=false;return;}const media=window.rigPreparedMedia();if(!media){note('Bereid eerst je beelden voor.');return;}
@@ -131,10 +131,18 @@
       let request,imageId,videoId,faceId,angleIds=[];
       if(pair){
         if(!Array.isArray(media.sources)||media.sources.length!==2||media.sources.some(source=>!['image','video'].includes(source?.kind)))throw Error('Kies twee bronnen.');
-        const sources=[];
+        const sources=[],videoDurations=[];
         for(const source of media.sources){
-          const id=source.id??await quoteUpload(source.kind,source.blob,source.kind==='video'?{duration:source.duration,keepSound:true,maxDuration:30}:{});
-          sources.push({id,kind:source.kind});
+          const asset=source.id?source:await quoteUpload(source.kind,source.blob,{referencePair:true,duration:source.duration,keepSound:true,maxDuration:30});
+          if(source.kind==='video'){
+            if(!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<3||asset.durationSeconds>30)throw Error('De duur van je voorbereide video kon niet worden gecontroleerd.');
+            videoDurations.push(asset.durationSeconds);
+          }
+          sources.push({id:asset.id,kind:source.kind});
+        }
+        if(videoDurations.length===2&&videoDurations[0]+videoDurations[1]>30){
+          const measured=videoDurations.map(n=>n.toLocaleString('nl-BE',{maximumFractionDigits:6})).join(' en ');
+          throw Error('Je voorbereide videofragmenten duren '+measured+' seconden. Kies een korter fragment zodat ze samen binnen 30 seconden blijven.');
         }
         request={quality:media.quality,sources,durationSeconds:seconds,prompt:media.prompt,transferPolicy:falTransferPolicy};
       }else{
