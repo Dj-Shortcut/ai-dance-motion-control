@@ -39,7 +39,11 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
             val plain = path.substringBefore('?')
             val query = path.substringAfter('?', "")
             if ('?' in path && query.isEmpty()) return false
-            if (query.isNotEmpty() && !(plain == "/payments/google-play/status" && Regex("^intentId=[a-f0-9-]{36}$").matches(query))) return false
+            if (query.isNotEmpty()) {
+                val knownQuery = plain == "/video-config" && query == "promptEdit=1" ||
+                    plain == "/payments/google-play/status" && Regex("^intentId=[a-f0-9-]{36}$").matches(query)
+                if (!knownQuery) return false
+            }
             return plain in setOf("/session", "/start-photo", "/video-config", "/provider-balance", "/assets", "/generation-quotes", "/generations", "/generations/recent", "/video-drafts", "/auth/exchange", "/auth/logout", "/security", "/security/registration/options", "/security/registration/verify", "/security/verification/options", "/owner/security", "/owner/security/verification/options", "/payments/google-play/config", "/payments/google-play/intents", "/payments/google-play/confirm", "/payments/google-play/status") ||
                 Regex("^/generations/[A-Za-z0-9_-]{1,100}(/video|/draft)?$").matches(plain) ||
                 Regex("^/generation-intents/[A-Za-z0-9_-]{1,100}/reconcile$").matches(plain) ||

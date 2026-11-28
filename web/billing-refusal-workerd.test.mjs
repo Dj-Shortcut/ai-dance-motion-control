@@ -85,3 +85,16 @@ test('owner-funded billing rejection finalizes its own usage without creating cu
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_costs').first()).n,1);
  }finally{await f.mf.dispose()}
 });
+
+test('a direct structured Fal input refusal returns credit once and keeps the localized reason after reopening',async()=>{
+ const f=await fixture({response:()=>Response.json({detail:[{loc:['body','image_urls',0],type:'image_too_small',msg:'Too small',input:'https://private.invalid/token'}]},{status:422})});
+ try{
+  const q=await f.quote(),key=crypto.randomUUID(),job=await(await f.submit(q,key)).json();
+  assert.equal(job.state,'failed');assert.equal(job.refundConfirmed,true);assert.equal(job.failureCode,'provider_image_too_small');
+  assert.match(job.failureReason.en,/too small/);assert.match(job.failureReason.nl,/te klein/);
+  assert.equal(await f.balance(),500);assert.deepEqual((await f.entries(job.id)).map(x=>x.delta).sort((a,b)=>a-b),[-250,250]);
+  assert.deepEqual(await(await f.submit(q,key)).json(),job);assert.equal(f.calls.length,1);
+  assert.deepEqual(await(await f.handler(new Request(SITE+'/api/generations/'+job.id))).json(),job);
+  assert.doesNotMatch(JSON.stringify(job),/private.invalid|token/);
+ }finally{await f.mf.dispose()}
+});

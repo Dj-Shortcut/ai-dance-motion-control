@@ -45,7 +45,7 @@ data class RigScreenState(
     val subjectCrop: NormalizedCrop = NormalizedCrop.FULL, val motionCrop: NormalizedCrop = NormalizedCrop.FULL,
     val face: NativeMediaSource? = null, val angles: List<NativeMediaSource> = emptyList(),
     // A null quality keeps an explicit in-video selection until account capabilities are known.
-    val quality: String? = "pro", val prompt: String = "", val keepSound: Boolean = true,
+    val quality: String? = PROMPT_EDIT, val prompt: String = "", val keepSound: Boolean = true,
     val trial: Boolean = false, val busy: Boolean = false, val stage: String = "", val progress: Int? = null,
     val error: String? = null, val quote: RigQuote? = null, val job: RigJob? = null,
     val pendingSubmission: Boolean = false,
@@ -61,7 +61,9 @@ data class RigScreenState(
     val startPhotoPreview: NativeMediaSource? = null,
 ) {
     val placementAvailable: Boolean get() = config == null || (config.enabled && quality in config.qualities)
-    val inVideo: Boolean get() = quality == null || quality == "human-recast" || quality == "edit-standard"
+    val prompted: Boolean get() = quality == PROMPT_EDIT
+    val showPromptClip: Boolean get() = prompted && (config == null || !config.enabled || config.qualities.isEmpty() || PROMPT_EDIT in config.qualities)
+    val inVideo: Boolean get() = prompted || quality == null || quality == "human-recast" || quality == "edit-standard"
 
     val fragmentIssue: String? get() = when {
         quality != "human-recast" || motion == null || !placementAvailable -> null
@@ -71,7 +73,7 @@ data class RigScreenState(
     }
 
     fun withQuality(value: String?): RigScreenState {
-        val seconds = duration.coerceIn(if (value == "human-recast") 6 else 3, if (value == "pro") 30 else 15)
+        val seconds = duration.coerceIn(if (value == "human-recast") 6 else 3, maxClipSeconds(value))
         return copy(quality = value, duration = seconds, keepSound = value == "human-recast" || keepSound,
             trial = trial && seconds > if (value == "human-recast") 6 else 5)
     }
@@ -82,7 +84,7 @@ internal data class DancePhotoSelection(
     val userId: String?, val revision: Long,
 )
 
-internal fun RigScreenState.dancePhotoSelection() = subject?.let {
+internal fun RigScreenState.dancePhotoSelection() = subject?.takeIf { quality == "pro" || quality == "standard" }?.let {
     DancePhotoSelection(it, if (it.isVideo) frameMs else 0, subjectCrop, session?.userId, subjectRevision)
 }
 
@@ -313,7 +315,7 @@ class RigViewModel internal constructor(
     fun step(step: Int) {
         val state = mutable.value
         if (state.busy) return
-        if (state.step == 0 && step == 1 && state.refiningJobId != null) newVideo()
+        if (state.step == 0 && step == 1 && (state.refiningJobId != null || state.job != null)) newVideo()
         else mutable.update { it.copy(step = step, error = null) }
     }
     fun prompt(value: String) = change(mediaChanged = false) { it.copy(prompt = value.take(1900)) }
@@ -327,7 +329,7 @@ class RigViewModel internal constructor(
         if (mutable.value.subject?.uri == uri) frame(value)
     }
     fun frame(value: Long) = change { it.copy(frameMs = selectedFrame(it.subject, value)) }
-    fun timing(start: Long, duration: Int) = change { it.copy(startMs = start, duration = duration.coerceIn(if(it.quality == "human-recast") 6 else 3, if(it.quality == "pro") 30 else 15)) }
+    fun timing(start: Long, duration: Int) = change { it.copy(startMs = start, duration = duration.coerceIn(if(it.quality == "human-recast") 6 else 3, maxClipSeconds(it.quality))) }
     fun crop(subject: Boolean, crop: NormalizedCrop) = change { if (subject) it.copy(subjectCrop = crop) else it.copy(motionCrop = crop) }
     fun removeReference(index: Int) = change { if (index < 0) it.copy(face = null, angles = emptyList()) else it.copy(angles = it.angles.filterIndexed { n, _ -> n != index }) }
     fun history(visible: Boolean) { mutable.update { it.copy(showHistory = visible) }; if (visible) work("Video’s ophalen") { val jobs = repository.recent(); mutable.update { it.copy(history = jobs) } } }
@@ -342,7 +344,7 @@ class RigViewModel internal constructor(
         if (target in setOf("face", "angle")) check(!source.isVideo) { "Kies een foto. Een beeld uit je referentievideo voeg je toe met ‘Gebruik dit beeld’." }
         mutable.update { current -> when (target) {
             "subject" -> current.copy(subject = source, subjectRevision = current.subjectRevision + 1, subjectCrop = NormalizedCrop.FULL, frameMs = 0, quote = null)
-            "motion" -> current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, duration = min((source.durationMs / 1000).toInt(), if (current.quality == "pro") 30 else 15).coerceAtLeast(if(current.quality == "human-recast") 6 else 3), quote = null, refiningJobId = current.refiningJobId.takeIf { current.motion?.uri == uri })
+            "motion" -> current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, duration = min((source.durationMs / 1000).toInt(), maxClipSeconds(current.quality)).coerceAtLeast(if(current.quality == "human-recast") 6 else 3), quote = null, refiningJobId = current.refiningJobId.takeIf { current.motion?.uri == uri })
             "face" -> current.copy(face = source, quote = null)
             else -> { check(current.face != null) { "Voeg eerst een close-up toe." }; check(current.angles.size < 3); current.copy(angles = current.angles + source, quote = null) }
         } }
@@ -532,13 +534,19 @@ class RigViewModel internal constructor(
         }
         val face = s.face?.takeIf { s.quality == "pro" }?.let { media.prepareImage(it) }
         val angles = s.angles.takeIf { s.quality == "pro" }.orEmpty().map { media.prepareImage(it) }
+        val minVideoSide = when (quality) {
+            PROMPT_EDIT -> 700
+            "edit-standard", "human-recast" -> 720
+            else -> 0
+        }
+        val minimumFps = if (quality == PROMPT_EDIT) 23.9 else 19.9
         val full = media.prepareMotion(motion, s.startMs, s.duration, s.motionCrop, s.keepSound,
-            minSide = if (s.quality in setOf("edit-standard", "human-recast")) 720 else 0, maxDurationSeconds = if(s.quality == "pro") 30 else 15) { progress -> mutable.update { it.copy(progress = progress) } }
+            minSide = minVideoSide, maxDurationSeconds = maxClipSeconds(s.quality), minimumFps = minimumFps) { progress -> mutable.update { it.copy(progress = progress) } }
         fullPrepared = PreparedMediaRefs(primary, full, face, angles)
         val trialSeconds = if (s.quality == "human-recast") 6 else 5
         val trial = s.trial && s.duration > trialSeconds
         val clip = if (trial) media.prepareMotion(motion, s.startMs, trialSeconds, s.motionCrop, s.keepSound,
-            minSide = if (s.quality in setOf("edit-standard", "human-recast")) 720 else 0, maxDurationSeconds = if(s.quality == "pro") 30 else 15) { progress -> mutable.update { it.copy(progress = progress) } } else full
+            minSide = minVideoSide, maxDurationSeconds = maxClipSeconds(s.quality), minimumFps = minimumFps) { progress -> mutable.update { it.copy(progress = progress) } } else full
         mutable.update { it.copy(stage = "Je gekozen fragment veilig uploaden", progress = null) }
         val imageId = repository.upload("image", primary.file, session = session)
         val faceId = face?.let { repository.upload("face", it.file, session = session) }
@@ -721,8 +729,8 @@ class RigViewModel internal constructor(
             repository.store.write("draft-login", null)
         }
     }
-    fun newVideo() = change(mediaChanged = false) {
-        it.copy(step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
+    fun newVideo() = change {
+        it.copy(quality = PROMPT_EDIT, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
             refiningJobId = null, canRefineReference = false, rejectedReference = null)
     }
     private fun work(stage: String, block: suspend () -> Unit) {
@@ -766,7 +774,12 @@ class RigViewModel internal constructor(
         if (expectedJob != null && mutable.value.job?.id != expectedJob) return
         restoredFullRequest = if (user == null) null else d.optJSONObject("fullRequest")?.let(RigQuoteRequest::fromJson)
         val hasSelection = restoredFullRequest != null || (subject != null && motion != null)
-        val quality = if (d.has("quality") && d.isNull("quality")) null else d.optString("quality", "pro")
+        val existingQuality = if (d.has("quality") && d.isNull("quality")) null else d.optString("quality", PROMPT_EDIT)
+        // Only an existing trial or a retry of a specific job is tied to its old model.
+        val keepPreviousModel = restoredFullRequest != null || recovery != null ||
+            d.optString("refiningJobId").takeIf { !d.isNull("refiningJobId") }?.matches(RIG_ID) == true
+        val promptEditing = mutable.value.config?.qualities?.contains(PROMPT_EDIT) == true
+        val quality = restoredFullRequest?.quality ?: if (promptEditing && !keepPreviousModel) PROMPT_EDIT else existingQuality
         mutable.update {
             val restored = it.copy(step = if (hasSelection) d.optInt("step",1) else 0, subject = subject, motion = motion,
                 face = face, angles = if(face!=null) angles else emptyList(), frameMs = selectedFrame(subject, d.optLong("frameMs")),

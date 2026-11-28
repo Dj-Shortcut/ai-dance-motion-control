@@ -1,3 +1,4 @@
+import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_CATALOG_USD,PROMPT_EDIT_USD_MICROS_PER_SECOND} from './prompt-edit-contract.mjs';
 // Read-only provider connection check. Never accepts a caller-supplied URL or
 // model and never submits media or a generation. The calling Worker must first
 // authenticate the owner and apply a durable rate limit.
@@ -47,11 +48,11 @@ async function smallJson(response) {
   return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
 }
 
-export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=false,includeRecast=false,quality}={}) {
+export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=false,includeRecast=false,includePromptEdit=false,quality}={}) {
   if (typeof key !== 'string' || !key || key.length > 1024 || /[\r\n]/.test(key)) throw Error('unavailable');
-  if (typeof includeEdit!=='boolean'||typeof includeRecast!=='boolean') throw Error('unavailable');
+  if (typeof includeEdit!=='boolean'||typeof includeRecast!=='boolean'||typeof includePromptEdit!=='boolean') throw Error('unavailable');
   const prices = {};
-  const allowed={...MODELS,...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
+  const allowed={...MODELS,...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includePromptEdit?{[PROMPT_EDIT]:PROMPT_EDIT_MODEL}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
   if(quality!==undefined&&(typeof quality!=='string'||!Object.hasOwn(allowed,quality)))throw Error('unavailable');
   const models=quality===undefined?allowed:{[quality]:allowed[quality]};
   for (const [quality, endpoint] of Object.entries(models)) {
@@ -62,7 +63,10 @@ export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=fa
     const matches = Array.isArray(body?.prices) ? body.prices.filter(x => x?.endpoint_id === endpoint) : [];
     if (matches.length !== 1) throw Error('unavailable');
     const price = matches[0];
-    if(quality===RECAST_QUALITY){
+    if(quality===PROMPT_EDIT){
+      if(price.currency!=='USD'||!['second','seconds'].includes(price.unit)||price.unit_price!==PROMPT_EDIT_CATALOG_USD)throw Error('Prompt edit billing unavailable');
+      prices[quality]=PROMPT_EDIT_USD_MICROS_PER_SECOND/1e6;
+    }else if(quality===RECAST_QUALITY){
       if(price.currency!=='USD'||price.unit!==RECAST_BILLING.providerUnit||price.unit_price!==RECAST_BILLING.providerUnitPrice)throw Error('Recast billing unavailable');
       prices[quality]=RECAST_BILLING.usdMicrosPerSecond/1e6;
     }else{
