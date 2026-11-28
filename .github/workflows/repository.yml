@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Reject credential and runtime artifacts
         run: python3 scripts/check-repository-safety.py
+      - name: Validate the ChatGPT directory submission ZIP
+        run: python3 scripts/package-public-plugin.py --output-dir "$RUNNER_TEMP/rig-plugin"
       - name: Check legacy CLI and run its offline tests
         run: |
           node --check render.mjs

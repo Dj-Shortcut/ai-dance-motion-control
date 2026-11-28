@@ -100,16 +100,39 @@ export async function exchangeConnectorCode(db,{code,codeVerifier,clientId,redir
  return response(value,now);
 }
 
-// Rotation: the old pair stops working in the same batch that installs the new
-// one, so a refresh token is usable exactly once.
+// A rotation links the old pair to its successor. Follow only that delegation,
+// including pairs created before family-wide revocation was introduced.
+function revokeConnectorFamily(db,tokenHash,now,replayClient){
+ const seed=replayClient
+  ? 'refresh_hash=? AND client_id=? AND replaced_by IS NOT NULL'
+  : '(token_hash=? OR refresh_hash=?)';
+ return db.prepare(`WITH RECURSIVE family(token_hash,replaced_by,site_id,subject_hash,user_id,client_id) AS (
+  SELECT token_hash,replaced_by,site_id,subject_hash,user_id,client_id FROM rig_connector_grants WHERE ${seed}
+  UNION
+  SELECT child.token_hash,child.replaced_by,child.site_id,child.subject_hash,child.user_id,child.client_id
+   FROM family JOIN rig_connector_grants child ON child.token_hash=family.replaced_by
+   AND child.site_id=family.site_id AND child.subject_hash=family.subject_hash
+   AND child.user_id=family.user_id AND child.client_id=family.client_id
+ ) UPDATE rig_connector_grants SET revoked_at=? WHERE revoked_at IS NULL AND token_hash IN(SELECT token_hash FROM family)`)
+  .bind(tokenHash,replayClient??tokenHash,now);
+}
+
+// The replay check and rotation share a transaction. Two simultaneous uses of
+// the same refresh token leave neither caller with an active successor.
 export async function refreshConnectorGrant(db,{refreshToken,clientId}={},{now=Date.now()}={}){
  if(typeof refreshToken!=='string'||!REFRESH.test(refreshToken)||!Object.values(CONNECTOR_CLIENTS).includes(clientId)||!time(now))return null;
  const oldHash=await hash(refreshToken),value=tokens(now),tokenHash=await hash(value.accessToken),refreshHash=await hash(value.refreshToken);
  const retire=db.prepare(`UPDATE rig_connector_grants SET revoked_at=?,replaced_by=? WHERE refresh_hash=? AND client_id=? AND revoked_at IS NULL AND refresh_expires_at>? AND ${identity('rig_connector_grants')} AND ${live}`).bind(now,tokenHash,oldHash,clientId,now);
  const install=db.prepare(`INSERT INTO rig_connector_grants(token_hash,refresh_hash,client_id,site_id,subject_hash,user_id,created_at,expires_at,refresh_expires_at)
   SELECT ?,?,client_id,site_id,subject_hash,user_id,?,?,? FROM rig_connector_grants WHERE refresh_hash=? AND replaced_by=? AND revoked_at=?`).bind(tokenHash,refreshHash,now,value.expiresAt,value.refreshExpiresAt,oldHash,tokenHash,now);
- const assert=db.prepare('INSERT INTO rig_connector_assertions(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM rig_connector_grants WHERE token_hash=? AND revoked_at IS NULL) THEN 1 ELSE 0 END').bind(tokenHash);
- try{const result=await db.batch([retire,install,assert]);if(result[1].meta?.changes!==1)return null;}catch{return null;}
+ // Roll back a claimed rotation if its new grant was not installed. A rejected
+ // replay claims no rotation, so its family revocation must still commit.
+ const assert=db.prepare(`INSERT INTO rig_connector_assertions(value) SELECT 0 FROM rig_connector_grants
+  WHERE refresh_hash=? AND replaced_by=? AND NOT EXISTS(SELECT 1 FROM rig_connector_grants WHERE token_hash=? AND revoked_at IS NULL)`).bind(oldHash,tokenHash,tokenHash);
+ try{
+  const result=await db.batch([revokeConnectorFamily(db,oldHash,now,clientId),retire,install,assert]);
+  if(result[2].meta?.changes!==1)return null;
+ }catch{return null;}
  return response(value,now);
 }
 
@@ -121,9 +144,9 @@ export async function authenticateConnectorGrant(db,authorization,{now=Date.now(
  return {userId:row.user_id,siteId:row.site_id,subjectHash:row.subject_hash,tokenHash,clientId:row.client_id,expiresAt:row.expires_at};
 }
 
-// RFC 7009: either half of a pair revokes that pair. Unknown tokens are not an error.
+// Either half, including a pair already rotated, can disconnect this grant.
 export async function revokeConnectorToken(db,token,{now=Date.now()}={}){
  if(typeof token!=='string'||!(ACCESS.test(token)||REFRESH.test(token))||!time(now))return false;
  const value=await hash(token);
- return (await db.prepare('UPDATE rig_connector_grants SET revoked_at=? WHERE (token_hash=? OR refresh_hash=?) AND revoked_at IS NULL').bind(now,value,value).run()).meta?.changes===1;
+ return (await revokeConnectorFamily(db,value,now).run()).meta?.changes>0;
 }

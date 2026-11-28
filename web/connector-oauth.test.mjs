@@ -60,8 +60,8 @@ test('redirect substitution, cross-site consent, extra fields, test mode and a d
 
 test('path sets stay exact: read-only connector reads, no browser route to the internal authorization',()=>{
  assert.equal(connectorPath('/mcp','POST'),'mcp');assert.equal(connectorPath('/oauth/token','POST'),'form');assert.equal(connectorPath('/oauth/token','GET'),null);assert.equal(connectorPath('/oauth/token?x=1','POST'),null);assert.equal(connectorPath('/.well-known/oauth-authorization-server','GET'),'metadata');assert.equal(connectorPath('/.well-known/assetlinks.json','GET'),null);assert.equal(connectorPath('/mcp/other','POST'),null);
- for(const path of ['/api/video-config','/api/payments/balance','/api/generations/recent','/api/generations/abc_1-2','/api/sponsor-invitations/status'])assert.equal(connectorReadPath(path,'GET'),true,path);
- for(const [path,method] of [['/api/generations','POST'],['/api/generation-quotes','POST'],['/api/payments/create','POST'],['/api/video-config','POST'],['/api/payments/orders','GET'],['/api/owner/finance','GET'],['/api/generations/a/video','GET'],['/api/generations/a?x=1','GET'],['/api/session','GET'],['/api/chatgpt/quote-approvals','POST'],['/api/sponsor-invitations/redeem','POST']])assert.equal(connectorReadPath(path,method),false,path);
+ for(const path of ['/api/video-config','/api/session','/api/chatgpt/job-status','/api/chatgpt/job-status/abc_1-2'])assert.equal(connectorReadPath(path,'GET'),true,path);
+ for(const [path,method] of [['/api/generations','POST'],['/api/generation-quotes','POST'],['/api/payments/create','POST'],['/api/video-config','POST'],['/api/generations/recent','GET'],['/api/generations/abc_1-2','GET'],['/api/payments/orders','GET'],['/api/owner/finance','GET'],['/api/generations/a/video','GET'],['/api/generations/a?x=1','GET'],['/api/payments/balance','GET'],['/api/chatgpt/quote-approvals','POST'],['/api/sponsor-invitations/redeem','POST']])assert.equal(connectorReadPath(path,method),false,path);
  assert.equal(sitesPath('/api/internal/connector-auth/authorize','POST'),true);assert.equal(sitesPath('/api/internal/connector-auth/authorize','GET'),false);
 });
 
@@ -73,8 +73,9 @@ test('the public relay forwards only a connector bearer and answers 401 itself w
   const response=await send('/mcp',{method:'POST',body,headers:{'content-type':'application/json',...(authorization?{authorization}:{})}});
   assert.equal(response.status,401,String(authorization));assert.match(response.headers.get('www-authenticate'),/^Bearer resource_metadata="https:\/\/rig-api\.shortcut-computerguy\.workers\.dev\/\.well-known\/oauth-protected-resource"/);
  }
+ assert.equal((await send('/mcp',{method:'POST',body,headers:{origin:'https://other.example','content-type':'application/json'}})).status,403);
  assert.equal(calls.length,0);
- const forwarded=await send('/mcp',{method:'POST',body,headers:{'content-type':'application/json',authorization:'Bearer '+token,cookie:'session=forged','oai-authenticated-user-id':'forged',origin:'https://attacker.invalid','x-rig-sites-subject':'b'.repeat(64)}});
+ const forwarded=await send('/mcp',{method:'POST',body,headers:{'content-type':'application/json',authorization:'Bearer '+token,cookie:'session=forged','oai-authenticated-user-id':'forged',origin:BRIDGE,'x-rig-sites-subject':'b'.repeat(64)}});
  assert.equal(forwarded.status,401);assert.equal(forwarded.headers.get('www-authenticate'),'Bearer x');assert.equal(forwarded.headers.get('set-cookie'),null);
  const forwardedNames=request=>[...request.headers.keys()].filter(name=>name!=='content-length').sort();
  assert.deepEqual(forwardedNames(calls[0]),['authorization','content-type']);assert.equal(calls[0].headers.get('authorization'),'Bearer '+token);
@@ -103,9 +104,16 @@ test('the Studio page offers the secondary Claude action only while the switch i
  const get=(path,environment,headers={})=>app.fetch(new Request(SITE+path,{headers}),environment);
  const on=await(await get('/',env)).text(),link='href="/connect/claude"';
  assert.equal(on.split(link).length,3,'sign-in card and Start screen');
- assert.match(on,/id="authLogin"[^>]*>Inloggen met Google<\/button><a class="rig-connect-claude" href="\/connect\/claude"[^>]*>Koppel met Claude<\/a><\/div><\/section>/);
- assert.match(on,/data-flow-screen="start"><section class="intro"><h1>[^]*?<\/p><a class="rig-connect-claude"[^>]*>Koppel met Claude<\/a><\/section>/);
- assert.equal(on.replaceAll(/<a class="rig-connect-claude"[^>]*>Koppel met Claude<\/a>/g,''),html,'nothing else in the page changes');
+ for(const [language,label] of [['nl','Koppel met Claude'],['en','Connect to Claude'],['fr','Connecter à Claude']]){
+  const page=await(await get('/',env,{'accept-language':language})).text();
+  const anchor=`<a class="rig-connect-link" href="/connect/claude" lang="${language}">${label}</a>`;
+  assert.equal(page,html.replace('<!--rig-connect-signin-->',anchor).replace('<!--rig-connect-home-->',anchor));
+ }
+ const listing='https://chatgpt.com/apps/rig-motion-studio';
+ const both=createRigSitesApp({uiFiles:{'/multiuser/index.html':html},verifiedPluginListings:[listing]});
+ const dual=await(await both.fetch(new Request(SITE+'/',{headers:{'accept-language':'en'}}),env)).text();
+ assert.equal(dual.split('href="'+listing+'"').length,3);
+ assert.equal(dual.split('href="/connect/claude"').length,3);
  for(const off of [{...env,RIG_CONNECTOR_ENABLED:undefined},{...env,RIG_PRODUCTION_PAYMENTS_ENABLED:'no'}])assert.equal(await(await get('/',off)).text(),html);
  const changed=createRigSitesApp({uiFiles:{'/multiuser/index.html':'<h1>RIG</h1>'}});assert.equal(await(await changed.fetch(new Request(SITE+'/'),env)).text(),'<h1>RIG</h1>');
  const guide=await get('/connect/claude',env),text=await guide.text();

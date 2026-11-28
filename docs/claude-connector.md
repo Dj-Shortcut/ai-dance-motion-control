@@ -33,11 +33,10 @@ Sites-identiteit, dezelfde wallet en dezelfde opdrachten.
 - Tools: `rig_get_account`, `rig_get_capabilities`, `rig_open_studio`,
   `rig_get_generation`, `rig_get_recent_generation`. Geen upload, prijsopgave,
   uitnodiging of bevestiging.
-- Een connectortoken bereikt alleen vijf leesroutes (`connectorReadPath`) en
-  wordt door de Android-API en de Site-routes geweigerd.
+- De vijf tools lezen het saldo uit de eigen RIG-sessie, de videomogelijkheden en de opgeslagen opdrachtstatus. Het opvragen van de status laat het tegoed en de videoverwerking ongemoeid. Een connectortoken wordt door de Android-API en de Site-routes geweigerd.
 - Codes en tokens staan alleen gehasht in D1. Het Play-reviewaccount kan niet
   koppelen.
-- `POST /oauth/revoke` trekt een koppeling in. Een knop daarvoor in het
+- `POST /oauth/revoke` trekt een koppeling in, ook na het vernieuwen van een token. Hergebruik van een vervangen vernieuwingstoken sluit die koppeling af. Een knop daarvoor in het
   accountvenster van Studio bestaat nog niet.
 
 ## Activeren (pas na akkoord van de eigenaar)

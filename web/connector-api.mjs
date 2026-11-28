@@ -1,3 +1,4 @@
+import {isChatgptJobStatus} from './chatgpt-job-status.mjs';
 // Public surface of the assistant connector, served by the private worker
 // behind the credential-free relay: OAuth discovery, registration, token and
 // revocation endpoints, and a read-only MCP endpoint that requires a bearer.
@@ -20,9 +21,8 @@ export const CONNECTOR_INSTRUCTIONS=[
  "Account questions: use rig_get_account and rig_get_capabilities and report only what they return.",
  "Following a video: use rig_get_generation for a known job, or rig_get_recent_generation for the latest job on the account. If the user may have started another video since, have them check My videos in RIG. Give the authenticated result link when a job is completed, and on failure report only what the server returned. A new paid attempt is the user's decision, made in RIG Studio."
 ].join(' ');
-const JOB='[A-Za-z0-9_-]{1,100}';
-const READS=new RegExp('^/api/(?:sponsor-invitations/status|video-config|payments/balance|generations/recent|generations/'+JOB+')$');
-export const connectorReadPath=(path,method)=>method==='GET'&&typeof path==='string'&&path.length<=200&&READS.test(path);
+export const connectorReadPath=(path,method)=>method==='GET'&&
+ (path==='/api/session'||path==='/api/video-config'||isChatgptJobStatus(path,method));
 const WELL_KNOWN=['/.well-known/oauth-protected-resource','/.well-known/oauth-protected-resource/mcp','/.well-known/oauth-authorization-server'];
 const FORMS=['/oauth/token','/oauth/revoke'];
 // Used by the public relay and the private handler, so both agree exactly.
@@ -38,7 +38,7 @@ export const connectorBodyLimit=kind=>kind==='mcp'?32768:kind==='metadata'?0:409
 
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const json=(value,status=200,extra={})=>Response.json(value,{status,headers:{...headers,...extra}});
-const oauthError=(error,status=400)=>json({error},status,{pragma:'no-cache'});
+const protocolError=(error,status=400)=>json({error},status,{pragma:'no-cache'});
 async function bytes(req,max){
  const length=req.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))throw Error('size');
  if(!req.body)return new Uint8Array();
@@ -60,23 +60,24 @@ export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}
  const url=new URL(req.url),bridge=env.RIG_PRODUCTION_BRIDGE_ORIGIN,site=env.RIG_PRODUCTION_SITE_ORIGIN,kind=connectorPath(url.pathname+url.search,req.method);
  if(!connectorEnabled(env)||url.origin!==bridge||url.hash||url.username||url.password||!kind||typeof site!=='string')return json({error:'Niet gevonden.'},404);
  const metadata=connectorMetadata({bridgeOrigin:bridge,siteOrigin:site});
+ if(req.headers.has('origin')&&req.headers.get('origin')!==bridge)return json({error:'Aanvraag geweigerd.'},403);
  if(kind==='metadata')return json(url.pathname.endsWith('/oauth-authorization-server')?metadata.server:metadata.resource);
  if(kind==='register'){
-  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return oauthError('invalid_client_metadata');
-  let data;try{data=JSON.parse(await text(req,4096));}catch{return oauthError('invalid_client_metadata');}
+  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return protocolError('invalid_client_metadata');
+  let data;try{data=JSON.parse(await text(req,4096));}catch{return protocolError('invalid_client_metadata');}
   const client=registerConnectorClient(data,{now});
-  return client?json(client,201):oauthError('invalid_redirect_uri');
+  return client?json(client,201):protocolError('invalid_redirect_uri');
  }
  if(kind==='form'){
-  const data=await form(req);if(!data)return oauthError('invalid_request');
+  const data=await form(req);if(!data)return protocolError('invalid_request');
   if(url.pathname==='/oauth/revoke'){await revokeConnectorToken(db,data.token,{now});return json({});}
   // An optional resource indicator may only name this exact MCP endpoint.
-  if(data.resource!==undefined&&data.resource!==metadata.resource.resource)return oauthError('invalid_target');
+  if(data.resource!==undefined&&data.resource!==metadata.resource.resource)return protocolError('invalid_target');
   let result=null;
   if(data.grant_type==='authorization_code')result=await exchangeConnectorCode(db,{code:data.code,codeVerifier:data.code_verifier,clientId:data.client_id,redirectUri:data.redirect_uri},{now});
   else if(data.grant_type==='refresh_token')result=await refreshConnectorGrant(db,{refreshToken:data.refresh_token,clientId:data.client_id},{now});
-  else return oauthError('unsupported_grant_type');
-  return result?json(result,200,{pragma:'no-cache'}):oauthError('invalid_grant');
+  else return protocolError('unsupported_grant_type');
+  return result?json(result,200,{pragma:'no-cache'}):protocolError('invalid_grant');
  }
  if(req.method!=='POST')return json({error:'Gebruik POST voor deze RIG-verbinding.'},405,{allow:'POST'});
  const challenge=()=>json({error:'Meld je aan bij RIG om verder te gaan.'},401,{'www-authenticate':connectorChallengeHeader(bridge)});

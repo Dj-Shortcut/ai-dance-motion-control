@@ -17,9 +17,6 @@ const seen=[];
 const worker=createProductionCommerceWorker({videoFactory:async(env,{trustedUserId})=>async req=>{
  const url=new URL(req.url);seen.push(req.method+' '+url.pathname+' '+trustedUserId);
  if(url.pathname==='/api/video-config')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR'});
- if(url.pathname==='/api/sponsor-invitations/status')return Response.json({state:'unavailable'});
- if(url.pathname==='/api/generations/recent')return Response.json({job:{id:'job-1',state:'processing',priceCents:120,currency:'EUR'}});
- if(url.pathname==='/api/generations/job-1')return Response.json({id:'job-1',state:'completed',priceCents:120,currency:'EUR',videoPath:'/api/generations/job-1/video'});
  return Response.json({userId:trustedUserId});
 }});
 export default {fetch(req,env,ctx){if(new URL(req.url).pathname==='/__seen')return Response.json(seen);return worker.fetch(req,env,ctx);}};`,resolveDir:new URL('.',import.meta.url).pathname},bundle:true,platform:'browser',format:'esm',write:false,logLevel:'silent'});
@@ -79,8 +76,15 @@ test('a consented code becomes a read-only token bound to the same RIG account',
   assert.deepEqual(tools.map(tool=>tool.name).sort(),[...CONNECTOR_TOOLS].sort());
   for(const tool of tools){assert.equal(tool.annotations.readOnlyHint,true,tool.name);assert.ok(tool.title,tool.name);}
   assert.deepEqual((await(await f.mcp(alice.access_token,'resources/list')).json()).result.resources,[]);
+  await f.db.prepare("INSERT INTO rig_ledger(event_id,user_id,delta) VALUES('test-credit',?,500)").bind(user).run();
+  const account=await(await f.mcp(alice.access_token,'tools/call',{name:'rig_get_account',arguments:{}})).json();
+  assert.deepEqual(account.result.structuredContent,{balanceCents:500,currency:'EUR',frozen:false});
+  for(const [id,state,created] of [['job-1','completed',1],['job-2','queued',2]]){
+   await f.db.prepare("INSERT INTO rig_generation_quotes(id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at) VALUES(?,?,'model','{}',120,'1',5,1,1)").bind(id,user).run();
+   await f.db.prepare("INSERT INTO rig_generation_jobs(id,user_id,quote_id,idempotency_key,price_cents,state,result_key,created_at) VALUES(?,?,?,?,120,?,?,?)").bind(id,user,id,id,state,state==='completed'?'private-output':null,created).run();
+  }
   const recent=await(await f.mcp(alice.access_token,'tools/call',{name:'rig_get_recent_generation',arguments:{}})).json();
-  assert.deepEqual(recent.result.structuredContent,{job:{jobId:'job-1',state:'processing',priceCents:120,currency:'EUR'}});
+  assert.deepEqual(recent.result.structuredContent,{job:{jobId:'job-2',state:'queued'}});
   const done=await(await f.mcp(alice.access_token,'tools/call',{name:'rig_get_generation',arguments:{jobId:'job-1'}})).json();
   assert.equal(done.result.structuredContent.videoUrl,SITE+'/api/generations/job-1/video');
   const studio=await(await f.mcp(alice.access_token,'tools/call',{name:'rig_open_studio',arguments:{}})).json();assert.equal(studio.result.structuredContent.studioUrl,SITE+'/');
@@ -89,12 +93,16 @@ test('a consented code becomes a read-only token bound to the same RIG account',
   // Spending, upload, quote and invitation tools do not exist for a connector.
   for(const name of ['rig_create_quote','rig_confirm_generation','rig_prepare_files','rig_activate_invitation'])assert.equal((await(await f.mcp(alice.access_token,'tools/call',{name,arguments:{}})).json()).error.code,-32602,name);
   const seen=await f.seen();assert.ok(seen.length>0);
-  for(const entry of seen){const [method,path,owner]=entry.split(' ');assert.equal(method,'GET',entry);assert.equal(owner,user,entry);assert.match(path,/^\/api\/(?:video-config|sponsor-invitations\/status|generations\/(?:recent|job-1))$/,entry);}
+  for(const entry of seen){const [method,path,owner]=entry.split(' ');assert.equal(method,'GET',entry);assert.equal(owner,user,entry);assert.equal(path,'/api/video-config',entry);}
   // A connector token is not a native session and reaches no native or Site route.
   for(const path of ['/api/native/session','/api/native/generations','/api/native/generation-quotes'])assert.equal((await f.mf.dispatchFetch(BRIDGE+path,{method:path.endsWith('session')?'GET':'POST',headers:{authorization:'Bearer '+alice.access_token,'content-type':'application/json'},...(path.endsWith('session')?{}:{body:'{}'})})).status,401,path);
   assert.equal((await f.mf.dispatchFetch(BRIDGE+'/api/session',{headers:{authorization:'Bearer '+alice.access_token}})).status,401);
   const bob=await f.connect('bob');const other=(await f.db.prepare('SELECT user_id FROM rig_connector_grants WHERE user_id<>?').bind(user).first()).user_id;assert.notEqual(other,user);
-  await f.mcp(bob.access_token,'tools/call',{name:'rig_get_recent_generation',arguments:{}});assert.ok((await f.seen()).at(-1).endsWith(other));
+  const lookup=async(name,args)=>(await(await f.mcp(bob.access_token,'tools/call',{name,arguments:args})).json()).result;
+  assert.deepEqual((await lookup('rig_get_account',{})).structuredContent,{balanceCents:0,currency:'EUR',frozen:false});
+  assert.deepEqual((await lookup('rig_get_recent_generation',{})).structuredContent,{job:null});
+  assert.deepEqual(await lookup('rig_get_generation',{jobId:'job-1'}),await lookup('rig_get_generation',{jobId:'missing'}));
+  assert.deepEqual(await f.seen(),seen,'reading a saved job never dispatches the video worker');
  }finally{await f.dispose();}
 });
 
@@ -136,4 +144,39 @@ test('authorization needs a signed Site identity, an allow-listed redirect and t
   assert.equal((await off.mcp(null,'tools/list')).status,404);assert.equal((await off.post('/oauth/token',{grant_type:'refresh_token'})).status,404);
   assert.equal((await off.authorize()).response.status,404);
  }finally{await off.dispose();}
+});
+
+test('reusing or revoking an old connector pair disconnects only its own family, including after concurrent refresh',async()=>{
+ const f=await fixture();
+ const refresh=(pair,client=HOSTED)=>f.post('/oauth/token',{grant_type:'refresh_token',refresh_token:pair.refresh_token,client_id:client});
+ async function rotate(pair){
+  const res=await refresh(pair);
+  assert.equal(res.status,200);
+  return res.json();
+ }
+ const readStatus=async pair=>(await f.mcp(pair.access_token,'tools/list')).status;
+ try{
+  const alice=await f.connect('alice');
+  const separate=await f.connect('alice');
+  const bob=await f.connect('bob');
+  const grandchild=await rotate(await rotate(alice));
+  assert.equal((await refresh(alice,'rig-connector-local')).status,400);
+  assert.equal(await readStatus(grandchild),200,'a different client ID does not revoke the grant');
+  assert.equal((await refresh(alice)).status,400);
+  assert.equal(await readStatus(grandchild),401);
+  assert.equal((await refresh(grandchild)).status,400);
+
+  const successor=await rotate(separate);
+  assert.equal(await readStatus(successor),200,'a separate consent by the same user is independent');
+  assert.equal((await f.post('/oauth/revoke',{token:separate.access_token})).status,200);
+  assert.equal(await readStatus(successor),401);
+  assert.equal((await refresh(successor)).status,400);
+  assert.equal(await readStatus(bob),200,'another user stays connected');
+
+  const [first,second]=await Promise.all([refresh(bob),refresh(bob)]);
+  assert.deepEqual([first.status,second.status].sort(),[200,400]);
+  const winner=await (first.ok?first:second).json();
+  assert.equal(await readStatus(winner),401,'both concurrent calls have finished and the reused family is disconnected');
+  assert.equal((await refresh(winner)).status,400);
+ }finally{await f.dispose();}
 });

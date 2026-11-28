@@ -1,8 +1,10 @@
+import {CHATGPT_JOB_STATUS,publicJobSnapshot,jobFailureMessages} from './chatgpt-job-status.mjs';
 // Site-hosted MCP only. The caller supplies platform-verified authentication
 // and a user-bound API adapter; this module never trusts identity headers,
 // downloads arbitrary URLs, holds provider secrets, or calculates credit.
 import {rigQuoteWidget} from './rig-mcp-widget.mjs';
 
+export const DIRECTORY_MCP_QUERY='?profile=chatgpt-directory';
 const VERSION='2026-07-28', RESOURCE='ui://rig/video-quote.html';
 const ID=/^[A-Za-z0-9_-]{1,100}$/, USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE=/^[A-Za-z0-9_-]{43}$/, TOKEN=/^[A-Za-z0-9_-]{43,128}$/;
@@ -18,6 +20,15 @@ const fileSchema={type:'object',properties:{download_url:{type:'string',maxLengt
 const nullableCents={anyOf:[{type:'integer',minimum:0,maximum:500},{type:'null'}]};
 const fundingSchema={enum:['owner','sponsored','credits','owner-provider',null]};
 const jobSchema=schema({jobId:idSchema,state:{enum:['submitting','queued','processing','unknown','needs_review','completed','failed']},priceCents:{type:'integer',minimum:1},currency:{const:'EUR'},funding:{const:'owner-provider'},providerCurrency:{const:'USD'},providerEstimateUsdMicros:{type:'integer',minimum:1},finalizationConfirmed:{const:true},videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}},['jobId','state']);
+const directoryJob=schema({
+ jobId:idSchema,state:jobSchema.properties.state,failureCode:{enum:Object.keys(jobFailureMessages)},
+ videoUrl:{type:'string',format:'uri'},requiresAuthentication:{const:true}
+},['jobId','state']);
+const directoryOutputs={
+ rig_get_account:schema({balanceCents:{type:'integer'},currency:{const:'EUR'},frozen:{type:'boolean'}},['balanceCents','currency','frozen']),
+ rig_get_generation:directoryJob,
+ rig_get_recent_generation:schema({job:{anyOf:[directoryJob,{type:'null'}]}},['job'])
+};
 const OUTPUTS={
  rig_get_account:schema({userId:{type:'string',pattern:'^u-[0-9a-f-]{36}$'},currency:{const:'EUR'},freeCredit:schema({state:{enum:['eligible','unavailable']},remainingCents:nullableCents},['state','remainingCents']),videoEnabled:{type:'boolean'},funding:fundingSchema,providerAccountLabel:{const:'Eigen fal-account'},providerCurrency:{const:'USD'},rigCredit:schema({balanceCents:{type:'integer',minimum:0},currency:{const:'EUR'},frozen:{type:'boolean'}},['balanceCents','currency','frozen'])},['userId','currency','freeCredit','videoEnabled','funding']),
  rig_get_capabilities:schema({videoEnabled:{type:'boolean'},funding:fundingSchema,workflows:{type:'array',items:schema({id:idSchema,maxDurationSeconds:{type:'integer',minimum:3,maximum:30},animalSingingVerified:{type:'boolean'}},['id','maxDurationSeconds','animalSingingVerified'])},directFilePreparation:{type:'boolean'},explicitPriceConfirmation:{type:'boolean'}},['videoEnabled','funding','workflows','directFilePreparation','explicitPriceConfirmation']),
@@ -103,11 +114,8 @@ async function pluginGeneration(context){
  return capability;
 }
 
-// Optional connector settings keep the ChatGPT Site behaviour as the default:
-// toolNames narrows the advertised and callable tools, studioOrigin is where a
-// customer opens Studio and results, assistantName is used in customer copy,
-// and protocolVersions enables version negotiation for other MCP clients.
-export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}],toolNames,studioOrigin=appOrigin,assistantName='ChatGPT',protocolVersions,instructions}={}){
+const STUDIO_TOOLS=new Set(['rig_get_account','rig_get_capabilities','rig_open_studio','rig_get_recent_generation','rig_get_generation']);
+export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}],toolNames,studioOrigin=appOrigin,assistantName='ChatGPT',protocolVersions,instructions}={}){
  const origin=new URL(appOrigin);if(origin.origin!==appOrigin||origin.protocol!=='https:'||origin.username||origin.password||typeof authenticate!=='function')throw Error('Invalid MCP dependencies');
  const studio=new URL(studioOrigin);if(studio.origin!==studioOrigin||studio.protocol!=='https:'||studio.username||studio.password)throw Error('Invalid Studio origin');
  if(typeof assistantName!=='string'||!/^[A-Za-z][A-Za-z ]{1,30}$/.test(assistantName))throw Error('Invalid assistant name');
@@ -116,16 +124,32 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
  if(toolNames!==undefined&&(!Array.isArray(toolNames)||!toolNames.length||toolNames.some(n=>!Object.hasOwn(OUTPUTS,n))))throw Error('Invalid tool selection');
  if(prepareFiles!==undefined&&typeof prepareFiles!=='function'||issueApproval!==undefined&&typeof issueApproval!=='function'||consumeApproval!==undefined&&typeof consumeApproval!=='function')throw Error('Invalid MCP adapter');
  if(!Array.isArray(qualities)||!qualities.length||qualities.some(x=>!['standard','pro','edit-standard'].includes(x))||new Set(qualities).size!==qualities.length)throw Error('Invalid qualities');
- const confirmation=typeof issueApproval==='function'&&typeof consumeApproval==='function';
- const tools=structuredClone([...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]).filter(tool=>!toolNames||toolNames.includes(tool.name));
- const later=`Genereren vanuit ${assistantName} volgt later.`;
- for(const tool of tools){tool.outputSchema=structuredClone(OUTPUTS[tool.name]);if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];}
+ const restricted=studioOnly||toolNames!==undefined;
+ const confirmation=!restricted&&typeof issueApproval==='function'&&typeof consumeApproval==='function';
+ const tools=structuredClone(restricted?BASE_TOOLS.filter(tool=>STUDIO_TOOLS.has(tool.name)):[...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]).filter(tool=>!toolNames||toolNames.includes(tool.name));
+ const outputs=restricted?{...OUTPUTS,...directoryOutputs}:OUTPUTS;
+ for(const tool of tools){
+  tool.outputSchema=structuredClone(outputs[tool.name]);
+  if(restricted){
+   if(studioOnly)tool._meta={securitySchemes:[{type:'oauth2',scopes:['resource.invoke']}]};
+   if(tool.name==='rig_get_account')tool.description='Lees het huidige RIG-saldo van je aangemelde account in euro en controleer of dit tegoed is geblokkeerd.';
+  }
+  if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}
+  if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];
+ }
  const resource={uri:RESOURCE,name:'RIG-videoprijs',mimeType:'text/html;profile=mcp-app',description:'Bekijk de prijs en bevestig je RIG-video met je gratis tegoed.'};
  const workflowData=structuredClone(workflows);
  if(!Array.isArray(workflowData)||workflowData.some(w=>!exact(w,['id','maxDurationSeconds','animalSingingVerified'])||!uuid(w.id)||!Number.isInteger(w.maxDurationSeconds)||w.maxDurationSeconds<3||w.maxDurationSeconds>30||typeof w.animalSingingVerified!=='boolean'))throw Error('Invalid workflows');
  async function call(name,a,context){
   if(name==='rig_get_account'){
-   if(!empty(a))fail('Controleer je aanvraag.');const gift=await allowance(context),cap=await videoConfig(context);
+   if(!empty(a))fail('Controleer je aanvraag.');
+   if(restricted){
+    const session=studioOnly?context.session:await api(context,'/api/session');
+    if(session?.userId!==context.userId||!Number.isSafeInteger(session.balanceCents)||typeof session.frozen!=='boolean'||session.currency!==undefined&&session.currency!=='EUR')throw Error('Invalid RIG wallet');
+    return textResult({balanceCents:session.balanceCents,currency:'EUR',frozen:session.frozen},
+     `Je RIG-saldo is ${money(session.balanceCents)}.${session.frozen?' Dit tegoed is geblokkeerd.':''}`);
+   }
+   const gift=await allowance(context),cap=await videoConfig(context);
    if(cap.ownerProvider){
     const wallet=await api(context,'/api/payments/balance');
     if(wallet?.mode!=='live'||wallet.currency!=='EUR'||!Number.isSafeInteger(wallet.balance)||wallet.balance<0||typeof wallet.frozen!=='boolean')throw Error('Invalid RIG wallet');
@@ -135,7 +159,7 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
   }
   if(name==='rig_get_capabilities'){
    if(!empty(a))fail('Controleer je aanvraag.');const cap=await videoConfig(context);
-   return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},cap.websiteOnly||toolNames?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. '+later:'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
+   return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!restricted&&!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},restricted?`Bereid je videobrief voor in ${assistantName}. Kies je bestanden, bekijk en bevestig de prijs en start je video in RIG Studio.`:cap.websiteOnly?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. Genereren vanuit ChatGPT volgt later.':'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
   }
   if(name==='rig_activate_invitation'){
    if(!exact(a,['code'])||!CODE.test(a.code||''))fail('Controleer je uitnodiging.');
@@ -182,6 +206,22 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
    const job=safeJob(value);
    return textResult(job,['queued','processing','submitting'].includes(job.state)?'Je video-opdracht is gestart. Controleer dezezelfde opdracht totdat hij klaar is.':job.state==='failed'?'De opdracht is niet gestart of mislukt. Controleer je tegoed.':'De opdrachtstatus moet worden gecontroleerd. Start geen nieuwe opdracht.');
   }
+  if(restricted&&(name==='rig_get_recent_generation'||name==='rig_get_generation')){
+   const latest=name==='rig_get_recent_generation';
+   if(latest?!empty(a):!exact(a,['jobId'])||!uuid(a.jobId))fail('Controleer je aanvraag.');
+   const path=latest?CHATGPT_JOB_STATUS:CHATGPT_JOB_STATUS+'/'+a.jobId;
+   const value=await api(context,path);
+   if(value?.job===null){
+    if(latest)return textResult({job:null},'Je hebt nog geen video-opdracht.');
+    fail('Deze video-opdracht is niet beschikbaar voor je account.');
+   }
+   const saved=publicJobSnapshot(value?.job);
+   if(!latest&&saved.id!==a.jobId)throw Error('Wrong job');
+   const job={jobId:saved.id,state:saved.state};
+   if(saved.failureCode)job.failureCode=saved.failureCode;
+   if(saved.hasVideo){job.videoUrl=studioOrigin+'/api/generations/'+saved.id+'/video';job.requiresAuthentication=true;}
+   return textResult(latest?{job}:job,saved.failureCode?jobFailureMessages[saved.failureCode]:'Dit is de laatst opgeslagen status van je RIG-opdracht.');
+  }
   if(name==='rig_get_recent_generation'){
    if(!empty(a))fail('Controleer je aanvraag.');const value=await api(context,'/api/generations/recent');
    if(value?.job===null)return textResult({job:null},'Je hebt nog geen video-opdracht.');
@@ -200,7 +240,7 @@ export function createRigMcp({authenticate,appOrigin,prepareFiles,issueApproval,
  }
  return async function handle(req){
   let url;try{url=new URL(req.url)}catch{return json({error:'Ongeldige aanvraag.'},400)}
-  if(req.method!=='POST'||url.origin!==appOrigin||url.pathname!=='/mcp'||url.search||url.hash)return json({error:'Niet gevonden.'},404);
+  if(req.method!=='POST'||url.origin!==appOrigin||url.pathname!=='/mcp'||url.search!==(studioOnly?DIRECTORY_MCP_QUERY:'')||url.hash)return json({error:'Niet gevonden.'},404);
   if(req.headers.get('origin')&&req.headers.get('origin')!==appOrigin)return json({error:'Aanvraag geweigerd.'},403);
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return rpcError(null,-32600,'JSON vereist.',415);
   let message;try{message=await boundedJson(req.body,32768)}catch{return rpcError(null,-32700,'Ongeldige JSON.',400)}

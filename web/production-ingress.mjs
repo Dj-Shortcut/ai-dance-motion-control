@@ -14,6 +14,7 @@ export default {async fetch(req,env){
   if(env.RIG_PRODUCTION_RELAY_ENABLED!=='yes'||env.RIG_PRODUCTION_BRIDGE_ORIGIN!==BRIDGE_ORIGIN||typeof env.CLOSED_VIDEO_SERVICE?.fetch!=='function'||['DB','PRODUCTION_DB','BUCKET','FAL_KEY','MOLLIE_API_KEY','MOLLIE_LIVE_API_KEY','RIG_MEDIA_SECRET','RIG_PRODUCTION_SITES_BRIDGE_KEY','GOOGLE_PLAY_SERVICE_ACCOUNT_JSON','RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY','RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON','RIG_OPENAI_IMAGES_KEY','RIG_PLAY_REVIEW_CREDENTIAL_SHA256'].some(k=>env[k]))return deny(503);
   const u=new URL(req.url),hook=u.pathname==='/api/payments/webhook',googleHook=u.pathname==='/api/payments/google-play/rtdn',input=provider.test(u.pathname),native=nativePath(u.pathname+u.search,req.method),connector=connectorEnabled(env)?connectorPath(u.pathname+u.search,req.method):null;
   if(u.origin!==BRIDGE_ORIGIN||u.username||u.password||u.hash||(hook||googleHook)&&(u.search||req.method!=='POST')||input&&(u.search||!['GET','HEAD'].includes(req.method))||!hook&&!googleHook&&!input&&!native&&!connector&&!sitesPath(u.pathname+u.search,req.method))return deny(404);
+  if(connector&&req.headers.has('origin')&&req.headers.get('origin')!==BRIDGE_ORIGIN)return deny(403);
   if(native&&req.headers.has('origin'))return deny(403);
   if(!hook&&!googleHook&&!input&&!native&&!connector&&req.method==='POST'&&req.headers.get('origin')!==SITE_ORIGIN)return deny(403);
   const ip=req.headers.get('cf-connecting-ip');

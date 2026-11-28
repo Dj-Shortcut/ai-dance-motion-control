@@ -1,9 +1,9 @@
 import ui from './rig-sites-ui-bundle.mjs';
-import {createRigMcp} from './rig-mcp.mjs';
+import {createRigMcp,DIRECTORY_MCP_QUERY} from './rig-mcp.mjs';
 import {createChatgptFilePreparer} from './rig-chatgpt-files.mjs';
 import {commerceDocument} from './commerce-documents.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
-import {handleNativeSiteLogin} from './native-sites-login.mjs';
+import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
 import {handleConnectorSiteLogin} from './connector-sites-login.mjs';
 import {signSitesBridgeRequest,sitesPath,sitesPaymentPath,sitesFinancePath,sitesAdministrationPath,sitesOwnerSecurityPath,sitesCustomerSecurityPath,sitesAccountServicePath,sitesStartPhotoPath,sitesTesterCodePath,sitesRequestBodyLimit,sitesPreparationWrite,sitesProtocolConfig} from './sites-bridge-protocol.mjs';
 
@@ -49,12 +49,6 @@ function androidPublicDocument(path,env){
 // Studio page only while the operator switch is on, both on the sign-in card
 // (visible before signing in) and under the Start screen intro. A build without
 // these exact anchors is served unchanged.
-const CONNECTOR_ANCHORS=['Inloggen met Google</button>','<p>Eén foto + één video = jouw nieuwe video.</p>'];
-const CONNECTOR_LINK='<a class="rig-connect-claude" href="/connect/claude" style="display:block;margin-top:10px;padding:8px 0;font-size:15px;color:#9de5bd">Koppel met Claude</a>';
-function connectorEntry(html,env){
- if(env.RIG_CONNECTOR_ENABLED!=='yes'||env.RIG_PRODUCTION_PAYMENTS_ENABLED!=='yes'||CONNECTOR_ANCHORS.some(anchor=>html.split(anchor).length!==2))return html;
- return CONNECTOR_ANCHORS.reduce((value,anchor)=>value.replace(anchor,anchor+CONNECTOR_LINK),html);
-}
 const STUDIO_TRACKING_PARAMS=new Set(['fbclid','utm_source','utm_medium','utm_campaign','utm_term','utm_content']);
 function studioQueryAllowed(url){
  if(!url.search)return true;
@@ -90,10 +84,25 @@ function safeResponse(response){
  return new Response(response.body,{status:response.status,headers});
 }
 
+// Add RIG's exact public install URL here once verified outside the publisher account.
+const verifiedRigPluginListings=Object.freeze([]);
+const connectLabels=Object.freeze({nl:'Koppel met ChatGPT',en:'Connect to ChatGPT',fr:'Connecter à ChatGPT'});
+function publicPluginListing(listings){
+ if(!Array.isArray(listings)||listings.length!==1||typeof listings[0]!=='string')return null;
+ const url=listings[0];
+ const match=/^https:\/\/chatgpt\.com\/(?:apps|plugins)\/([A-Za-z0-9][A-Za-z0-9_-]{0,127})(?:\/([A-Za-z0-9][A-Za-z0-9_-]{0,127}))?\/?$/.exec(url);
+ if(!match)return null;
+ const segments=match.slice(1).filter(Boolean);
+ if(segments.some(part=>/^(?:search|directory|docs|documentation|install|add|manage|settings|connect|categories|category|discover|featured)$/i.test(part)||/^(?:(?:plugin_)?asdk_app_sites_|appgprj_)/i.test(part)))return null;
+ if(segments.length===1&&segments[0].toLowerCase()==='app')return null;
+ return url;
+}
+
 // This Worker is deployed only through Sites. Its authenticated identity
 // header is supplied by Sites dispatch; the public Cloudflare relay accepts
 // only the HMAC signed requests constructed here, never this plain header.
-export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=createChatgptFilePreparer({fetchImpl})}={}){
+export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=createChatgptFilePreparer({fetchImpl}),verifiedPluginListings=verifiedRigPluginListings}={}){
+ const pluginListing=publicPluginListing(verifiedPluginListings);
  async function context(req,env){
   const identity=subject(req);if(!identity)return null;
   const selected=selectedBridge(env);if(!sitesProtocolConfig(selected))return null;
@@ -131,6 +140,11 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
  return {async fetch(req,env,execution){
   let url;try{url=new URL(req.url)}catch{return reject()}
   if(url.origin!==env.RIG_SITES_PRODUCER_ORIGIN)return reject();
+  if(url.pathname==='/.well-known/openai-apps-challenge'){
+   const token=env.RIG_OPENAI_APPS_CHALLENGE;
+   if(!['GET','HEAD'].includes(req.method)||url.search||typeof token!=='string'||token.length===0||token.length>512||/[^!-~]/.test(token))return reject(404);
+   return new Response(req.method==='HEAD'?null:token,{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+  }
   if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context:async(request,environment)=>{
    const ctx=await context(request,environment);await recordAccountActivity(request,environment,ctx,execution);return ctx;
   },readBytes,fetchImpl})??reject(404);
@@ -163,12 +177,16 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    if(language){const document=commerceDocument(url.pathname,language);if(document)return document;}
   }
   if(url.pathname==='/mcp'){
-   if(url.search)return reject(404);
-   const handler=createRigMcp({authenticate:r=>context(r,env),appOrigin:url.origin,prepareFiles,
+   const studioOnly=url.search===DIRECTORY_MCP_QUERY;
+   if(url.search&&!studioOnly)return reject(404);
+   const handler=createRigMcp({authenticate:r=>context(r,env),appOrigin:url.origin,studioOnly,
     qualities:env.RIG_EDIT_ENABLED==='yes'?['standard','pro','edit-standard']:['standard','pro'],
     workflows:[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false},...(env.RIG_EDIT_ENABLED==='yes'?[{id:'orchestra_edit',maxDurationSeconds:15,animalSingingVerified:false}]:[])],
-    issueApproval:async(ctx,quote)=>readJson(await ctx.request('/api/chatgpt/quote-approvals',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({quoteId:quote.quoteId})})),
-    consumeApproval:async(ctx,value)=>readJson(await ctx.request('/api/chatgpt/quote-approvals/consume',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(value)}))});
+    ...(studioOnly?{}:{
+     prepareFiles,
+     issueApproval:async(ctx,quote)=>readJson(await ctx.request('/api/chatgpt/quote-approvals',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({quoteId:quote.quoteId})})),
+     consumeApproval:async(ctx,value)=>readJson(await ctx.request('/api/chatgpt/quote-approvals/consume',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(value)}))
+    })});
    try{return await handler(req)}catch{return json({error:'RIG is tijdelijk niet beschikbaar.'},503)}
   }
   if(url.pathname.startsWith('/api/')){
@@ -225,9 +243,20 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   const android=url.pathname==='/android/';
   const path=android?'/android/index.html':url.pathname==='/'||url.pathname==='/multiuser/'?'/multiuser/index.html':url.pathname;
   let asset=uiFiles[path];if(typeof asset!=='string')return reject(404);
-  if(path==='/multiuser/index.html')asset=connectorEntry(asset,env);
   const type=path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';
-  return new Response(asset,{headers:{'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':(android?'payment=(self), ':'')+'publickey-credentials-create=(self), publickey-credentials-get=(self)','content-security-policy':"default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}});
+  let body=asset;
+  const showClaude=env.RIG_CONNECTOR_ENABLED==='yes'&&env.RIG_PRODUCTION_PAYMENTS_ENABLED==='yes';
+  if(path==='/multiuser/index.html'&&(pluginListing||showClaude)){
+   const lang=preferredLanguage(req.headers.get('accept-language'))??'nl';
+   const links=[];
+   if(pluginListing)links.push(`<a class="rig-connect-link" href="${pluginListing}" target="_blank" rel="noopener noreferrer" lang="${lang}">${connectLabels[lang]}</a>`);
+   if(showClaude){
+    const label={nl:'Koppel met Claude',en:'Connect to Claude',fr:'Connecter à Claude'}[lang];
+    links.push(`<a class="rig-connect-link" href="/connect/claude" lang="${lang}">${label}</a>`);
+   }
+   body=asset.replace('<!--rig-connect-signin-->',links.join('')).replace('<!--rig-connect-home-->',links.join(''));
+  }
+  return new Response(body,{headers:{'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':(android?'payment=(self), ':'')+'publickey-credentials-create=(self), publickey-credentials-get=(self)','content-security-policy':"default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}});
  }};
 }
 export default createRigSitesApp();
