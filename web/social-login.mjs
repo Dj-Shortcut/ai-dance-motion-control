@@ -5,13 +5,13 @@ import {clearSocialSessionCookie, clearSocialTransactionCookie, makeSocialSessio
 
 const text = {
   nl:{choose:'Kies hoe je wilt inloggen',methods:'Aanmeldmethoden',signin:'Inloggen met',link:'Koppel',logout:'Afmelden bij RIG',back:'Terug naar RIG',
-    confirm:'Bevestig met je apparaat',explain:'Voeg deze aanmeldmethode toe aan je huidige RIG-account.',device:'Gebruik de passkey van je huidige RIG-account. Heb je er nog geen, stel die dan eerst in bij Account in RIG.',
+    confirm:'Bevestig met je apparaat',explain:'Voeg deze aanmeldmethode toe aan je huidige RIG-account.',device:'Gebruik de passkey van je huidige RIG-account. Heb je er nog geen? Stel die in als je in RIG Studio de videoprijs bekijkt. Je video start pas als je die bevestigt.',
     unavailable:'Aanmelden is tijdelijk niet beschikbaar. Probeer straks opnieuw.',retry:'Aanmelden is niet gelukt. Begin opnieuw vanuit RIG.',signed:'Je bent al aangemeld. Je kunt een andere aanmeldmethode toevoegen bij Aanmeldmethoden.'},
   en:{choose:'Choose how to sign in',methods:'Sign-in methods',signin:'Sign in with',link:'Link',logout:'Sign out of RIG',back:'Back to RIG',
-    confirm:'Confirm with your device',explain:'Add this sign-in method to your current RIG account.',device:'Use the passkey for your current RIG account. If you need one, set it up under Account in RIG first.',
+    confirm:'Confirm with your device',explain:'Add this sign-in method to your current RIG account.',device:'Use the passkey for your current RIG account. If you need one, set it up when reviewing a video price in RIG Studio. Your video starts only when you confirm it.',
     unavailable:'Sign-in is temporarily unavailable. Try again later.',retry:'Sign-in did not finish. Start again from RIG.',signed:'You are already signed in. You can add another sign-in method under Sign-in methods.'},
   fr:{choose:'Choisissez comment vous connecter',methods:'Modes de connexion',signin:'Se connecter avec',link:'Associer',logout:'Se déconnecter de RIG',back:'Retour à RIG',
-    confirm:'Confirmer avec votre appareil',explain:'Ajoutez ce mode de connexion à votre compte RIG actuel.',device:'Utilisez la clé d’accès de votre compte RIG actuel. Si vous n’en avez pas, configurez-la d’abord sous Compte dans RIG.',
+    confirm:'Confirmer avec votre appareil',explain:'Ajoutez ce mode de connexion à votre compte RIG actuel.',device:'Utilisez la clé d’accès de votre compte RIG actuel. Si vous n’en avez pas, configurez-la en consultant le prix d’une vidéo dans RIG Studio. La création de la vidéo commence uniquement après votre confirmation.',
     unavailable:'La connexion est temporairement indisponible. Réessayez plus tard.',retry:'La connexion a échoué. Recommencez depuis RIG.',signed:'Vous êtes déjà connecté. Vous pouvez ajouter un autre mode de connexion sous Modes de connexion.'},
 };
 const labels = {google:'Google',apple:'Apple'};
@@ -110,7 +110,7 @@ async function lookup(action) {
 const signedAccount = ctx => Boolean(ctx && ['sites','social'].includes(ctx.authSource) &&
   typeof ctx.subjectHash === 'string' && hashPattern.test(ctx.subjectHash) && userPattern.test(ctx.userId ?? ''));
 
-export async function handleSocialLogin(req,env,{context,store,authorizeUrl=socialAuthorizeUrl,exchange=socialExchange}) {
+export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()=>false,authorizeUrl=socialAuthorizeUrl,exchange=socialExchange}) {
   const url = new URL(req.url), path = url.pathname, origin=url.origin;
   if (!path.startsWith('/auth/') || path === '/auth/link-proof.js') return null;
   const lang=language(req.headers.get('accept-language')), t=text[lang];
@@ -140,10 +140,11 @@ export async function handleSocialLogin(req,env,{context,store,authorizeUrl=soci
     const token=readSocialSessionCookie(cookieHeader);
     let result;
     try {
-      // Resolve only Sites here: two conflicting sessions must still be removable.
-      const hosted=await context(req,env,{allowSocial:false});
+      // The Sites dispatcher already authenticated its own login on this request.
+      // Logout must work independently of wallet reads and conflicting sessions.
+      const hosted=hasHostedLogin(req);
       if (token) await store('revoke',{token},null);
-      result=redirect(hosted?.authSource==='sites'?'/signout-with-chatgpt?return_to='+encodeURIComponent(back):back);
+      result=redirect(hosted?'/signout-with-chatgpt?return_to='+encodeURIComponent(back):back);
     } catch {
       // A retry needs the existing opaque token until the private store confirms
       // revocation. Local logout must not report an unconfirmed server change.

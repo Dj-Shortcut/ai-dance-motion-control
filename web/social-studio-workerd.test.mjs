@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {generateKeyPair,exportPKCS8} from 'jose';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
@@ -15,7 +16,7 @@ const env={RIG_CONNECTOR_ENABLED:'yes',RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_PRODUC
  RIG_PRODUCTION_SITES_BRIDGE_KEY:'ac'.repeat(32),RIG_SOCIAL_COOKIE_KEY:'be'.repeat(32),
  RIG_GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',RIG_GOOGLE_CLIENT_SECRET:'fixture',
  RIG_APPLE_CLIENT_ID:'dev.rig.example',RIG_APPLE_TEAM_ID:'ABCDEFGHIJ',RIG_APPLE_KEY_ID:'ABCDEFGHIJ',
- RIG_APPLE_PRIVATE_KEY:'-----BEGIN PRIVATE KEY-----\nYWJj\n-----END PRIVATE KEY-----'};
+ RIG_APPLE_PRIVATE_KEY:await exportPKCS8((await generateKeyPair('ES256',{extractable:true})).privateKey)};
 const bundled=await build({stdin:{resolveDir:new URL('.',import.meta.url).pathname,
  contents:"export {privateWorker as default} from './production-commerce-workerd-fixture.mjs'"},
  bundle:true,write:false,platform:'browser',format:'esm'});

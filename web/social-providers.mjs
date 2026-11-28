@@ -19,7 +19,12 @@ const providers = {
 const secureRandomToken = /^[A-Za-z0-9._~-]{22,128}$/;
 const pkceVerifier = /^[A-Za-z0-9._~-]{43,128}$/;
 const appleIdentifier = /^[A-Z0-9]{10}$/;
-const privatePem = /^-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PRIVATE KEY-----$/;
+// Validate the envelope type without embedding any key or certificate material.
+function pkcs8Envelope(value) {
+  if (typeof value !== 'string' || value.length > 4096) return false;
+  const match = /^-----BEGIN ([A-Z ]+)-----\n([A-Za-z0-9+/=\n]+)\n-----END \1-----$/.exec(value.trim().replaceAll('\r\n','\n'));
+  return match?.[1] === 'PRIVATE KEY';
+}
 const defaultFetch = (url, options) => globalThis.fetch(url, options);
 const cachedKeys = new WeakMap();
 
@@ -32,7 +37,7 @@ function configured(env, provider) {
   return provider === 'apple' && typeof env.RIG_APPLE_CLIENT_ID === 'string' &&
     /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9-]+)+$/.test(env.RIG_APPLE_CLIENT_ID) &&
     appleIdentifier.test(env.RIG_APPLE_TEAM_ID ?? '') && appleIdentifier.test(env.RIG_APPLE_KEY_ID ?? '') &&
-    typeof env.RIG_APPLE_PRIVATE_KEY === 'string' && privatePem.test(env.RIG_APPLE_PRIVATE_KEY.trim().replaceAll('\r\n','\n'));
+    pkcs8Envelope(env.RIG_APPLE_PRIVATE_KEY);
 }
 
 export function socialProviders(env) {

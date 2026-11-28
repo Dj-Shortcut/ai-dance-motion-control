@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {generateKeyPair,exportPKCS8} from 'jose';
 import assert from 'node:assert/strict';
 import {randomSocialToken,readSocialSessionCookie} from './social-transaction.mjs';
 import {handleSocialLogin,enabledSocialProviders} from './social-login.mjs';
@@ -7,14 +8,14 @@ const origin='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site', googl
 const env={RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_SITES_PROJECT_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',
   RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',RIG_PRODUCTION_BRIDGE_ORIGIN:'https://rig-api.shortcut-computerguy.workers.dev',RIG_PRODUCTION_SITES_BRIDGE_KEY:'4c'.repeat(32),RIG_SITES_PRODUCER_ORIGIN:origin,RIG_SOCIAL_COOKIE_KEY:'27'.repeat(32),
   RIG_GOOGLE_CLIENT_ID:googleId,RIG_GOOGLE_CLIENT_SECRET:'fixture',RIG_APPLE_CLIENT_ID:'dev.rig.example',
-  RIG_APPLE_TEAM_ID:'TEAM123456',RIG_APPLE_KEY_ID:'FICT123456',RIG_APPLE_PRIVATE_KEY:'-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----'};
+  RIG_APPLE_TEAM_ID:'TEAM123456',RIG_APPLE_KEY_ID:'FICT123456',RIG_APPLE_PRIVATE_KEY:await exportPKCS8((await generateKeyPair('ES256',{extractable:true})).privateKey)};
 const account={userId:'u-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',subjectHash:'a'.repeat(64),authSource:'sites'};
 const otherAccount={...account,subjectHash:'b'.repeat(64),userId:'u-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'};
 const token='rig_social_'+randomSocialToken();
 const submittedCode='code-test-private';
 const native='/native/signin?flow=2&challenge='+randomSocialToken()+'&state='+randomSocialToken();
 const claude='/connect/authorize?'+new URLSearchParams({client_id:'test-client',redirect_uri:'https://claude.ai/api/mcp/auth_callback',state:randomSocialToken(),code_challenge:randomSocialToken()});
-function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=false}={}) {
+function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=false,contextUnavailable=false}={}) {
   const cookies=new Map(),calls=[], issued=new Set();
   const f={ctx,calls,cookies,environment, lastAuth:null,
     header(){return [...cookies].map(([k,v])=>k+'='+v).join('; ');},
@@ -23,7 +24,8 @@ function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=fa
       if(originHeader!==null)h.set('origin',originHeader);
       if(form!==undefined){body=new URLSearchParams(form).toString();h.set('content-type','application/x-www-form-urlencoded');}
       const req=new Request(new URL(path,origin),{method,headers:h,body});
-      const result=await handleSocialLogin(req,environment,{context:async(_req,_env,options)=>{
+      const result=await handleSocialLogin(req,environment,{hasHostedLogin:()=>f.ctx?.authSource==='sites',context:async(_req,_env,options)=>{
+        if(contextUnavailable)throw Error('Wallet lookup unavailable');
         if(conflicting && options?.allowSocial!==false) throw Error('Conflicting sessions');
         return f.ctx;
       },store:async(action,data,context)=>{
@@ -192,4 +194,14 @@ test('a transient revocation failure preserves the token and an actionable retry
   recovered.cookies.set('__Host-rig-social-session',token);
   assert.equal((await recovered.api('/auth/signout',{method:'POST',form:{return_to:'/android/'}})).status,303);
   assert.equal(readSocialSessionCookie(recovered.header()),null);
+});
+
+test('a wallet outage cannot block hosted logout or revocation of a still-valid mixed login after direct sign-in was switched off',async()=>{
+  for(const localToken of [false,true]){
+    const f=fixture({ctx:account,contextUnavailable:true,environment:{...env,RIG_SOCIAL_LOGIN_ENABLED:'no'}});
+    if(localToken)f.cookies.set('__Host-rig-social-session',token);
+    const result=await f.api('/auth/signout',{method:'POST',form:{return_to:'/android/'}});
+    assert.equal(result.status,303);assert.equal(result.headers.get('location'),'/signout-with-chatgpt?return_to=%2Fandroid%2F');
+    assert.deepEqual(f.calls.map(c=>c.action),localToken?['revoke']:[]);assert.equal(readSocialSessionCookie(f.header()),null);
+  }
 });

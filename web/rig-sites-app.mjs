@@ -182,7 +182,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    return new Response(script,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }
   if(url.pathname.startsWith('/auth/')){
-   try{return await handleSocialLogin(req,env,{context,store:(action,data,ctx)=>socialStore(env,action,data,ctx),...socialProviderTransport})??reject(404)}
+   try{return await handleSocialLogin(req,env,{context,hasHostedLogin:request=>Boolean(subject(request)),store:(action,data,ctx)=>socialStore(env,action,data,ctx),...socialProviderTransport})??reject(404)}
    catch{return json({error:'Sign-in unavailable.'},503)}
   }
   if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context:async(request,environment)=>{
