@@ -69,6 +69,15 @@ test('the actual private worker reuses the same sponsored grant for signed app a
   assert.deepEqual(await (await call('bob','/api/sponsor-invitations/redeem',options)).json(),{state:'unavailable'});
   await f.db.prepare("INSERT INTO rig_ledger(event_id,user_id,delta) VALUES('fake-other-credit',?,5000)").bind(bob).run();assert.deepEqual(await (await call('bob','/api/video-config')).json(),{enabled:false});
   await f.db.prepare("INSERT INTO rig_frozen_accounts(user_id,reason) VALUES(?,'test')").bind(bob).run();assert.deepEqual(await (await call('bob')).json(),{userId:bob,balanceCents:5000,frozen:true});
+  const snapshot='/api/chatgpt/job-status';
+  assert.equal((await worker.fetch(new Request(origin+snapshot),f.env)).status,404);
+  assert.equal((await call('bob',snapshot)).status,503);
+  assert.equal((await worker.fetch(await f.sign('alice',snapshot),{...f.env,RIG_CLOSED_VIDEO_ENABLED:'no'})).status,503);
+  assert.deepEqual(await(await call('alice',snapshot+'/missing')).json(),{job:null});
+  await f.db.prepare("INSERT INTO rig_ledger(event_id,user_id,delta) VALUES('test-spent',?,-500)").bind(alice).run();
+  assert.equal((await(await call('alice')).json()).balanceCents,0);
+  assert.deepEqual(await(await call('alice',snapshot)).json(),{job:null});
+  assert.equal(serviceCalls,0);
   const owned=await (await call('alice','/api/generations/recent')).json();assert.equal(owned.user,alice);assert.equal(owned.origin,origin);assert.equal(serviceCalls,1);
   const forged=await f.sign('bob','/api/generations/recent');forged.headers.set('oai-authenticated-user-id',alice);assert.equal((await worker.fetch(forged,f.env)).status,503);assert.equal(serviceCalls,1);
   // Explicit operator linking is separate from sign-in; only this exact

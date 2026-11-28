@@ -36,6 +36,8 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
 <p>${name} is verantwoordelijk voor de persoonsgegevens die RIG voor jouw account en dienstverlening gebruikt. Contact: ${contact}.</p>
 <h2>Wat RIG verwerkt</h2>
 <p>RIG gebruikt een accountidentificatie uit je ChatGPT-aanmelding, je gekozen media en omschrijving, technische opdrachtstatussen, betaal- en tegoedreferenties, je opgegeven klantland en factuurnaam en -adres, en berichten die je via de ondersteuning indient. Wanneer het aanmeldplatform je naam en e-mailadres doorgeeft, bewaart RIG deze bij je account, samen met je eerste bezoek en het moment waarop je voor het laatst actief was. Alleen de beheerder kan dit gebruikersoverzicht bekijken voor accountbeheer en ondersteuning; het is geen openbaar profiel. Een sessiecontrole geldt niet als een nieuwe login. RIG ontvangt geen bankwachtwoord of biometrische vingerafdruk.</p>
+<h2>De RIG-plug-in in ChatGPT</h2>
+<p>Als je de plug-in koppelt, kan ChatGPT op jouw verzoek bij RIG de gegevens van je eigen account opvragen. Afhankelijk van je vraag geeft RIG de beschikbare functies, tegoedgegevens of de status en het nummer van een video-opdracht terug. Voor een voltooide video kan RIG een beveiligde link teruggeven. Je schrijft je videobrief in ChatGPT. Je kiest de bestanden en bevestigt de generatie in RIG Studio.</p>
 <h2>Waarom en met wie</h2>
 <p>We gebruiken de noodzakelijke account-, bestel-, betaal- en mediagegevens om de overeenkomst met jou uit te voeren. Voor administratie bewaren we gegevens voor zover dat wettelijk verplicht is. Voor beveiliging, foutonderzoek en misbruikbestrijding gebruiken we noodzakelijke technische gegevens op basis van ons gerechtvaardigd belang bij een veilige dienst.</p>
 <p>OpenAI verzorgt de platformaanmelding en sitehosting; Cloudflare levert de private backend en opslag; Mollie verwerkt betalingen; Fal.ai verwerkt media voor de bevestigde generatie. RIG bewaart je facturen en de daarvoor noodzakelijke naam- en adresgegevens. Voor de boekhouding kunnen deze facturen in Accountable worden verwerkt. Bij ingeschakelde automatische overdracht verstuurt RIG de factuur met naam, adres en aankoopbedrag via Zoho Mail naar Accountable. Dit gebeurt pas nadat de verkoper zijn verzendkoppeling heeft ingesteld.</p>
@@ -98,8 +100,8 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
   }
   const [title,body]=(language==='nl'?pages:translatedPages.get(language)).get(path);
   const interactive=path==='/account/verwijderen';
-  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-21-v1':interactive?'rig-account-deletion-2026-11-20-v1':version;
-  const day=path==='/privacy'?21:interactive?20:9;
+  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-28-v1':interactive?'rig-account-deletion-2026-11-20-v1':version;
+  const day=path==='/privacy'?28:interactive?20:9;
   const documentDate=new Intl.DateTimeFormat({nl:'nl-BE',en:'en-GB',fr:'fr-BE'}[language],{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(Date.UTC(2026,10,day));
   const labels=navigation[language];
   const suffix=language==='nl'?'':'?lang='+language;

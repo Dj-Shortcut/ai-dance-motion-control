@@ -230,3 +230,8 @@ body.guided-flow{--mint:#8fe3b8;--muted:#a9b3b0;background:#101416;color:#eef2f0
 .rig-start-photo-dialog button:disabled { opacity: 0.55; cursor: default; }
 
 #ownerTesterCodes{min-width:0}#ownerTesterCodes>summary{font-size:16px}#ownerTesterCodes .finance-policy-note,#ownerTesterCodes .finance-status,#ownerTesterCodes .finance-field,#ownerTesterCodes small{font-size:14px;line-height:1.6}#ownerTesterCodes .finance-status{overflow-wrap:anywhere}#ownerTesterCodes [data-tester-code-value]{font:16px ui-monospace,monospace;min-width:0}#ownerTesterCodes .finance-section{min-width:0}#ownerTesterCodes button{font-size:16px;min-height:44px}
+
+.rig-connect-link{display:block;width:fit-content;max-width:100%;margin-inline:auto;padding:8px 4px;color:var(--muted);font-size:.875rem;text-underline-offset:.2em}
+.rig-connect-link:hover,.rig-connect-link:focus-visible{color:var(--mint)}
+.auth-card .rig-connect-link{margin-top:12px}
+#authLogin[hidden]+.rig-connect-link{display:none}
