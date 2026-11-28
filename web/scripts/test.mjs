@@ -12,10 +12,10 @@ const groups={
   'browser-recording-integrity','browser-frame-padding','browser-edit-dimensions','rig-mcp','rig-chatgpt-files','rig-sites-app','rig-plugin-link','build-rig-sites','closed-ui-artifact',
   'generation','invitation-render-budget','customer-security-client','rig-inline-inputs','rig-inline-assets','rig-inline-generation','rig-r2-delivery','rig-r2-inputs','payment','payment-body','payment-rejections','private-upload','provider-response','result-store',
   'price-estimate','price-preflight','media-binding','media-redirect','consent-assets','production-bridge-auth',
-  'credit-ledger-paging','webhook-bridge','webhook-worker','owner-fal-guard','closed-video-worker','sites-provider-relay','production-ingress'
+  'credit-ledger-paging','webhook-bridge','webhook-worker','owner-fal-guard','closed-video-worker','sites-provider-relay','production-ingress','connector-oauth'
  ],
  workerd:[
-  'native-auth-workerd','native-play-review-workerd','reviewer-credit-backing-workerd','account-service-requests-workerd','owner-test-credit-workerd','tester-credit-codes-workerd',
+  'native-auth-workerd','connector-oauth-workerd','native-play-review-workerd','reviewer-credit-backing-workerd','account-service-requests-workerd','owner-test-credit-workerd','tester-credit-codes-workerd',
   'google-play-credit-store-workerd','google-play-backing-workerd','google-play-fulfillment-store-workerd','google-play-license-test-funding-workerd','google-play-license-harness-workerd','google-play-foreign-cancelled-recovery-workerd','google-play-license-worker','google-play-commerce-workerd','google-play-accounting-workerd',
   'provider-admission-workerd','customer-security-workerd','video-drafts-workerd','router-rate-limit-workerd',
   'production-workflow-stores-workerd','production-workflow-client-workerd','workflow-runner-workerd','workflow-budget-workerd','workflow-http-workerd','funding-admission-workerd','funding-coverage-workerd','owner-funding-coverage-workerd','funding-production-boundary-workerd','funding-compression-workerd',

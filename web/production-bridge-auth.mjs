@@ -1,7 +1,7 @@
 // Production Sites identity: private payment Worker only, validated BEFORE
 // trusting a subject or request. Uses the same nonce and identity tables as
 // production video; never share these tables with the test database.
-import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesDigest,sitesHmac,sitesPaymentPath,sitesFinancePath,sitesAdministrationPath,sitesOwnerSecurityPath,sitesCustomerSecurityPath,sitesAccountServicePath,sitesInternalAccountActivityPath,sitesInternalNativeAuthorizationPath,sitesStartPhotoPath,sitesTesterCodePath,sitesPath,sitesRequestBodyLimit,sitesPreparationWrite} from './sites-bridge-protocol.mjs';
+import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesDigest,sitesHmac,sitesPaymentPath,sitesFinancePath,sitesAdministrationPath,sitesOwnerSecurityPath,sitesCustomerSecurityPath,sitesAccountServicePath,sitesInternalAccountActivityPath,sitesInternalNativeAuthorizationPath,sitesInternalConnectorAuthorizationPath,sitesStartPhotoPath,sitesTesterCodePath,sitesPath,sitesRequestBodyLimit,sitesPreparationWrite} from './sites-bridge-protocol.mjs';
 import {validateProductionTenant} from './production-tenant.mjs';
 import {isNativeTransport} from './native-passkey.mjs';
 import {createPreparationBudget,preparationRequestBytes,preparationDeniedResponse} from './preparation-budget.mjs';
@@ -10,6 +10,7 @@ const equals=(a,b)=>{if(a.length!==b.length)return false;let d=0;for(let i=0;i<a
 function allowed(path,method,allowGeneration,allowFinance,options){
  if(sitesInternalAccountActivityPath(path,method))return options.allowAccountActivity===true;
  if(sitesInternalNativeAuthorizationPath(path,method))return options.allowNativeAuthorization===true;
+ if(sitesInternalConnectorAuthorizationPath(path,method))return options.allowConnectorAuthorization===true;
  if(sitesOwnerSecurityPath(path,method))return options.allowSecurity===true;
  if(sitesCustomerSecurityPath(path,method))return options.allowCustomerSecurity===true;
  if(sitesAccountServicePath(path,method))return options.allowAccountService===true;

@@ -4,6 +4,7 @@ import {createChatgptFilePreparer} from './rig-chatgpt-files.mjs';
 import {commerceDocument} from './commerce-documents.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
 import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
+import {handleConnectorSiteLogin} from './connector-sites-login.mjs';
 import {signSitesBridgeRequest,sitesPath,sitesPaymentPath,sitesFinancePath,sitesAdministrationPath,sitesOwnerSecurityPath,sitesCustomerSecurityPath,sitesAccountServicePath,sitesStartPhotoPath,sitesTesterCodePath,sitesRequestBodyLimit,sitesPreparationWrite,sitesProtocolConfig} from './sites-bridge-protocol.mjs';
 
 const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -44,6 +45,10 @@ function androidPublicDocument(path,env){
  }
  return null;
 }
+// Secondary action for the assistant connector. It is added to the served
+// Studio page only while the operator switch is on, both on the sign-in card
+// (visible before signing in) and under the Start screen intro. A build without
+// these exact anchors is served unchanged.
 const STUDIO_TRACKING_PARAMS=new Set(['fbclid','utm_source','utm_medium','utm_campaign','utm_term','utm_content']);
 function studioQueryAllowed(url){
  if(!url.search)return true;
@@ -143,6 +148,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   if(url.pathname.startsWith('/native/'))return await handleNativeSiteLogin(req,env,{context:async(request,environment)=>{
    const ctx=await context(request,environment);await recordAccountActivity(request,environment,ctx,execution);return ctx;
   },readBytes,fetchImpl})??reject(404);
+  if(url.pathname.startsWith('/connect/'))return await handleConnectorSiteLogin(req,env,{context,readBytes})??reject(404);
   const androidDocument=androidPublicDocument(url.pathname,env);
   if(androidDocument){
    if(!['GET','HEAD'].includes(req.method)||url.search)return reject(404);
@@ -236,13 +242,19 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   if(url.pathname==='/android/index.html')return reject(404);
   const android=url.pathname==='/android/';
   const path=android?'/android/index.html':url.pathname==='/'||url.pathname==='/multiuser/'?'/multiuser/index.html':url.pathname;
-  const asset=uiFiles[path];if(typeof asset!=='string')return reject(404);
+  let asset=uiFiles[path];if(typeof asset!=='string')return reject(404);
   const type=path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';
   let body=asset;
-  if(path==='/multiuser/index.html'&&pluginListing){
+  const showClaude=env.RIG_CONNECTOR_ENABLED==='yes'&&env.RIG_PRODUCTION_PAYMENTS_ENABLED==='yes';
+  if(path==='/multiuser/index.html'&&(pluginListing||showClaude)){
    const lang=preferredLanguage(req.headers.get('accept-language'))??'nl';
-   const link=`<a class="rig-connect-link" href="${pluginListing}" target="_blank" rel="noopener noreferrer" lang="${lang}">${connectLabels[lang]}</a>`;
-   body=asset.replace('<!--rig-connect-signin-->',link).replace('<!--rig-connect-home-->',link);
+   const links=[];
+   if(pluginListing)links.push(`<a class="rig-connect-link" href="${pluginListing}" target="_blank" rel="noopener noreferrer" lang="${lang}">${connectLabels[lang]}</a>`);
+   if(showClaude){
+    const label={nl:'Koppel met Claude',en:'Connect to Claude',fr:'Connecter à Claude'}[lang];
+    links.push(`<a class="rig-connect-link" href="/connect/claude" lang="${lang}">${label}</a>`);
+   }
+   body=asset.replace('<!--rig-connect-signin-->',links.join('')).replace('<!--rig-connect-home-->',links.join(''));
   }
   return new Response(body,{headers:{'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','permissions-policy':(android?'payment=(self), ':'')+'publickey-credentials-create=(self), publickey-credentials-get=(self)','content-security-policy':"default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}});
  }};
