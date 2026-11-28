@@ -15,4 +15,9 @@
     <string name="pair_need_both">Choose both files.</string>
     <string name="pair_format">Check both sources. Each video clip must be 3 to 30 seconds, with a maximum of 30 seconds in total.</string>
     <string name="pair_insufficient">A %1$d-second video costs %2$s. Your RIG balance is too low.</string>
+    <string name="pair_three_seconds">Choose a video clip of at least 3 seconds.</string>
+    <string name="pair_review_files">Check both files before continuing.</string>
+    <string name="pair_need_photo_a">This account needs a photo for source A. Choose a photo to continue.</string>
+    <string name="pair_need_video_b">This account needs a video for source B. Choose a video to continue.</string>
+    <string name="pair_account_choice">Your account can combine a photo with a video. Review your clip before checking the price.</string>
 </resources>

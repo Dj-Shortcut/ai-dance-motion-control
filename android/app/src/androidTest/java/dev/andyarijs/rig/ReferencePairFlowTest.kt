@@ -62,7 +62,11 @@ class ReferencePairFlowTest : DutchRigUiTest() {
             val continuation = first == "video" && second == "image"
             val submissions = AtomicInteger()
             val draftSaved = AtomicInteger()
-            NativeViewModelFixture(funding = "sponsored", qualities = listOf(REFERENCE_PAIR),
+            NativeViewModelFixture(funding = "credits", qualities = listOf(REFERENCE_PAIR),
+                credentialAssertion = { _, challenge ->
+                    assertEquals("mock-public-challenge", challenge.getString("challenge"))
+                    JSONObject().put("id","fixture-device-assertion")
+                },
                 assessPhoto = { _, _, _ -> error("An arbitrary source must not trigger person detection") },
                 download = { request ->
                     val path = request.url.encodedPath
@@ -105,7 +109,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         }
                         200 to JSONObject().put("id",quoteId).put("quality",REFERENCE_PAIR)
                             .put("durationSeconds",seconds).put("billedSeconds",seconds).put("approvalToken","a".repeat(43))
-                            .put("idempotencyKey","intent-1").put("funding","sponsored")
+                            .put("idempotencyKey","intent-1").put("funding","credits")
                             .put("priceCents", if (seconds == 5) 186 else 285).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
                     }
                     "/video-drafts" -> {
@@ -116,7 +120,19 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         draftSaved.incrementAndGet()
                         201 to JSONObject().put("saved", true).put("expiresAt", System.currentTimeMillis() + 60_000)
                     }
+                    "/security" -> 200 to JSONObject().put("configured",true)
+                    "/security/verification/options" -> {
+                        val operation = request.json()
+                        assertEquals("customer-generation", operation.getString("operation"))
+                        val confirmation = operation.getJSONObject("payload")
+                        assertEquals(quoteId, confirmation.getString("quoteId"))
+                        assertEquals(TEMPORARY_TRANSFER, confirmation.getString("transferConsent"))
+                        200 to JSONObject().put("challengeId","fixture-verified").put("publicKey",JSONObject().put("challenge","mock-public-challenge"))
+                    }
                     "/generations" -> {
+                        val verification = request.json().getJSONObject("verification")
+                        assertEquals("fixture-verified", verification.getString("challengeId"))
+                        assertEquals("fixture-device-assertion", verification.getJSONObject("credential").getString("id"))
                         assertEquals(TEMPORARY_TRANSFER, request.json().getString("transferConsent"))
                         assertEquals(1, submissions.incrementAndGet())
                         202 to JSONObject().put("id", jobId).put("state", "queued")

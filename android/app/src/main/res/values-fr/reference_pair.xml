@@ -15,4 +15,9 @@
     <string name="pair_need_both">Choisissez les deux fichiers.</string>
     <string name="pair_format">Vérifiez les deux sources. Chaque extrait vidéo doit durer entre 3 et 30 secondes, pour un total de 30 secondes maximum.</string>
     <string name="pair_insufficient">Une vidéo de %1$d secondes coûte %2$s. Votre solde RIG est insuffisant.</string>
+    <string name="pair_three_seconds">Choisissez un extrait vidéo de 3 secondes minimum.</string>
+    <string name="pair_review_files">Vérifiez les deux fichiers avant de continuer.</string>
+    <string name="pair_need_photo_a">Ce compte nécessite une photo pour la source A. Choisissez une photo pour continuer.</string>
+    <string name="pair_need_video_b">Ce compte nécessite une vidéo pour la source B. Choisissez une vidéo pour continuer.</string>
+    <string name="pair_account_choice">Votre compte peut combiner une photo et une vidéo. Vérifiez votre extrait avant de consulter le prix.</string>
 </resources>

@@ -15,4 +15,9 @@
     <string name="pair_need_both">Kies beide bestanden.</string>
     <string name="pair_format">Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden.</string>
     <string name="pair_insufficient">Een video van %1$d seconden kost %2$s. Je hebt hiervoor te weinig RIG-tegoed.</string>
+    <string name="pair_three_seconds">Kies een videofragment van minstens 3 seconden.</string>
+    <string name="pair_review_files">Controleer de twee bestanden voor je verdergaat.</string>
+    <string name="pair_need_photo_a">Dit account heeft voor bron A een foto nodig. Kies een foto om verder te gaan.</string>
+    <string name="pair_need_video_b">Dit account heeft voor bron B een video nodig. Kies een video om verder te gaan.</string>
+    <string name="pair_account_choice">Je account kan een foto met een video combineren. Controleer je fragment voordat je de prijs opvraagt.</string>
 </resources>

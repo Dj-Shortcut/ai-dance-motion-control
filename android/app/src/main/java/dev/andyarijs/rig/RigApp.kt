@@ -180,7 +180,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         }
                     }
                     val enabled = !s.busy && (s.pendingSubmission || when (s.step) {
-                        1 -> s.subject != null && s.motion != null
+                        1 -> s.subject != null && s.motion != null && !s.needsLegacyPhoto && !s.needsLegacyVideo
                         2 -> s.placementAvailable && s.fragmentIssue == null
                         3 -> s.prompt.isNotBlank() && s.placementAvailable
                         else -> true
@@ -262,6 +262,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                             { uri, ms -> if (!s.paired) model.playbackFrame(uri, ms) },
                             { ownPicker.launch(arrayOf("image/*", "video/*")) }, s.subjectCrop,
                             if (!s.paired && s.subject?.isVideo == false && !s.busy) ({ crop = "subject" }) else null)
+                        if (s.needsLegacyPhoto) Text(rigString(R.string.pair_need_photo_a), color = Muted)
                         if (dancePhotoCheck != null) DancePhotoAdvice(dancePhotoCheck)
                         val showEditPhoto = s.startPhotoOffer.canEdit && s.subject?.isVideo == false
                         if (s.startPhotoOffer.canCreate || showEditPhoto) {
@@ -274,15 +275,17 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                                 }
                             }
                         }
-                        if (!s.paired && s.subject?.isVideo == true) Text(rigString(R.string.screen_pause_to_select), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        if (!s.paired && !s.needsLegacyPhoto && s.subject?.isVideo == true) Text(rigString(R.string.screen_pause_to_select), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(20.dp))
                         MediaCard(rigString(if (s.paired) R.string.pair_source_b else R.string.rig_reference_video), s.motion, s.startMs, { _, _ -> },
                             { motionPicker.launch(if (s.paired) arrayOf("image/*", "video/*") else arrayOf("video/*")) }, s.motionCrop)
-                        if (!s.prompted && !s.paired) ClipControls(s, model::timing)
+                        if (s.needsLegacyVideo) Text(rigString(R.string.pair_need_video_b), color = Muted)
+                        if (!s.prompted && !s.paired && !s.needsLegacyVideo) ClipControls(s, model::timing)
                         TextButton(onClick = { options = true }, modifier = Modifier.padding(vertical = 12.dp)) { Text(rigString(R.string.screen_more_actions)) }
                     }
                     2 -> {
                         Progress(2)
+                        if (s.legacyPairSelection) Text(rigString(R.string.pair_account_choice), color = Muted)
                         if (s.paired) {
                             PageTitle(rigString(R.string.pair_settings), rigString(R.string.pair_settings_help), { model.step(1) })
                             listOf(s.subject, s.motion).forEachIndexed { i, source ->
@@ -293,7 +296,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                                     val other = if (i == 0) s.motion else s.subject
                                     val otherSeconds = if (i == 0) s.sourceBSeconds else s.sourceASeconds
                                     MediaThumbnail(source, start, Modifier.fillMaxWidth().height(140.dp), if (i == 0) s.subjectCrop else s.motionCrop)
-                                    BoundedClipControls(source, start, length, 3, 30 - if (other?.isVideo == true) otherSeconds else 0) {
+                                    BoundedClipControls(source, start, length, 3, 30 - if (other?.isVideo == true) otherSeconds else 0, referencePair = true) {
                                         offset, seconds -> model.sourceTiming(i == 0, offset, seconds)
                                     }
                                 }
@@ -662,16 +665,17 @@ private fun AccountOverviewDialog(
 private fun ClipControls(s: RigScreenState, timing: (Long, Int) -> Unit) {
     s.motion?.let { motion ->
         BoundedClipControls(motion, s.startMs, s.duration, if (s.quality == "human-recast") 6 else 3,
-            maxClipSeconds(s.quality), s.fragmentIssue, timing)
+            maxClipSeconds(s.quality), s.fragmentIssue, referencePair = s.legacyPairSelection, timing = timing)
     }
 }
 
 @Composable
 private fun BoundedClipControls(source: NativeMediaSource, start: Long, duration: Int, minimum: Int, limit: Int,
-    issue: String? = null, timing: (Long, Int) -> Unit) {
+    issue: String? = null, referencePair: Boolean = false, timing: (Long, Int) -> Unit) {
     Text(issue?.let { rigMessage(it) } ?: rigString(R.string.screen_fragment_range, seconds(start), seconds(start + duration * 1000L)),
         color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
-    val maxStart = (source.durationMs - RigMediaLimits.exportLengthMs(duration)).coerceAtLeast(0)
+    val sourceLengthMs = if (referencePair) duration * 1000L else RigMediaLimits.exportLengthMs(duration)
+    val maxStart = (source.durationMs - sourceLengthMs).coerceAtLeast(0)
     Text(rigString(R.string.screen_start_time), color = Muted, fontSize = 12.sp)
     Slider(start.toFloat().coerceIn(0f, maxStart.toFloat()), { timing(it.toLong().coerceAtMost(maxStart), duration) },
         enabled = maxStart > 0, valueRange = 0f..maxStart.toFloat().coerceAtLeast(1f))

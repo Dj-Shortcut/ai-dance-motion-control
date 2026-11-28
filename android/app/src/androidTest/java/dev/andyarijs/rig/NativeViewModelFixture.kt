@@ -37,6 +37,7 @@ internal class NativeViewModelFixture(
     startPhotoOffer: JSONObject? = null,
     playConfig: JSONObject = JSONObject().put("enabled", false),
     private val playGateway: PlayStoreGateway? = null,
+    private val credentialAssertion: dev.andyarijs.rig.security.CredentialAssertion? = null,
     balanceCents: () -> Long = { 500L },
     respond: (Request) -> Pair<Int, JSONObject>,
 ) : Closeable {
@@ -95,7 +96,7 @@ internal class NativeViewModelFixture(
     fun recreate() {
         onMain {
             if (::model.isInitialized) disposeModel()
-            model = RigViewModel(app, repository, assessPhoto, playGateway)
+            model = RigViewModel(app, repository, assessPhoto, playGateway, credentialAssertion)
         }
         val expectedUser = store.session()?.userId
         awaitState { it.session?.userId == expectedUser && !it.busy }
