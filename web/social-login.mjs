@@ -1,6 +1,6 @@
 import {socialLoginCopy} from './social-login-ui.mjs';
 import {CONNECTOR_CLIENTS,connectorAuthorizationRequest} from './connector-oauth.mjs';
-import {socialPolicy} from './social-policy.mjs';
+import {connectorPolicy,socialPolicy} from './social-policy.mjs';
 import {sitesProtocolConfig} from './sites-bridge-protocol.mjs';
 import {socialProviders, socialAuthorizeUrl, socialExchange} from './social-providers.mjs';
 import {clearSocialSessionCookie, clearSocialTransactionCookie, makeSocialSessionCookie, makeSocialTransactionCookie,
@@ -50,7 +50,7 @@ export async function connectorSignInProviders(req,env,tx) {
 
 function pilotSignInReturn(back,env) {
   if (back==='/') return true;
-  if (env.RIG_CONNECTOR_ENABLED!=='yes' || !validReturn(back,productionSite)) return false;
+  if (connectorPolicy(env).mode!=='pilot' || !validReturn(back,productionSite)) return false;
   const url=new URL(back,productionSite);
   if (url.pathname!=='/connect/authorize') return false;
   const tx=connectorAuthorizationRequest(url.searchParams,{bridgeOrigin:env.RIG_PRODUCTION_BRIDGE_ORIGIN});
@@ -125,12 +125,12 @@ function form(path,label,back) {
   return '<form method="post" action="'+path+'">'+hidden+cleanup+'<button type="submit">'+label+'</button></form>';
 }
 
-export function socialSignInPage(lang, providers, back, {title=text[lang].choose, intro=''}={}) {
+export function socialSignInPage(lang, providers, back, {title=text[lang].choose, intro='',includeHosted=true}={}) {
   const signIn=text[lang].signin;
   const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
-  const choices='<a href="'+htmlEscape(hosted)+'">'+signIn+' ChatGPT</a>'+
+  const choices=(includeHosted?'<a href="'+htmlEscape(hosted)+'">'+signIn+' ChatGPT</a>':'')+
     providers.map(provider=>form('/auth/start/'+provider,signIn+' '+labels[provider],back)).join('');
-  return page(lang,title,(intro?'<p>'+htmlEscape(intro)+'</p>':'')+'<div class="signin-options">'+choices+'</div><p>'+socialLoginCopy(lang).returning+'</p>');
+  return page(lang,title,(intro?'<p>'+htmlEscape(intro)+'</p>':'')+'<div class="signin-options">'+choices+'</div>'+(includeHosted?'<p>'+socialLoginCopy(lang).returning+'</p>':''));
 }
 
 async function lookup(action) {

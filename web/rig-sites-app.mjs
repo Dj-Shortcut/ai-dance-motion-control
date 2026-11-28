@@ -5,7 +5,7 @@ import {commerceDocument} from './commerce-documents.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
 import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
 import {handleConnectorSiteLogin} from './connector-sites-login.mjs';
-import {socialPolicy} from './social-policy.mjs';
+import {connectorPolicy,socialPolicy} from './social-policy.mjs';
 import {enabledSocialProviders,handleSocialLogin} from './social-login.mjs';
 import {renderStudioSocialLogin} from './social-login-ui.mjs';
 import {readSocialSessionCookie} from './social-transaction.mjs';
@@ -123,7 +123,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   }
   return readJson(response,8192);
  }
- async function context(req,env,{allowSocial=true,signal,pilotAdmission=false}={}){
+ async function context(req,env,{allowSocial=true,signal,pilotAdmission=false,requirePilotAccount=false}={}){
   const identity=subject(req);
   const token=allowSocial&&enabledSocialProviders(env,{allowPilot:true}).length?readSocialSessionCookie(req.headers.get('cookie')):null;
   if(!identity&&!token)return null;
@@ -141,12 +141,12 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   }
   if(!identity&&!grant)return null;
   const subjectHash=hostedHash??grant.subjectHash;
-  if(pilotAdmission){
+  if(pilotAdmission||requirePilotAccount){
    // /api/session can initialize a first-time hosted account. A rollout check
    // must only read an existing mapping, even if another visitor opens the URL.
    const known=identity?await socialStore(env,'pilot-account',{},{subjectHash}):grant;
    if(!pilotUserId||known?.userId!==pilotUserId)throw Object.assign(Error('Pilot account unavailable'),{status:403});
-   return {userId:pilotUserId,subjectHash,authSource:identity?'sites':'social'};
+   if(pilotAdmission)return {userId:pilotUserId,subjectHash,authSource:identity?'sites':'social'};
   }
   const signer=identity?{subject:identity}:{verifiedSubjectHash:subjectHash};
   const request=async(path,options={})=>{
@@ -300,7 +300,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   let asset=uiFiles[path];if(typeof asset!=='string')return reject(404);
   const type=path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8';
   let body=asset;
-  const showClaude=env.RIG_CONNECTOR_ENABLED==='yes'&&env.RIG_PRODUCTION_PAYMENTS_ENABLED==='yes';
+  const showClaude=connectorPolicy(env).mode==='public'&&env.RIG_PRODUCTION_PAYMENTS_ENABLED==='yes';
   if(path==='/multiuser/index.html'&&(pluginListing||showClaude)){
    const lang=preferredLanguage(req.headers.get('accept-language'))??'nl';
    const links=[];

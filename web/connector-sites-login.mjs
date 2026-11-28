@@ -1,3 +1,4 @@
+import {connectorPolicy} from './social-policy.mjs';
 import {connectorSignInProviders,socialSignInPage} from './social-login.mjs';
 // Consent page for linking an assistant (Claude) to an existing RIG account.
 // It runs only on the Sites host, where the platform authenticates the account.
@@ -72,11 +73,12 @@ export async function handleConnectorSiteLogin(req,env,{context,readBytes}={}){
  const message=(title,help,status)=>page(lang,'<h1>'+t[title]+'</h1><p>'+t[help]+'</p>',{status});
  if(!['/connect/authorize','/connect/approve','/connect/claude'].includes(url.pathname))return null;
  // Off unless the operator enabled it for the live realm on this Site.
- if(env.RIG_CONNECTOR_ENABLED!=='yes'||env.RIG_PRODUCTION_PAYMENTS_ENABLED!=='yes')return message('notFound','retryLater',404);
+ const policy=connectorPolicy(env),pilot=policy.mode==='pilot';
+ if(policy.mode==='off'||env.RIG_PRODUCTION_PAYMENTS_ENABLED!=='yes')return message('notFound','retryLater',404);
  const bridgeOrigin=env.RIG_PRODUCTION_BRIDGE_ORIGIN;
  if(url.pathname==='/connect/claude'){
   const chosen=url.search===''?lang:/^\?lang=(nl|en|fr)$/.exec(url.search)?.[1];
-  if(req.method!=='GET'||!chosen||typeof bridgeOrigin!=='string')return message('notFound','retryLater',404);
+  if(pilot||req.method!=='GET'||!chosen||typeof bridgeOrigin!=='string')return message('notFound','retryLater',404);
   return guidePage(chosen,bridgeOrigin);
  }
  if(url.pathname==='/connect/authorize'){
@@ -84,13 +86,16 @@ export async function handleConnectorSiteLogin(req,env,{context,readBytes}={}){
   const tx=connectorAuthorizationRequest(url.searchParams,{bridgeOrigin});
   // No redirect on an invalid client or redirect: the error stays on RIG.
   if(!tx)return message('failed','retry',400);
-  let ctx;try{ctx=await context(req,env);}catch{return message('unavailable','retryLater',503);}
+  if(pilot && connectorRedirectKind(tx.redirectUri)!=='hosted')return message('notFound','retryLater',404);
+  let ctx;try{ctx=await context(req,env,{requirePilotAccount:pilot});}catch(err){return err?.status===403?message('notFound','retryLater',404):message('unavailable','retryLater',503);}
   if(!ctx){
    const back=url.pathname+url.search,providers=await connectorSignInProviders(req,env,tx);
-   if(providers.length)return socialSignInPage(lang,providers,back,{title:t.heading,intro:t.signinHelp});
+   if(providers.length)return socialSignInPage(lang,providers,back,{title:t.heading,intro:t.signinHelp,includeHosted:!pilot});
+   if(pilot)return message('notFound','retryLater',404);
    const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
    return page(lang,'<h1>'+t.signin+'</h1><p>'+t.signinHelp+'</p><a class="primary" href="'+escape(hosted)+'">'+t.withChatGPT+'</a>');
   }
+  if(pilot && (ctx.userId!==policy.pilotUserId || ctx.authSource!=='social'))return message('notFound','retryLater',404);
   if(ctx.session?.mode!=='live')return message('unavailable','retryLater',503);
   const kind=connectorRedirectKind(tx.redirectUri),host=new URL(tx.redirectUri).host;
   const reference=USER.test(ctx.userId||'')?'<p><small>'+t.accountReference+'</small><code class="account-reference">RIG-'+escape(ctx.userId.slice(2).toUpperCase())+'</code></p>':'';
@@ -102,8 +107,10 @@ export async function handleConnectorSiteLogin(req,env,{context,readBytes}={}){
  if([...params.keys()].some(key=>!CONNECTOR_CONSENT_FIELDS.includes(key)))return message('failed','retry',400);
  const tx=connectorAuthorizationRequest(params,{bridgeOrigin,requireResponseType:false});if(!tx)return message('failed','retry',400);
  try{
-  const ctx=await context(req,env);if(!ctx||ctx.session?.mode!=='live')return message('failed','retry',400);
-  const response=await ctx.request('/api/internal/connector-auth/authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({challenge:tx.challenge,clientId:tx.clientId,redirectUri:tx.redirectUri})});
+  const ctx=await context(req,env,{requirePilotAccount:pilot});
+  if(pilot && (ctx?.userId!==policy.pilotUserId || ctx?.authSource!=='social' || connectorRedirectKind(tx.redirectUri)!=='hosted'))return message('notFound','retryLater',404);
+  if(!ctx||ctx.session?.mode!=='live')return message('failed','retry',400);
+  const response=await ctx.request('/api/internal/connector-auth/authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({challenge:tx.challenge,clientId:tx.clientId,redirectUri:tx.redirectUri,...(pilot?{pilotUserId:policy.pilotUserId}:{})})});
   if(!response.ok){if(response.body)void response.body.cancel().catch(()=>{});return response.status===429?message('tooMany','wait',429):message('failed','retry',503);}
   const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBytes(response.body,2048))),now=Date.now();
   if(!validConnectorChallenge(value?.code)||!Number.isSafeInteger(value.expiresAt)||value.expiresAt<=now||value.expiresAt>now+CONNECTOR_CODE_TTL+30000)return message('unavailable','retryLater',503);

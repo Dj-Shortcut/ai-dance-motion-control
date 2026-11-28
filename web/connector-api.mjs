@@ -1,3 +1,4 @@
+import {connectorPolicy} from './social-policy.mjs';
 import {isChatgptJobStatus} from './chatgpt-job-status.mjs';
 // Public surface of the assistant connector, served by the private worker
 // behind the credential-free relay: OAuth discovery, registration, token and
@@ -54,11 +55,12 @@ async function form(req){
  const value={};for(const [key,item]of params){if(Object.hasOwn(value,key)||key.length>40)return null;value[key]=item;}
  return value;
 }
-export const connectorEnabled=env=>env?.RIG_CONNECTOR_ENABLED==='yes';
+export const connectorEnabled=env=>connectorPolicy(env).mode!=='off';
 
 export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}){
  const url=new URL(req.url),bridge=env.RIG_PRODUCTION_BRIDGE_ORIGIN,site=env.RIG_PRODUCTION_SITE_ORIGIN,kind=connectorPath(url.pathname+url.search,req.method);
  if(!connectorEnabled(env)||url.origin!==bridge||url.hash||url.username||url.password||!kind||typeof site!=='string')return json({error:'Niet gevonden.'},404);
+ const {pilotUserId}=connectorPolicy(env);
  const metadata=connectorMetadata({bridgeOrigin:bridge,siteOrigin:site});
  if(req.headers.has('origin')&&req.headers.get('origin')!==bridge)return json({error:'Aanvraag geweigerd.'},403);
  if(kind==='metadata')return json(url.pathname.endsWith('/oauth-authorization-server')?metadata.server:metadata.resource);
@@ -66,7 +68,7 @@ export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return protocolError('invalid_client_metadata');
   let data;try{data=JSON.parse(await text(req,4096));}catch{return protocolError('invalid_client_metadata');}
   const client=registerConnectorClient(data,{now});
-  return client?json(client,201):protocolError('invalid_redirect_uri');
+  return (client && (!pilotUserId || client.client_id==='rig-connector-hosted'))?json(client,201):protocolError('invalid_redirect_uri');
  }
  if(kind==='form'){
   const data=await form(req);if(!data)return protocolError('invalid_request');
@@ -74,8 +76,8 @@ export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}
   // An optional resource indicator may only name this exact MCP endpoint.
   if(data.resource!==undefined&&data.resource!==metadata.resource.resource)return protocolError('invalid_target');
   let result=null;
-  if(data.grant_type==='authorization_code')result=await exchangeConnectorCode(db,{code:data.code,codeVerifier:data.code_verifier,clientId:data.client_id,redirectUri:data.redirect_uri},{now});
-  else if(data.grant_type==='refresh_token')result=await refreshConnectorGrant(db,{refreshToken:data.refresh_token,clientId:data.client_id},{now});
+  if(data.grant_type==='authorization_code')result=await exchangeConnectorCode(db,{code:data.code,codeVerifier:data.code_verifier,clientId:data.client_id,redirectUri:data.redirect_uri},{now,pilotUserId});
+  else if(data.grant_type==='refresh_token')result=await refreshConnectorGrant(db,{refreshToken:data.refresh_token,clientId:data.client_id},{now,pilotUserId});
   else return protocolError('unsupported_grant_type');
   if(result?.error==='temporarily_unavailable')return json(result,429,{pragma:'no-cache','retry-after':'3600'});
   return result?json(result,200,{pragma:'no-cache'}):protocolError('invalid_grant');
@@ -83,7 +85,7 @@ export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}
  const challenge=()=>json({error:'Meld je aan bij RIG om verder te gaan.'},401,{'www-authenticate':connectorChallengeHeader(bridge)});
  const authorization=req.headers.get('authorization');
  if(typeof authorization!=='string'||!connectorAccessToken(authorization.slice(7)))return challenge();
- const grant=await authenticateConnectorGrant(db,authorization,{now});if(!grant)return challenge();
+ const grant=await authenticateConnectorGrant(db,authorization,{now,pilotUserId});if(!grant)return challenge();
  if(req.method!=='POST')return json({error:'Gebruik POST voor deze RIG-verbinding.'},405,{allow:'POST'});
  const context={userId:grant.userId,async request(path,options={}){
   const method=options.method??'GET';

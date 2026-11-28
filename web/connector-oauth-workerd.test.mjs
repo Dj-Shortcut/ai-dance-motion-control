@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare} from 'miniflare';
-import {signSitesBridgeRequest} from './sites-bridge-protocol.mjs';
-import {connectorPkceChallenge,CONNECTOR_ACCESS_TTL,CONNECTOR_REFRESH_TTL,refreshConnectorGrant,issueConnectorAuthorization} from './connector-oauth.mjs';
+import {signSitesBridgeRequest,sitesDigest} from './sites-bridge-protocol.mjs';
+import {connectorPkceChallenge,CONNECTOR_ACCESS_TTL,CONNECTOR_REFRESH_TTL,refreshConnectorGrant,issueConnectorAuthorization,exchangeConnectorCode} from './connector-oauth.mjs';
 import {CONNECTOR_TOOLS} from './connector-api.mjs';
 const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',BRIDGE='https://rig-api.shortcut-computerguy.workers.dev',PROJECT='appgprj_6aeec13b50448191b88da670dac8aa98',KEY='ad'.repeat(32),OWNER='u-32345678-1234-4123-8123-123456789abc';
 const CALLBACK='https://claude.ai/api/mcp/auth_callback',HOSTED='rig-connector-hosted';
@@ -232,4 +232,41 @@ test('all roots and rotations share a hard retained-grant ceiling independent of
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS count FROM rig_connector_grants').first()).count,2048);
   assert.equal((await f.connect('bob')).scope,'rig.read');
  }finally{await f.dispose();}
+});
+
+test('the connector pilot serves only its nominated customer and permits revocation of previously issued tokens',async t=>{
+ const pilot='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const other='u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const f=await fixture({RIG_CONNECTOR_ENABLED:'pilot',RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:pilot});t.after(()=>f.dispose());
+ const verifier='v'.repeat(43),challenge=await connectorPkceChallenge(verifier);
+ const ask={challenge,clientId:HOSTED,redirectUri:CALLBACK,pilotUserId:pilot};
+ const internal='/api/internal/connector-auth/authorize';
+ const identities={};
+ for(const [subject,userId] of [['selected',pilot],['other',other]]){
+  const subjectHash=await sitesDigest(new TextEncoder().encode(PROJECT+'\0'+subject));
+  identities[subject]={siteId:PROJECT,userId,subjectHash};
+  await f.db.prepare('INSERT INTO rig_sites_identities VALUES(?,?,?,?)').bind(PROJECT,subjectHash,userId,Date.now()).run();
+ }
+ assert.equal((await f.signed(internal,ask,'other')).status,404);
+ const count=()=>f.db.prepare('SELECT COUNT(*) AS n FROM rig_sites_identities').first('n');
+ const before=await count();
+ assert.equal((await f.signed(internal,ask,'unregistered')).status,401);
+ assert.equal(await count(),before);
+ assert.ok(!(await f.signed(internal,{...ask,pilotUserId:other},'selected')).ok);
+ assert.ok(!(await f.signed(internal,{challenge,clientId:HOSTED,redirectUri:CALLBACK},'selected')).ok);
+ const permitted=await f.signed(internal,ask,'selected');assert.equal(permitted.status,201);
+ // Make real codes/grants for the other account under the normal public policy,
+ // then present them through the pilot's live-equivalent endpoints.
+ const issue=()=>issueConnectorAuthorization(f.db,{...identities.other,challenge,clientId:HOSTED,redirectUri:CALLBACK});
+ const first=await issue(),second=await issue();
+ const pair=await exchangeConnectorCode(f.db,{code:first.code,codeVerifier:verifier,clientId:HOSTED,redirectUri:CALLBACK});
+ assert.ok(pair?.access_token);
+ const exchange=code=>f.post('/oauth/token',{grant_type:'authorization_code',client_id:HOSTED,code_verifier:verifier,redirect_uri:CALLBACK,code});
+ assert.equal((await exchange(second.code)).status,400);
+ assert.equal((await f.post('/oauth/token',{grant_type:'refresh_token',client_id:HOSTED,refresh_token:pair.refresh_token})).status,400);
+ assert.equal((await f.mcp(pair.access_token,'tools/list')).status,401);
+ assert.equal((await f.post('/oauth/revoke',{token:pair.refresh_token})).status,200);
+ assert.equal(await f.db.prepare('SELECT COUNT(*) AS n FROM rig_connector_grants WHERE user_id=? AND revoked_at IS NOT NULL').bind(other).first('n'),1);
+ const own=await exchange((await permitted.json()).code);assert.equal(own.status,200);
+ const tokens=await own.json();assert.equal((await f.mcp(tokens.access_token,'tools/list')).status,200);
 });

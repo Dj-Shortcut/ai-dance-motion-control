@@ -148,8 +148,8 @@ test('anonymous Studio customer can use either provider, return to the same wall
 
 test('one pilot links with a passkey, signs out, signs in with Google from Claude, then separately consents to reading the same wallet',async t=>{
  const pilot='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',hosted='hosted-test-customer';
- const settings={RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:pilot};
- const page='<html><!--rig-direct-signin--><!--rig-signin-methods--></html>';
+ const settings={RIG_CONNECTOR_ENABLED:'pilot',RIG_SOCIAL_LOGIN_ENABLED:'pilot',RIG_SOCIAL_PILOT_USER_ID:pilot};
+ const page='<html><!--rig-direct-signin--><!--rig-signin-methods--><!--rig-connect-home--><!--rig-connect-signin--></html>';
  const {request,relay,db,cookies,formHeaders}=await studioFixture(t,{settings,uiFiles:{'/multiuser/index.html':page,'/android/index.html':page},
   googleSubject:code=>code==='wrong-google-account'?'unlinked-google-account':'known-google-account'});
  const hash=await sitesDigest(new TextEncoder().encode(project+'\0'+hosted));
@@ -159,14 +159,21 @@ test('one pilot links with a passkey, signs out, signs in with Google from Claud
  const count=async table=>(await db.prepare('SELECT COUNT(*) AS n FROM '+table).first()).n;
  for(const path of ['/','/android/']){
   const r=await request(path);assert.equal(r.status,200);
-  assert.doesNotMatch(await r.text(),/id="rigDirectLogin"|action="\/auth\/start|href="\/auth\/methods/);
+  assert.doesNotMatch(await r.text(),/rig-connect-link|href="\/connect\/claude"|id="rigDirectLogin"|action="\/auth\/start|href="\/auth\/methods/);
  }
  const verifier='v'.repeat(43),challenge=await nativePkceChallenge(verifier),state='s'.repeat(43);
  const claudeParams=new URLSearchParams({client_id:'rig-connector-hosted',redirect_uri:'https://claude.ai/api/mcp/auth_callback',
   code_challenge:challenge,state,response_type:'code',code_challenge_method:'S256',scope:'rig.read',resource:bridge+'/mcp'});
  const claudePath='/connect/authorize?'+claudeParams;
  const nativeParams=new URLSearchParams({flow:'app-link-v1',state,challenge});
- for(const path of [claudePath,'/native/signin?'+nativeParams]){
+ for(const path of [claudePath,'/connect/claude'])assert.equal((await request(path)).status,404);
+ for(const who of ['unknown-visitor',hosted]){
+  const session={'oai-authenticated-user-id':who};
+  assert.equal((await request(claudePath,{headers:session})).status,404);
+  const fields=new URLSearchParams([...claudeParams].filter(([key])=>['client_id','redirect_uri','code_challenge','state'].includes(key)));
+  assert.ok(!(await request('/connect/approve',{method:'POST',headers:{...formHeaders,...session},body:fields})).ok);
+ }
+ for(const path of ['/native/signin?'+nativeParams]){
   const entry=await request(path);
   assert.equal(entry.status,200);
   const chooser=JSDOM.fragment(await entry.text());
@@ -216,7 +223,7 @@ test('one pilot links with a passkey, signs out, signs in with Google from Claud
  const entry=await request(claudePath,{headers:{cookie:ticket}});
  assert.equal(entry.status,200);
  const chooser=JSDOM.fragment(await entry.text());
- assert.ok(chooser.querySelector('a[href^="/signin-with-chatgpt?return_to="]'));
+ assert.equal(chooser.querySelector('a[href^="/signin-with-chatgpt?return_to="]'),null);
  const start=chooser.querySelector('form[action="/auth/start/google"]');
  assert.ok(start);assert.equal(chooser.querySelector('form[action="/auth/start/apple"],form[action="/connect/approve"]'),null);
  const returnTo=start.elements.namedItem('return_to').value;assert.equal(returnTo,claudePath);
