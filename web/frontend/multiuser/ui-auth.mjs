@@ -16,6 +16,13 @@ function validTrialDraft(raw){
   return d.mainSelection===null||exact(d.mainSelection,['time','crop'])&&(d.mainSelection.time===null||finite(d.mainSelection.time))&&crop(d.mainSelection.crop);
  }catch{return false;}
 }
+export function clearTrialDraft(browser,userId) {
+  if (typeof userId!=='string'||!USER.test(userId)) return;
+  const key='rig-user:'+userId+':'+TRIAL_KEY;
+  for (const name of ['localStorage','sessionStorage']) {
+    try { browser[name]?.removeItem(key); } catch { /* Storage can be disabled independently. */ }
+  }
+}
 export async function prepareBoundUi({auth,browser}) {
   const response=await auth.api('/api/session');
   let body;try{body=await response.json()}catch{throw Error('Aanmelding kon niet worden gecontroleerd.');}
@@ -28,7 +35,7 @@ export async function prepareBoundUi({auth,browser}) {
   let draftLocal=null;try{const candidate=browser.localStorage;if(['getItem','setItem','removeItem'].every(key=>typeof candidate?.[key]==='function'))draftLocal=candidate;}catch{}
   const draftKey=prefix+TRIAL_KEY;
   const draftAllowed=key=>{check(epoch);if(key!==TRIAL_KEY)throw Error('Alleen proefvervolgmetadata kan hier bewaard worden.');};
-  const removeDraft=()=>{try{browser.localStorage?.removeItem(draftKey);}catch{}try{storage.removeItem(draftKey);}catch{}};
+  const removeDraft=()=>clearTrialDraft(browser,userId);
   const draftStorage={
     getItem(key){
       draftAllowed(key);let value,target=draftLocal??storage;

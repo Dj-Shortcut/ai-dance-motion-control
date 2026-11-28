@@ -68,7 +68,7 @@ export async function handleSocialStoreRequest(req,env) {
       const session = await resolveSocialSession(live.DB,{...options,token:input.token});
       return session ? reply(session) : reply({error:'invalid_session'},401);
     }
-    await revokeSocialSession(live.DB,{...options,token:input.token});
-    return reply({revoked:true});
+    const revokedUserId=await revokeSocialSession(live.DB,{...options,token:input.token});
+    return reply(revokedUserId ? {revoked:true,userId:revokedUserId} : {revoked:true});
   } catch { return unavailable(); }
 }

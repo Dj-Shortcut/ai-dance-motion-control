@@ -81,3 +81,15 @@ test('session cookie carries only the opaque native-independent token and has a 
   assert.throws(()=>makeSocialSessionCookie(token+'; Domain=other'));
   assert.equal(readSocialSessionCookie(pair(clearSocialSessionCookie())),null);
 });
+
+
+test('hosted signout receipts bind a single account and local return to the origin for five minutes',async()=>{
+  const receipt={phase:'signedOut',userId:'u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',returnTo:'/android/'};
+  const header=pair(await make(receipt));
+  assert.ok(!header.includes(receipt.userId));
+  assert.deepEqual(await read(header,'signedOut'),receipt);
+  assert.equal(await read(header,'signedOut',now+300000),null);
+  assert.equal(await readSocialTransactionCookie(env,'https://another.example',header,'signedOut',{now}),null);
+  assert.equal(await read(header.replace('signed-out=','complete='),'complete'),null);
+  for(const bad of [{returnTo:'https://another.example'},{userId:'another'},{code:'extra'}])await assert.rejects(make({...receipt,...bad}));
+});

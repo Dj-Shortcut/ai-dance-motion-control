@@ -1,6 +1,8 @@
 import test from 'node:test';
 import {generateKeyPair,exportPKCS8} from 'jose';
 import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {finishSignout} from './frontend/multiuser/social-signout-cleanup.mjs';
 import {randomSocialToken,readSocialSessionCookie} from './social-transaction.mjs';
 import {handleSocialLogin,enabledSocialProviders} from './social-login.mjs';
 
@@ -15,7 +17,7 @@ const token='rig_social_'+randomSocialToken();
 const submittedCode='code-test-private';
 const native='/native/signin?flow=2&challenge='+randomSocialToken()+'&state='+randomSocialToken();
 const claude='/connect/authorize?'+new URLSearchParams({client_id:'test-client',redirect_uri:'https://claude.ai/api/mcp/auth_callback',state:randomSocialToken(),code_challenge:randomSocialToken()});
-function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=false,contextUnavailable=false}={}) {
+function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=false,contextUnavailable=false,revokeId=null}={}) {
   const cookies=new Map(),calls=[], issued=new Set();
   const f={ctx,calls,cookies,environment, lastAuth:null,
     header(){return [...cookies].map(([k,v])=>k+'='+v).join('; ');},
@@ -32,7 +34,7 @@ function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=fa
         calls.push({action,data,context});
         if(storeUnavailable)throw Object.assign(Error('Service unavailable.'),{status:503});
         if(action==='link-options')return {publicKey:{challenge:'fixture-challenge'}};
-        if(action==='revoke')return {revoked:true};
+        if(action==='revoke')return {revoked:true,...revokeId&&{userId:revokeId}};
         assert.equal(action,'session');
         if(context && data.verification?.id!=='valid-passkey')throw Error('device rejected');
         return {userId:(context??account).userId,subjectHash:(context??account).subjectHash,...(context?{linked:true}:{token})};
@@ -203,5 +205,78 @@ test('a wallet outage cannot block hosted logout or revocation of a still-valid 
     const result=await f.api('/auth/signout',{method:'POST',form:{return_to:'/android/'}});
     assert.equal(result.status,303);assert.equal(result.headers.get('location'),'/signout-with-chatgpt?return_to=%2Fandroid%2F');
     assert.deepEqual(f.calls.map(c=>c.action),localToken?['revoke']:[]);assert.equal(readSocialSessionCookie(f.header()),null);
+  }
+});
+
+
+test('confirmed signout from Studio or sign-in methods removes only the revoked account trial and preserves owned jobs',async()=>{
+  for (const [entry,back] of [['/auth/signout?return_to=%2Fandroid%2F','/android/'],['/auth/methods','/']]) {
+    const f=fixture({ctx:{...account,authSource:'social'},revokeId:account.userId});
+    f.cookies.set('__Host-rig-social-session',token);
+    const first=await f.api(entry);
+    const dom=new JSDOM(await first.text(),{url:origin+entry});
+    try {
+      const form=dom.window.document.querySelector('form[action="/auth/signout"]');
+      const values=Object.fromEntries(new dom.window.FormData(form));
+      assert.equal(values.return_to,back);
+      const key=id=>'rig-user:'+id+':rig-trial-continuation:v1';
+      const jobs='rig-user:'+account.userId+':rig-generation-job';
+      const stores=[dom.window.localStorage,dom.window.sessionStorage];
+      for(const store of stores) {
+        store.setItem(key(account.userId),'mine');store.setItem(key(otherAccount.userId),'theirs');store.setItem(jobs,'owned job');
+      }
+      let next=null;
+      const browser={document:dom.window.document,localStorage:stores[0],sessionStorage:stores[1],location:{replace:url=>{next=url;}}};
+      finishSignout(browser);
+      assert.equal(next,null);
+      assert.equal(stores[0].getItem(key(account.userId)),'mine');
+      const response=await f.api('/auth/signout',{method:'POST',form:values});
+      assert.equal(response.status,200);
+      const done=new JSDOM(await response.text(),{url:origin+'/auth/signout'});
+      try {
+        assert.ok(done.window.document.querySelector('script[src="/auth/signout-cleanup.js"]'));
+        finishSignout({...browser,document:done.window.document});
+        assert.equal(next,origin+back);
+      } finally {done.window.close();}
+      for(const store of stores) {
+        assert.equal(store.getItem(key(account.userId)),null);
+        assert.equal(store.getItem(key(otherAccount.userId)),'theirs');
+        assert.equal(store.getItem(jobs),'owned job');
+      }
+    } finally {dom.window.close();}
+  }
+});
+
+test('failure, unrecognized tokens, conflict and caller-supplied identities never select a trial for cleanup',async()=>{
+  const form={return_to:'/',cleanup:'trial'};
+  for(const [f,payload,status] of [
+    [fixture({storeUnavailable:true}),form,503],
+    [fixture(),form,303],
+    [fixture({ctx:account,revokeId:otherAccount.userId,conflicting:true}),form,303],
+    [fixture({ctx:account,contextUnavailable:true}),form,303],
+    [fixture({revokeId:account.userId}),{...form,userId:otherAccount.userId},400]
+  ]){
+    f.cookies.set('__Host-rig-social-session',token);
+    const response=await f.api('/auth/signout',{method:'POST',form:payload});
+    assert.equal(response.status,status);
+    assert.doesNotMatch(await response.text(),/id="rigSignedOut"|signout-cleanup/);
+    assert.equal(f.cookies.has('__Host-rig-social-signed-out'),false);
+  }
+});
+
+test('hosted draft cleanup waits for the provider signout with an authenticated receipt and a signed-out browser',async()=>{
+  for(const stillSignedIn of [true,false]){
+    const f=fixture({ctx:account});
+    const confirmed=await f.api('/auth/signout',{method:'POST',form:{return_to:'/android/',cleanup:'trial'}});
+    assert.equal(confirmed.status,303);
+    assert.equal(confirmed.headers.get('location'),'/signout-with-chatgpt?return_to=%2Fauth%2Fsigned-out');
+    assert.ok(!f.header().includes(account.userId));
+    if(!stillSignedIn)f.ctx=null;
+    const final=await f.api('/auth/signed-out');
+    assert.equal(final.status,stillSignedIn?303:200);
+    const html=await final.text();
+    if(stillSignedIn)assert.doesNotMatch(html,/rigSignedOut/);
+    else assert.ok(html.includes('data-user-id="'+account.userId+'" href="/android/"'));
+    assert.equal((await f.api('/auth/signed-out')).status,303);
   }
 });

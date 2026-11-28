@@ -104,9 +104,20 @@ export async function resolveSocialSession(db, {siteId, token, protectedUserIds,
   return {expiresAt:row.expires_at, subjectHash:row.subject_hash, userId:row.user_id};
 }
 
-export async function revokeSocialSession(db, {siteId, token, now=Date.now()}={}) {
-  if (!validSiteAndTime(siteId, now) || typeof token !== 'string' || !tokenPattern.test(token)) return false;
-  const result = await db.prepare('DELETE FROM rig_social_sessions WHERE site_id=? AND token_hash=?')
-    .bind(siteId, await digest(token)).run();
-  return result.meta.changes === 1;
+export async function revokeSocialSession(db, {siteId, token, protectedUserIds, now=Date.now()}={}) {
+  if (!validSiteAndTime(siteId, now) || typeof token !== 'string' || !tokenPattern.test(token)) return null;
+  const hash=await digest(token);
+  // Find the owner and remove this token in the same transaction. An expired,
+  // replayed or foreign token must never select a browser draft for cleanup.
+  const [owner,removed]=await db.batch([
+    db.prepare(`SELECT i.user_id,i.subject_hash ${identityJoin}
+      JOIN rig_social_sessions s USING(site_id,provider,provider_subject_hash)
+      WHERE s.token_hash=? AND s.site_id=? AND s.created_at<=? AND s.expires_at>?`).bind(hash,siteId,now,now),
+    db.prepare('DELETE FROM rig_social_sessions WHERE site_id=? AND token_hash=?').bind(siteId,hash)
+  ]);
+  const row=owner.results[0];
+  if (removed.meta.changes!==1 || !row || !userIdPattern.test(row.user_id) ||
+      !validProtectedIds(protectedUserIds) || protectedUserIds.includes(row.user_id) ||
+      row.subject_hash===await playReviewSubject(row.user_id)) return null;
+  return row.user_id;
 }

@@ -43,8 +43,8 @@ test('simultaneous first sign-ins share one canonical identity and each gets its
   assert.deepEqual(await resolveSocialSession(db,{...policy,token:a.token}),
     {userId:a.userId,subjectHash:a.subjectHash,expiresAt:now+SOCIAL_SESSION_TTL});
   assert.equal(await resolveSocialSession(db,{...policy,token:a.token,siteId:'another-site'}),null);
-  assert.equal(await revokeSocialSession(db,{...policy,token:a.token,siteId:'another-site'}),false);
-  assert.equal(await revokeSocialSession(db,{...policy,token:a.token}),true);
+  assert.equal(await revokeSocialSession(db,{...policy,token:a.token,siteId:'another-site'}),null);
+  assert.equal(await revokeSocialSession(db,{...policy,token:a.token}),a.userId);
   assert.equal(await resolveSocialSession(db,{...policy,token:a.token}),null);
   assert.ok(await resolveSocialSession(db,{...policy,token:b.token,now:b.expiresAt-1}));
   assert.equal(await resolveSocialSession(db,{...policy,token:b.token,now:b.expiresAt}),null);
@@ -94,6 +94,8 @@ test('forbids privileged and store-review accounts, fails closed without policy 
   assert.equal(await resolveSocialSession(db,{...policy,protectedUserIds:promoted,token:fresh.token}),null);
   assert.equal(await beginSocialSession(db,{...google,protectedUserIds:promoted}),null);
   assert.equal(await db.prepare('SELECT COUNT(*) FROM rig_social_sessions').first('COUNT(*)'),1);
+  assert.equal(await revokeSocialSession(db,{...policy,token:fresh.token,protectedUserIds:promoted}),null);
+  assert.equal(await resolveSocialSession(db,{...policy,token:fresh.token}),null);
 });
 
 test('a failed session write rolls back both the identity and its alias',async t => {

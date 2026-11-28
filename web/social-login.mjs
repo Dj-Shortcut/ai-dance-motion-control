@@ -97,7 +97,8 @@ function validReturn(value,origin) {
 
 function form(path,label,back) {
   const hidden = back ? '<input type="hidden" name="return_to" value="'+htmlEscape(back)+'">' : '';
-  return '<form method="post" action="'+path+'">'+hidden+'<button type="submit">'+label+'</button></form>';
+  const cleanup=path==='/auth/signout' ? '<input type="hidden" name="cleanup" value="trial">' : '';
+  return '<form method="post" action="'+path+'">'+hidden+cleanup+'<button type="submit">'+label+'</button></form>';
 }
 
 async function lookup(action) {
@@ -120,6 +121,17 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
   if (origin!==productionSite || env.RIG_SITES_PRODUCER_ORIGIN!==origin) return failure(404);
   const choices=enabledSocialProviders(env);
   const cookieHeader=req.headers.get('cookie');
+  const cleanupPage=(userId,back)=>page(lang,t.logout,'<a id="rigSignedOut" data-user-id="'+userId+'" href="'+htmlEscape(back)+'">'+t.back+'</a><script src="/auth/signout-cleanup.js" defer></script>');
+  if (path==='/auth/signed-out') {
+    if (req.method!=='GET'||url.search) return failure(404);
+    const receipt=await readSocialTransactionCookie(env,origin,cookieHeader,'signedOut');
+    // The hosted sign-out has its own redirect. A cancelled or incomplete
+    // sign-out (including a newly signed-in account) must not erase a draft.
+    const result=receipt && !hasHostedLogin(req) && !readSocialSessionCookie(cookieHeader)
+      ? cleanupPage(receipt.userId,receipt.returnTo) : redirect(receipt?.returnTo ?? '/');
+    result.headers.append('set-cookie',clearSocialTransactionCookie('signedOut'));
+    return result;
+  }
   // An already issued local session can still be removed from this browser if
   // direct sign-in has been switched off or a provider's credentials changed.
   if (path==='/auth/signout') {
@@ -130,12 +142,13 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       return page(lang,t.logout,form('/auth/signout',t.logout,back)+backLink);
     }
     if (req.method!=='POST' || url.search || !strictOrigin(req,origin)) return failure(403);
-    let back='/';
+    let back='/', cleanup=false;
     try {
       if (req.body!==null) {
         const fields=await readForm(req,1024);
         back=fields.get('return_to');
-        if (!exact(fields,['return_to']) || !allowed(back)) return failure();
+        cleanup=fields.get('cleanup')==='trial';
+        if (!exact(fields,cleanup?['return_to','cleanup']:['return_to']) || !allowed(back)) return failure();
       }
     } catch { return failure(); }
     const token=readSocialSessionCookie(cookieHeader);
@@ -144,8 +157,25 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       // The Sites dispatcher already authenticated its own login on this request.
       // Logout must work independently of wallet reads and conflicting sessions.
       const hosted=hasHostedLogin(req);
-      if (token) await store('revoke',{token},null);
-      result=redirect(hosted?'/signout-with-chatgpt?return_to='+encodeURIComponent(back):back);
+      const hostedAccount=cleanup && hosted
+        ? context(req,env,{allowSocial:false,signal:AbortSignal.timeout(2000)}).catch(()=>null)
+        : null;
+      const revoked=token ? await store('revoke',{token},null) : null;
+      if (token && revoked?.revoked!==true) throw Error('Revocation unconfirmed');
+      const ctx=await hostedAccount;
+      const directId=userPattern.test(revoked?.userId ?? '') ? revoked.userId : null;
+      // A conflicting browser has no single active account. Never guess which
+      // person's draft to remove, even when both logins are being signed out.
+      const userId=hosted ? (signedAccount(ctx) && (!directId || directId===ctx.userId) ? ctx.userId : null) : directId;
+      const next=hosted?'/signout-with-chatgpt?return_to='+encodeURIComponent(back):back;
+      result=redirect(next);
+      if (cleanup && userId) {
+        if (!hosted) result=cleanupPage(userId,back);
+        else if (socialCookieReady(env)) {
+          const receipt=await makeSocialTransactionCookie(env,origin,{phase:'signedOut',userId,returnTo:back});
+          result=redirect('/signout-with-chatgpt?return_to=%2Fauth%2Fsigned-out',[receipt]);
+        }
+      }
     } catch {
       // A retry needs the existing opaque token until the private store confirms
       // revocation. Local logout must not report an unconfirmed server change.

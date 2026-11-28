@@ -101,7 +101,7 @@ test('anonymous Studio customer can use either provider, return to the same wall
  const allow=await request('/connect/approve',{method:'POST',headers:{...formHeaders,cookie:apple},body:delegated});
  assert.ok(allow.ok);
  assert.equal(await db.prepare('SELECT user_id FROM rig_connector_codes').first('user_id'),(await account(apple)).userId);
- const logout=await request('/auth/signout',{method:'POST',headers:{origin,cookie:google}});
- assert.equal(logout.status,303);assert.equal((await request('/api/session',{headers:{cookie:google}})).status,401);
+ const logout=await request('/auth/signout',{method:'POST',headers:{...formHeaders,cookie:google},body:'return_to=%2F&cleanup=trial'});
+ assert.equal(logout.status,200);assert.ok((await logout.text()).includes('data-user-id="'+customer.userId+'"'));assert.equal((await request('/api/session',{headers:{cookie:google}})).status,401);
  assert.equal((await account(apple)).balanceCents,0);
 });

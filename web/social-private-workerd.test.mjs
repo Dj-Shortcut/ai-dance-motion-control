@@ -92,7 +92,8 @@ test('production commerce accepts signed service logins and links a separately a
   assert.equal((await signed('resolve',{token},target)).status,403);
   assert.equal((await signed('revoke',{token},target)).status,403);
   assert.equal((await signed('resolve',{token})).status,200);
-  for (let i=0;i<2;i++) assert.deepEqual(await (await signed('revoke',{token})).json(),{revoked:true});
+  assert.deepEqual(await (await signed('revoke',{token})).json(),{revoked:true,userId:first.userId});
+  assert.deepEqual(await (await signed('revoke',{token})).json(),{revoked:true});
   assert.equal((await signed('resolve',{token})).status,401);
   assert.equal((await signed('resolve',{token:returning.token})).status,200);
 });

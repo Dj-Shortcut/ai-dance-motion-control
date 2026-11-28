@@ -120,7 +120,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   }
   return readJson(response,8192);
  }
- async function context(req,env,{allowSocial=true}={}){
+ async function context(req,env,{allowSocial=true,signal}={}){
   const identity=subject(req);
   const token=allowSocial&&enabledSocialProviders(env).length?readSocialSessionCookie(req.headers.get('cookie')):null;
   if(!identity&&!token)return null;
@@ -149,7 +149,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    }
    const signed=await signSitesBridgeRequest({env:selected,...signer,path,method,headers:options.headers??{},body});
    const longWrite=sitesPreparationWrite(path,method)||method==='POST'&&sitesStartPhotoPath(path,method);
-   return fetchImpl(new Request(signed,{signal:AbortSignal.timeout(longWrite?120000:45000)}));
+   return fetchImpl(new Request(signed,{signal:signal??AbortSignal.timeout(longWrite?120000:45000)}));
   };
   const session=await readJson(await request('/api/session'),2048);
   if(!USER.test(session?.userId??'')||(grant&&grant.userId!==session.userId))throw Error('Invalid backend identity');
@@ -176,9 +176,9 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    if(!['GET','HEAD'].includes(req.method)||url.search||typeof token!=='string'||token.length===0||token.length>512||/[^!-~]/.test(token))return reject(404);
    return new Response(req.method==='HEAD'?null:token,{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
-  if(url.pathname==='/auth/link-proof.js'){
+  if(['/auth/link-proof.js','/auth/signout-cleanup.js'].includes(url.pathname)){
    const script=uiFiles[url.pathname];
-   if(req.method!=='GET'||url.search||!enabledSocialProviders(env).length||typeof script!=='string')return reject(404);
+   if(req.method!=='GET'||url.search||(url.pathname==='/auth/link-proof.js'&&!enabledSocialProviders(env).length)||typeof script!=='string')return reject(404);
    return new Response(script,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }
   if(url.pathname.startsWith('/auth/')){
