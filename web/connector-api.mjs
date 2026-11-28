@@ -77,6 +77,7 @@ export async function handleConnectorApi(req,env,{db,dispatch,now=Date.now()}={}
   if(data.grant_type==='authorization_code')result=await exchangeConnectorCode(db,{code:data.code,codeVerifier:data.code_verifier,clientId:data.client_id,redirectUri:data.redirect_uri},{now});
   else if(data.grant_type==='refresh_token')result=await refreshConnectorGrant(db,{refreshToken:data.refresh_token,clientId:data.client_id},{now});
   else return protocolError('unsupported_grant_type');
+  if(result?.error==='temporarily_unavailable')return json(result,429,{pragma:'no-cache','retry-after':'3600'});
   return result?json(result,200,{pragma:'no-cache'}):protocolError('invalid_grant');
  }
  const challenge=()=>json({error:'Meld je aan bij RIG om verder te gaan.'},401,{'www-authenticate':connectorChallengeHeader(bridge)});
