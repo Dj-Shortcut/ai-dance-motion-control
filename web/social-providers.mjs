@@ -28,14 +28,19 @@ function pkcs8Envelope(value) {
 const defaultFetch = (url, options) => globalThis.fetch(url, options);
 const cachedKeys = new WeakMap();
 
+function appleServicesId(value) {
+  if (typeof value !== 'string' || value.length > 255) return false;
+  const labels = value.split('.');
+  return labels.length > 1 && labels.every(label => /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/.test(label));
+}
+
 function configured(env, provider) {
   if (provider === 'google') {
     return typeof env.RIG_GOOGLE_CLIENT_ID === 'string' &&
       /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(env.RIG_GOOGLE_CLIENT_ID) &&
       typeof env.RIG_GOOGLE_CLIENT_SECRET === 'string' && /^\S{1,4096}$/.test(env.RIG_GOOGLE_CLIENT_SECRET);
   }
-  return provider === 'apple' && typeof env.RIG_APPLE_CLIENT_ID === 'string' &&
-    /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9-]+)+$/.test(env.RIG_APPLE_CLIENT_ID) &&
+  return provider === 'apple' && appleServicesId(env.RIG_APPLE_CLIENT_ID) &&
     appleIdentifier.test(env.RIG_APPLE_TEAM_ID ?? '') && appleIdentifier.test(env.RIG_APPLE_KEY_ID ?? '') &&
     pkcs8Envelope(env.RIG_APPLE_PRIVATE_KEY);
 }

@@ -78,7 +78,9 @@ test('anonymous Studio customer can use either provider, return to the same wall
  assert.ok(!mismatch.ok);assert.ok(!(await mismatch.text()).includes(customer.userId));
  const rpc=await request('/mcp?profile=chatgpt-directory',{method:'POST',headers:{cookie:google,'content-type':'application/json'},
   body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'rig_get_account',arguments:{}}})});
- assert.ok(!(await rpc.text()).includes('500'));
+ const message=(await rpc.json()).result;
+ assert.equal(message.isError,true);assert.equal(message.structuredContent,undefined);
+ assert.match(message.content[0].text,/Meld je aan/);
  // A direct identity must also survive the original browser consent and handoff.
  const state='s'.repeat(43),verifier='v'.repeat(43),challenge=await nativePkceChallenge(verifier);
  const native=new URLSearchParams({flow:'app-link-v1',state,challenge});
