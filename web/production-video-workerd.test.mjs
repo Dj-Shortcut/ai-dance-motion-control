@@ -1,3 +1,5 @@
+import {signSitesBridgeRequest,sitesDigest} from './sites-bridge-protocol.mjs';
+import {configuredAndroidOrigin} from './native-passkey.mjs';
 import {handleOwnerTesterCreditCodes,handleTesterCreditCodeRedeem,TESTER_CODE_CAMPAIGN} from './tester-credit-codes.mjs';
 import {ownerSecurityHash} from './owner-security.mjs';
 import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL,REFERENCE_PAIR_CONFIG_PATH,REFERENCE_PAIR_CONTRACT} from './reference-pair-contract.mjs';
@@ -13,7 +15,7 @@ import {createD1GenerationStores} from './d1.mjs';
 import {createDurableMediaLease} from './durable-media-lease.mjs';
 import {createChatgptApprovals} from './rig-chatgpt-approvals.mjs';
 import {installTestOwnerCredential,verificationFor} from './owner-security-test-helper.mjs';
-import {verificationForCustomer} from './customer-security-test-helper.mjs';
+import {verificationForCustomer,installTestCustomerCredential} from './customer-security-test-helper.mjs';
 import {RECAST_BILLING} from './price-preflight.mjs';
 import {createProductionCommerceWorker} from './production-commerce-worker.mjs';
 import {issueNativeAuthorization,exchangeNativeAuthorization,nativePkceChallenge} from './native-auth.mjs';
@@ -878,3 +880,69 @@ test('legacy invitation keeps its bounded prompt-edit option on the reference-pa
   assert.equal(config.invitationLimits.promptEditMaxDurationSeconds,6);assert.equal(config.invitationLimits.remainingAttempts,2);
  }finally{await f.mf.dispose()}
 });
+
+for(const platform of ['website','android']){
+ test(platform+' authenticated production ingress accepts a pair only after quote, transfer consent and customer passkey',async()=>{
+  const f=await fixture({editVideo:true});
+  try{
+   await f.fund();
+   const env={...f.env,RIG_REFERENCE_PAIR_ENABLED:'yes',RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32),RIG_NATIVE_ANDROID_SIGNING_SHA256:Array(32).fill('BA').join(':')};
+   const site=env.RIG_PRODUCTION_SITE_ID,subject='local-pair-'+platform,encoder=new TextEncoder();
+   const hash=await sitesDigest(encoder.encode(site+'\0'+subject));
+   await f.db.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES(?,?,?,?)').bind(site,hash,ALICE,Date.now()).run();
+   const authenticator=await installTestCustomerCredential(f.db,ALICE);
+   const worker=createProductionCommerceWorker({...testCheckoutFunding,network:f.provider,videoFactory:(app,options)=>createProductionVideoService(app,{...options,priceFetch:f.priceFetch})});
+   let token;
+   if(platform==='android'){
+    await migrate(f.db,'./production-migrations/0019_native_auth.sql');
+    const verifier='v'.repeat(43),authorization=await issueNativeAuthorization(f.db,{siteId:site,subjectHash:hash,userId:ALICE,challenge:await nativePkceChallenge(verifier)});
+    token=(await exchangeNativeAuthorization(f.db,{code:authorization.code,codeVerifier:verifier})).accessToken;
+   }
+   async function call(path,data,mediaHeaders={}){
+    const method=data===undefined?'GET':'POST',headers=new Headers(mediaHeaders);
+    const media=data instanceof Uint8Array;
+    const body=media?data:data===undefined?new Uint8Array():encoder.encode(JSON.stringify(data));
+    if(data!==undefined&&!media)headers.set('content-type','application/json');
+    if(platform==='website'){
+     const siteEnv={RIG_SITES_PROJECT_ID:site,RIG_SITES_BRIDGE_ORIGIN:BRIDGE,RIG_SITES_PRODUCER_ORIGIN:SITE,RIG_SITES_BRIDGE_KEY:env.RIG_PRODUCTION_SITES_BRIDGE_KEY};
+     return worker.fetch(await signSitesBridgeRequest({env:siteEnv,subject,path,method,headers,body}),env);
+    }
+    headers.set('authorization','Bearer '+token);
+    if(media){headers.set('x-rig-native-body-sha256',await sitesDigest(body));headers.set('content-length',String(body.length));}
+    return worker.fetch(new Request(BRIDGE+path.replace('/api/','/api/native/'),{method,headers,...(method==='POST'?{body}:{})}),env);
+   }
+   const config=await call(REFERENCE_PAIR_CONFIG_PATH);assert.equal(config.status,200,await config.clone().text());
+   assert.ok((await config.json()).qualities.includes(REFERENCE_PAIR));
+   const sources=[];
+   for(const kind of ['video','image']){
+    const response=await call('/api/assets',kind==='video'?f.video:f.image,{'content-type':kind==='video'?'video/mp4':'image/jpeg','x-rig-asset-kind':kind,...(kind==='video'?{'x-rig-duration-seconds':'5','x-rig-keep-sound':'true'}:{})});
+    assert.equal(response.status,201,await response.clone().text());sources.push({kind,id:(await response.json()).id});
+   }
+   const policy='fal-temporary-links-v1',prompt='Use the motion of A and give B its own place in the scene.';
+   const priced=await call('/api/generation-quotes',{quality:REFERENCE_PAIR,sources,durationSeconds:4,prompt,transferPolicy:policy});
+   assert.equal(priced.status,201,await priced.clone().text());
+   const quote=await priced.json();assert.equal(quote.currency,'EUR');assert.ok(quote.priceCents>0);assert.equal(quote.providerEstimateUsdMicros,undefined);
+   let approval=quote;
+   if(platform==='website'){
+    const approved=await call('/api/chatgpt/quote-approvals',{quoteId:quote.id});assert.equal(approved.status,201,await approved.clone().text());approval=await approved.json();
+   }
+   assert.match(approval.approvalToken,/^[A-Za-z0-9_-]{43}$/);
+   const payload={quoteId:quote.id,idempotencyKey:approval.idempotencyKey,transferConsent:policy};
+   const missing=await call('/api/generations',{quoteId:quote.id,idempotencyKey:approval.idempotencyKey,approvalToken:approval.approvalToken});
+   assert.equal(missing.status,400);
+   const noDevice=await call('/api/generations',{...payload,approvalToken:approval.approvalToken});
+   assert.ok(!noDevice.ok);
+   assert.equal(f.stats().dispatches,0);assert.equal(f.providerUploads(),0);assert.equal(await f.balance(),500);
+   const options=await call('/api/security/verification/options',{operation:'customer-generation',payload});
+   assert.equal(options.status,201,await options.clone().text());const challenge=await options.json();
+   const credential=authenticator.assertion(challenge.publicKey,{origin:platform==='website'?SITE:configuredAndroidOrigin(env)});
+   const submit={...payload,approvalToken:approval.approvalToken,verification:{challengeId:challenge.challengeId,credential}};
+   const accepted=await call('/api/generations',submit);assert.equal(accepted.status,202,await accepted.clone().text());
+   const job=await accepted.json();assert.equal(job.state,'queued');
+   assert.equal(f.queueInputs[0].endpoint,'/'+REFERENCE_PAIR_MODEL);assert.ok(f.queueInputs[0].body.prompt.endsWith(prompt));
+   const finished=await(await call('/api/generations/'+job.id)).json();assert.equal(finished.state,'completed');
+   const result=await call(finished.videoPath);assert.equal(result.status,200);assert.deepEqual(new Uint8Array(await result.arrayBuffer()),f.video);
+   assert.equal((await call('/api/generations',submit)).status,200);assert.equal(f.stats().dispatches,1);assert.equal(await f.balance(),500-quote.priceCents);
+  }finally{await f.mf.dispose()}
+ });
+}

@@ -18,6 +18,8 @@ try{
   execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=17','-f','lavfi','-i','sine=frequency='+frequency+':duration=17','-c:v','libx264','-c:a','aac','-movflags','faststart',join(temporary,id+'.mp4')]);
   execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color='+ (id==='A'?'red':'blue')+':s=640x360','-frames:v','1',join(temporary,id+'.jpg')]);
  }
+ execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=lime:s=640x360','-frames:v','1',join(temporary,'edited.jpg')]);
+ const photoResult=await readFile(join(temporary,'edited.jpg')),createdPhoto=await readFile(join(temporary,'A.jpg'));
  const fixtureVideo=await readFile(join(temporary,'A.mp4'));
  const appBoot= `
  window.rigRequirePromptEdit=true;window.rigNativeSite=true;
@@ -28,25 +30,40 @@ try{
  document.querySelector('#authGate').hidden=true;document.querySelector('#rigStudio').hidden=false;
  const script=name=>new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/'+name;s.onload=resolve;s.onerror=reject;document.body.append(s);});
  for(const name of ['media.js','app.js','flow.js'])await script(name);
+ const {mountStartPhoto}=await import('/start-photo.mjs');
+ mountStartPhoto({browser:window,document,binding:{request:window.rigRequest,isActive:window.rigSessionActive},selection:window.rigStartPhotoSelection});
  const {enableVideoIfAvailable}=await import('/video-capability.mjs');
  await enableVideoIfAvailable({binding:{request:window.rigRequest,isActive:window.rigSessionActive},window,document,loadScript:script});
  window.fixtureReady=true;`;
  const codec=(await build({entryPoints:[new URL('reference-clip.mjs',frontend).pathname],bundle:true,platform:'browser',format:'esm',write:false})).outputFiles[0].contents;
  const html=(await readFile(new URL('index.html',frontend),'utf8')).replace(/<script[^>]+auth-bundle.js[^>]*><\/script>/,'<script type="module" src="/boot.js"></script>');
  const resources=new Map([['/',[html,'text/html']],['/boot.js',[appBoot,'text/javascript']],['/multiuser/cleanup-client.js',[codec,'text/javascript']]]);
- for(const name of ['app.js','flow.js','generation-ui.js','media.js','video-capability.mjs','style.css']){
+ for(const name of ['app.js','flow.js','generation-ui.js','media.js','video-capability.mjs','start-photo.mjs','style.css']){
   const item=[await readFile(new URL(name,frontend)),name.endsWith('.css')?'text/css':'text/javascript'];
   resources.set('/'+name,item);resources.set('/multiuser/'+name,item);
  }
  for(const name of ['A.mp4','B.mp4','A.jpg','B.jpg'])resources.set('/'+name,[name==='A.mp4'?fixtureVideo:await readFile(join(temporary,name)),name.endsWith('jpg')?'image/jpeg':'video/mp4']);
- const assets=[],quotes=[],jobs=[],drafts=new Map(),notice=[];let insufficient=false;
+ const assets=[],quotes=[],jobs=[],photoOperations=[],drafts=new Map(),notice=[];let insufficient=false,historyJob=null;
  server=createServer(async(req,res)=>{
   try{
    if(req.url.startsWith('/api/')){
-    const raw=Buffer.concat(await Array.fromAsync(req)),body=raw.length&&req.url!=='/api/assets'?JSON.parse(raw):{};
+    const raw=Buffer.concat(await Array.fromAsync(req)),body=raw.length&&!['/api/assets','/api/start-photo'].includes(req.url)?JSON.parse(raw):{};
+    if(req.url==='/api/start-photo'&&req.method==='POST'){
+     const fields=await new Response(raw,{headers:{'content-type':req.headers['content-type']}}).formData(),mode=fields.get('mode');
+     assert.equal(fields.get('prompt'),mode==='create'?'Een rood personage':'Maak het personage groen');
+     if(mode==='create')assert.equal(fields.get('image'),null);
+     else{
+      assert.equal(mode,'edit');const file=fields.get('image');assert.equal(file.type,'image/jpeg');
+      const bytes=Buffer.from(await file.arrayBuffer());
+      const dimensions=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json','pipe:0'],{input:bytes})).streams[0];
+      assert.equal(dimensions.width,576,'photo editor received the cropped A, never the legacy person slot');
+     }
+     photoOperations.push(mode);res.writeHead(200,{'content-type':'image/jpeg'}).end(mode==='create'?createdPhoto:photoResult);return;
+    }
     let data;
     if(req.url==='/api/video-config?referencePair=1')data={enabled:true,qualities:['reference-pair'],funding:'credits',mode:'live',currency:'EUR'};
-    else if(req.url==='/api/generations/recent')data={job:null};
+    else if(req.url==='/api/start-photo')data={available:true,canCreate:true,canEdit:true};
+    else if(req.url==='/api/generations/recent')data={job:historyJob?{id:historyJob,state:'completed'}:null};
     else if(req.url==='/api/payments/balance')data={balance:500,mode:'live',currency:'EUR'};
     else if(req.url==='/api/assets'){
      const id=crypto.randomUUID(),kind=req.headers['x-rig-asset-kind'];
@@ -58,7 +75,11 @@ try{
       assert.ok(meta.streams.some(s=>s.codec_type==='audio'),'audio stream retained');
       const hashes=execFileSync('ffmpeg',['-v','error','-i',path,'-an','-vf','fps=2','-f','framemd5','-']).toString().split('\n').filter(l=>l&&!l.startsWith('#')).map(l=>l.split(',').at(-1).trim());
       assert.ok(new Set(hashes).size>4,'clip retains distinct frames');
-     }else {assert.equal(meta.streams[0].codec_name,'mjpeg');if(assets.length===0)assert.equal(meta.streams[0].width,576,'applied source A crop');}
+     }else {assert.equal(meta.streams[0].codec_name,'mjpeg');if(assets.length===0){
+       assert.equal(meta.streams[0].width,640,'explicitly selected replacement has its own crop');
+       const pixel=execFileSync('ffmpeg',['-v','error','-i',path,'-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
+       assert.ok(pixel[1]>200&&pixel[0]<60&&pixel[2]<60,'selected edited photo reaches quote');
+      }}
      assets.push({id,kind});data={id,kind,status:'ready'};
     }else if(req.url==='/api/generation-quotes'){
      const id=crypto.randomUUID();assert.equal(body.quality,'reference-pair');assert.equal(body.transferPolicy,'fal-temporary-links-v1');
@@ -96,7 +117,7 @@ try{
  await call('Runtime.enable',{},sessionId);await call('Page.enable',{},sessionId);await call('Page.bringToFront',{},sessionId);
  async function run(expression){const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId);if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text);return r.result.value;}
  for(const [a,b,refused] of [['image','image'],['video','image'],['image','video'],['video','video'],['image','image',true]]){
-  insufficient=refused===true;
+  insufficient=refused===true;historyJob=a==='video'&&b==='image'?jobs[0]:null;
   const assetCount=assets.length,quoteCount=quotes.length,jobCount=jobs.length,trial=a==='image'&&b==='image',twoClips=a==='video'&&b==='video',outputSeconds=twoClips?30:8;
   await call('Page.navigate',{url:origin+'/?case='+a+b},sessionId);
   for(let i=0;i<120&&!await run('window.fixtureReady===true');i++)await new Promise(r=>setTimeout(r,40));
@@ -105,7 +126,14 @@ try{
    const el=id=>document.getElementById(id);
    const wait=async fn=>{for(let i=0;i<600;i++){if(fn())return;const feedback=el('briefFeedback');if(feedback&&!feedback.hidden&&el('confirmBrief').textContent==='Bekijk de prijs'&&el('briefDialog').open&&feedback.textContent)throw Error(feedback.textContent);await new Promise(r=>setTimeout(r,50));}throw Error('Timeout: '+document.body.dataset.flowView+' '+[...document.querySelectorAll('dialog[open]')].map(d=>d.textContent.slice(-580)).join(' ')+' '+el('pairIssue').textContent+' '+el('status').textContent);};
    el('prepare').click();
+   const usePhoto=async(mode,description)=>{
+    await wait(()=>!el('startPhoto'+mode).hidden&&el('startPhoto'+mode).getClientRects().length>0);
+    el('startPhoto'+mode).click();if(!el('startPhotoDialog').open)throw Error('Photo editor did not open under source A');
+    el('startPhotoDescription').value=description;el('startPhotoMake').click();await wait(()=>!el('startPhotoUse').hidden);
+    el('startPhotoUse').click();await wait(()=>el('pairNameA').textContent==='rig-startfoto.jpg'&&el('pairImageA').naturalWidth>0);
+   };
    for(const [label,kind] of [['A',${JSON.stringify(a)}],['B',${JSON.stringify(b)}]]){
+    if(label==='A'&&${trial&&!insufficient}){await usePhoto('Create','Een rood personage');continue;}
     const path=label+(kind==='video'?'.mp4':'.jpg'),blob=await (await fetch('/'+path)).blob(),input=el('pairFile'+label),dt=new DataTransfer();
     dt.items.add(new File([blob],path,{type:blob.type}));input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(()=>kind==='video'?!el('pairClip'+label).hidden:el('pairImage'+label).complete&&el('pairImage'+label).naturalWidth>0);
@@ -113,6 +141,15 @@ try{
    }
    if(${trial}){
     el('pairCropA').click();if(!el('cropDialog').open)throw Error('Source crop missing');el('cropW').value='90';el('cropW').dispatchEvent(new Event('input',{bubbles:true}));el('applyCrop').click();if(el('cropDialog').open)throw Error('Source crop not applied');
+   }
+   if(${trial&&!insufficient}){
+    const b=el('pairImageB').src;await usePhoto('Edit','Maak het personage groen');if(el('pairImageB').src!==b)throw Error('Source B changed after editing A');
+   }
+   if(${!!historyJob}){
+    const before=[el('pairVideoA').src,el('pairImageB').src];
+    await wait(()=>!el('recentVideo').hidden);let completion=null;document.addEventListener('rig-generation-completed',e=>completion=e.detail,{once:true});
+    el('recentVideo').click();await wait(()=>completion&&!window.rigGenerationBusy());
+    if(!completion.keepDraftView||document.body.dataset.flowView!=='files'||el('pairVideoA').src!==before[0]||el('pairImageB').src!==before[1]||el('prepare').textContent!=='Verder')throw Error('History replaced the new pair draft');
    }
    if(${twoClips}){
     el('pairLengthB').value='16';el('pairLengthB').dispatchEvent(new Event('input',{bubbles:true}));if(!el('prepare').disabled||!el('pairIssue').textContent.includes('30'))throw Error('Overlong source pair accepted');
@@ -130,12 +167,14 @@ try{
    assert.match(text,/6,99/);assert.equal(await run("document.getElementById('confirmGeneration').hidden"),true);assert.equal(jobs.length,jobCount);assert.equal(quotes.length,quoteCount);
    console.log('PASS insufficient balance → actual refused price shown, confirmation unavailable, zero jobs');continue;
   }
+  if(trial){assert.deepEqual(photoOperations,['create','edit']);console.log('PASS optional character creation and photo editing → chosen cropped A to editor, accepted edited image to quoted A, B and video prompt retained');}
   if(trial&&process.env.RIG_PAIR_SCREENSHOTS){
    await mkdir(process.env.RIG_PAIR_SCREENSHOTS,{recursive:true});
    const capture=await call('Page.captureScreenshot',{format:'png'},sessionId);
    await writeFile(join(process.env.RIG_PAIR_SCREENSHOTS,'website-prijs-lokale-simulatie.png'),Buffer.from(capture.data,'base64'));
   }
   assert.match(text,/1,51/);assert.equal(jobs.length,jobCount,'zero generations until explicit consent');assert.deepEqual(assets.slice(assetCount).map(s=>s.kind),[a,b]);
+  if(historyJob)console.log('PASS opening an unrelated completed trial preserves both newly selected files and the current project');
   const quoted=quotes[quoteCount].request;assert.deepEqual(quoted.sources,assets.slice(assetCount));assert.equal(quoted.durationSeconds,trial?5:outputSeconds);assert.equal(quoted.prompt,'Maak bron B het onderwerp en gebruik de kleuren van bron A.');
   await run("document.querySelector('#confirmGeneration').click()");
   for(let i=0;i<150&&jobs.length===jobCount;i++)await new Promise(r=>setTimeout(r,20));assert.equal(jobs.length,jobCount+1);

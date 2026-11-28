@@ -7,14 +7,18 @@ let motionFile = null, motionLoadingFile = null;
 let busy = false;
 let preparationFailed = false;
 let prepared = null;
-const hasStartPhotoSource=()=>Boolean(personFile?.type.startsWith('image/')&&imageSource);
+const legacyPhotoActionsHome=$('startPhotoActions')?.parentElement;
+const hasStartPhotoSource=()=>pairEditing()?pairEditor?.editablePhotoA()===true:Boolean(personFile?.type.startsWith('image/')&&imageSource);
 window.rigStartPhotoSelection={
  canEdit:hasStartPhotoSource,
+ cropButton:()=>$(pairEditing()?'pairCropA':'personCropButton'),
  async prepare(){
   if(!hasStartPhotoSource())throw Error('Kies eerst een foto om te bewerken.');
+  if(pairEditing())return pairEditor.preparePhotoA();
   return (await window.rigMedia.prepareImage(imageSource,crops.person)).blob;
  },
  use(file){
+  if(pairEditing()){pairEditor.usePhotoA(file);return;}
   putInputFile('personInput',file);
   usePersonFile(file,window.rigSessionActive);
  },
@@ -48,7 +52,7 @@ const editAvailable=()=>availableQualities().some(q=>editQualities.includes(q));
 const preferredEditQuality=()=>['reference-pair','prompt-edit','human-recast','edit-standard'].find(q=>availableQualities().includes(q))??'edit-standard';
 const selectedQuality=()=>editing()?(selectedEditQuality??'edit-standard'):document.querySelector('input[name="quality"]:checked')?.value;
 const pairEditing=()=>selectedQuality()==='reference-pair';
-let pairEditor=null,pairTrialRevision=null;
+let pairEditor=null,pairTrial=null;
 const recasting=()=>editing()&&selectedQuality()==='human-recast';
 const promptEditing=()=>editing()&&selectedQuality()==='prompt-edit';
 // Only an existing priced trial can continue with the model bound to its draft.
@@ -228,6 +232,10 @@ function updateModeUi(){
  if($('pairSources')){
   document.body.dataset.referencePair=String(pairEditing());
   $('pairSources').hidden=$('pairReview').hidden=!pairEditing();
+  const photoActions=$('startPhotoActions'),actionsHome=pairEditing()?$('pairPhotoToolsA'):legacyPhotoActionsHome;
+  if(actionsHome&&photoActions&&photoActions.parentElement!==actionsHome){
+   actionsHome.append(photoActions);document.dispatchEvent(new Event('rig-photo-selection'));
+  }
   if(pairEditing()){
    $('briefTitle').textContent='Jouw opdracht';$('promptLabel').textContent='Wat wil je maken?';
    $('editPrompt').placeholder='Beschrijf wat RIG met bron A en bron B moet doen.';
@@ -402,7 +410,7 @@ async function prepareWithPrompt({trial=false}={}){
   try{
    const sources=await pairEditor.prepare(check);check();
    prepared={quality:'reference-pair',sources,prompt,selectedSeconds:seconds,angles:[],...(trial?{trialToken:crypto.randomUUID(),fullDurationSeconds:full}:{})};
-   pairTrialRevision=trial?revision:null;
+   pairTrial=trial?{revision,token:prepared.trialToken}:null;
    $('briefDialog').close();document.dispatchEvent(new Event('rig-prepared-ready'));
   }catch(error){briefFeedback(error.message||'Je bronnen konden niet worden voorbereid.');}
   finally{busy=false;refreshButton();}
@@ -630,17 +638,20 @@ async function continueFullVideo(){
 document.addEventListener('rig-generation-busy-change',renderContinuation);
 document.addEventListener('rig-prepared-ready',()=>{continuationOffer=false;renderContinuation();});
 $('resultInput').addEventListener('change',event=>{if(event.target.files[0]&&acceptsMedia(event.target.files[0],'video')){lastCompletedResult=null;continuationOffer=false;savedFullDraft=null;renderContinuation();}});
-window.rigTrialTokenForQuote=quoteId=>trialContinuation?.quoteId===quoteId?trialContinuation.token:null;
-window.rigTrialDispose=()=>{pairEditor?.reset();pairTrialRevision=null;cancelAutoCrop();if(restoreOperation)restoreOperation.canceled=true;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;nonTrialJobs.clear();renderContinuation();};
+window.rigTrialTokenForQuote=quoteId=>pairTrial?.quoteId===quoteId?pairTrial.token:trialContinuation?.quoteId===quoteId?trialContinuation.token:null;
+window.rigTrialDispose=()=>{pairEditor?.reset();pairTrial=null;cancelAutoCrop();if(restoreOperation)restoreOperation.canceled=true;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;nonTrialJobs.clear();renderContinuation();};
 window.rigMotionSelected=()=>Boolean(motionFile);
-document.addEventListener('rig-generation-intent',event=>{const info=event.detail;if(info?.trialToken&&trialContinuation?.token===info.trialToken){trialContinuation.quoteId=info.quoteId;trialContinuation.state='pending';persistTrialContinuation();}});
-document.addEventListener('rig-generation-accepted',event=>{const info=event.detail;if(info?.trialToken&&trialContinuation?.token===info.trialToken){trialContinuation.jobId=info.id;trialContinuation.state='accepted';persistTrialContinuation();}else if(!info?.trialToken&&info?.fromCurrent){nonTrialJobs.add(info.id);trialContinuation=null;clearStoredTrial();}savedFullDraft=null;lastCompletedResult=null;continuationOffer=false;resultRecovery=false;renderContinuation();});
+document.addEventListener('rig-generation-intent',event=>{const info=event.detail;if(info?.trialToken&&pairTrial?.token===info.trialToken)pairTrial.quoteId=info.quoteId;if(info?.trialToken&&trialContinuation?.token===info.trialToken){trialContinuation.quoteId=info.quoteId;trialContinuation.state='pending';persistTrialContinuation();}});
+document.addEventListener('rig-generation-accepted',event=>{const info=event.detail;if(info?.trialToken&&pairTrial?.token===info.trialToken)pairTrial.jobId=info.id;if(info?.trialToken&&trialContinuation?.token===info.trialToken){trialContinuation.jobId=info.id;trialContinuation.state='accepted';persistTrialContinuation();}else if(!info?.trialToken&&info?.fromCurrent){nonTrialJobs.add(info.id);trialContinuation=null;clearStoredTrial();}savedFullDraft=null;lastCompletedResult=null;continuationOffer=false;resultRecovery=false;renderContinuation();});
 document.addEventListener('rig-generation-completed',event=>{
  const id=event.detail?.id;if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id))return;
  lastCompletedResult=id;
  savedDraftAvailability=event.detail?.savedDraft??null;
  savedFullDraft=event.detail?.savedDraft?.available===true?{jobId:id,data:event.detail.savedDraft}:null;
- const localTrial=trialContinuation?.jobId===id,trial=!!savedFullDraft||localTrial,changed=localTrial?Number.isInteger(trialContinuation.revision)&&trialContinuation.revision!==draftRevision:!!savedFullDraft&&(savedFullDraft.data.quality==='reference-pair'?pairTrialRevision!==null&&pairTrialRevision!==draftRevision:!!personFile||!!motionLoadingFile||draftHasChoices);
+ const localTrial=trialContinuation?.jobId===id,trial=!!savedFullDraft||localTrial;
+ const hasLegacyChoices=!!personFile||!!motionLoadingFile||!pairEditing()&&draftHasChoices;
+ const changedPair=pairTrial?.jobId===id?pairTrial.revision!==draftRevision:hasLegacyChoices||pairEditor?.hasChoices();
+ const changed=localTrial?Number.isInteger(trialContinuation.revision)&&trialContinuation.revision!==draftRevision:!!savedFullDraft&&(savedFullDraft.data.quality==='reference-pair'?changedPair:!!personFile||!!motionLoadingFile||draftHasChoices);
  if(changed)event.detail.keepDraftView=true;
  continuationOffer=trial&&!changed&&!nonTrialJobs.has(id);
  resultRecovery=!trial&&event.detail?.fromHistory===true;
@@ -655,7 +666,7 @@ readTrialContinuation();renderContinuation();
 window.rigPreparedMedia = () => prepared;
 window.rigResumeFullDraft = () => continueFullVideo();
 window.rigPrepareChoice = trial => prepareWithPrompt({trial:trial===true});
-window.rigNewDraft = () => {if(!window.rigCanStartNewProject()||continuationBlocked())return false;pairEditor?.reset();pairTrialRevision=null;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;persistTrialContinuation();if(availableQualities().includes('reference-pair'))setMode('edit',{quality:'reference-pair'});else if(availableQualities().includes('prompt-edit'))setMode('edit',{quality:'prompt-edit'});invalidate();renderContinuation();return true;};
+window.rigNewDraft = () => {if(!window.rigCanStartNewProject()||continuationBlocked())return false;pairEditor?.reset();pairTrial=null;trialContinuation=null;savedFullDraft=null;savedPreparedSource=null;savedVideoSource=null;lastCompletedResult=null;continuationOffer=false;reviewingFull=false;resultRecovery=false;persistTrialContinuation();if(availableQualities().includes('reference-pair'))setMode('edit',{quality:'reference-pair'});else if(availableQualities().includes('prompt-edit'))setMode('edit',{quality:'prompt-edit'});invalidate();renderContinuation();return true;};
 window.addEventListener('pagehide',event=>{if(!event.persisted)Object.values(urls).forEach(URL.revokeObjectURL);});
 
 $('editPrompt').value=modePrompts[modeKey()];$('duration').max=String(durationLimit());if(editing())$('duration').value='5';
@@ -664,7 +675,7 @@ updateCapabilities();
 // A and B retain their order and media type from selection through the quote.
 // A video stays a clip; only the interval selected here leaves the device.
 function createPairEditor(){
- const labels=['A','B'],slots=[null,null],output=$('pairOutput');
+ const labels=['A','B'],slots=[null,null],chooseFiles=[],output=$('pairOutput');
  const ready=()=>slots.every(s=>s?.ready===true);
  function resetSlot(i){
   const label=labels[i],video=$('pairVideo'+label),image=$('pairImage'+label);
@@ -676,6 +687,7 @@ function createPairEditor(){
   $('pairName'+label).textContent='';$('pairFile'+label).value='';
  }
  function updateSummary(){
+  document.dispatchEvent(new Event('rig-photo-selection'));
   for(const [i,s] of slots.entries()){
    const label=labels[i],canvas=$('pairThumb'+label);
    $('pairCaption'+label).textContent='Bron '+label+(s?.ready?' · '+(s.name??(s.kind==='video'?'Video':'Foto')):'');
@@ -704,8 +716,7 @@ function createPairEditor(){
  for(const [i,label] of labels.entries()){
   const fileInput=$('pairFile'+label),video=$('pairVideo'+label),image=$('pairImage'+label);
   video.addEventListener('seeked',updateSummary);video.addEventListener('loadeddata',updateSummary);
-  fileInput.addEventListener('change',()=>{
-   const file=fileInput.files[0];
+  const chooseFile=file=>{
    if(!file)return;
    resetSlot(i);invalidate();updateSummary();
    if(!acceptsMedia(file)){ $('pairName'+label).textContent='Kies een JPG-, PNG-, WebP-, MP4-, MOV- of WebM-bestand.';return; }
@@ -727,7 +738,8 @@ function createPairEditor(){
    if(kind==='video')video.onloadedmetadata=done;else image.onload=done;
    target.onerror=()=>{if(slots[i]===slot){slot.ready=false;$('pairName'+label).textContent='Dit bestand kan niet worden gelezen. Kies een ander bestand.';updateSummary();refreshButton();}};
    $('pairName'+label).textContent=file.name;target.hidden=false;target.src=setURL('pair'+label,file);
-  });
+  };
+  chooseFiles[i]=chooseFile;fileInput.addEventListener('change',()=>chooseFile(fileInput.files[0]));
   $('pairCrop'+label).addEventListener('click',()=>{
    const s=slots[i];if(!s?.ready||s.id||busy)return;
    cancelAutoCrop();cropTarget='pair'+label;
@@ -743,9 +755,18 @@ function createPairEditor(){
  }
  output.addEventListener('input',()=>invalidate());
  return {
+  editablePhotoA(){return slots[0]?.ready===true&&slots[0].kind==='image'&&!!slots[0].file;},
+  async preparePhotoA(){
+   const slot=slots[0];if(!this.editablePhotoA())throw Error('Kies een foto voor bron A.');
+   const revision=draftRevision,result=await window.rigMedia.prepareImage($('pairImageA'),slot.crop);
+   if(slots[0]!==slot||draftRevision!==revision)throw Error('Je selectie is gewijzigd. Kies je foto opnieuw.');
+   return result.blob;
+  },
+  usePhotoA(file){chooseFiles[0](file);},
   source(label){const s=slots[labels.indexOf(label)];return $(s?.kind==='image'?'pairImage'+label:'pairVideo'+label);},
   videoFile(label){const s=slots[labels.indexOf(label)];return s?.kind==='video'?s.file:null;},
   setCrop(label,crop){const s=slots[labels.indexOf(label)];s.crop=crop;s.prepared=null;updateSummary();$('pairCrop'+label).textContent=Object.entries(fullCrop()).every(([k,v])=>crop[k]===v)?'Bijsnijden':'Uitsnede wijzigen';},
+  hasChoices(){return slots.some(Boolean)||pairEditing()&&(!!$('editPrompt').value.trim()||output.value!=='6');},
   ready,issue,validDuration:()=>Number.isInteger(output.valueAsNumber)&&output.valueAsNumber>=3&&output.valueAsNumber<=30,
   reset(){for(let i=0;i<slots.length;i++)resetSlot(i);output.value='6';updateSummary();},
   restore(sources,seconds){
