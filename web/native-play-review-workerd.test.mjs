@@ -52,7 +52,11 @@ test('review login is explicitly provisioned, default off and fail closed; publi
   assert.equal((await f.call('/api/native/auth/play-review',{username:USERNAME,credential:CREDENTIAL,challenge:'x'.repeat(43)},{headers:{origin:SITE}})).status,403);
   assert.equal((await f.call('/api/native/auth/play-review',{username:USERNAME,credential:CREDENTIAL,challenge:'x'.repeat(43)},{headers:{'content-type':'text/plain'}})).status,401);
   assert.equal((await f.call('/api/native/auth/play-review',{username:USERNAME,credential:'z'.repeat(2000),challenge:'x'.repeat(43)})).status,401);
-  await f.resetQuota();for(let i=0;i<10;i++)assert.equal((await f.call('/api/native/auth/play-review',{username:USERNAME,credential:'w'.repeat(43),challenge:'x'.repeat(43)})).status,401);
+  await f.resetQuota();
+  for(const body of [null,{},...Array(10).fill({username:USERNAME,credential:'w'.repeat(43),challenge:'x'.repeat(43)})])assert.equal((await f.call('/api/native/auth/play-review',body)).status,401);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_play_review_login_limit').first()).n,0);
+  assert.equal((await f.call('/api/native/auth/play-review',{username:USERNAME,credential:CREDENTIAL,challenge:'x'.repeat(43)})).status,201);
+  for(let i=1;i<10;i++)await f.login();
   assert.equal((await f.call('/api/native/auth/play-review',{username:USERNAME,credential:CREDENTIAL,challenge:'x'.repeat(43)})).status,401);
   assert.equal((await f.db.prepare('SELECT requests FROM rig_play_review_login_limit').first()).requests,10);
   const forwarded=[];const env={RIG_PRODUCTION_RELAY_ENABLED:'yes',RIG_PRODUCTION_BRIDGE_ORIGIN:BRIDGE,RIG_PUBLIC_LIMITER:{limit:async()=>({success:true})},CLOSED_VIDEO_SERVICE:{fetch:async req=>{forwarded.push(req);return Response.json({enabled:true})}}};
