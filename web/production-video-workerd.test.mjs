@@ -180,6 +180,64 @@ test('fresh paid wallet: verified purchase, owned quote, one reserve, private re
  }finally{await f.mf.dispose()}
 });
 
+for(const resultMode of ['expired result','expired status','unrecognised 422'])test('a closed tester recovers a Kling '+resultMode+' and receives exactly 200 cents once',async()=>{
+ const f=await fixture();
+ try{
+  const requestId=crypto.randomUUID(),grantId=crypto.randomUUID(),model='fal-ai/kling-video/v3/pro/motion-control';
+  await f.db.prepare(`INSERT INTO rig_tester_credit_grants VALUES(?,?,'play-closed-20261125',1,?,?,?,500,?,?,?,?)`).bind(grantId,crypto.randomUUID(),f.env.RIG_PRODUCTION_SITE_ID,BOB,ALICE,'a'.repeat(64),crypto.randomUUID(),'b'.repeat(64),Date.now()).run();
+  await f.db.prepare('INSERT INTO rig_ledger(event_id,user_id,delta) VALUES(?,?,500)').bind('promo:tester-credit:'+grantId,ALICE).run();
+  const env={...f.env,RIG_PRICE_PRO:'50'};
+  let historyReads=0,historyAvailable=false,queueDown=true;
+  const providerFetch=async(url,options)=>{
+   const u=new URL(url);
+   if(u.origin==='https://queue.fal.run'){
+    if(options.method==='POST'){
+     await f.provider(url,options);
+     return Response.json({request_id:requestId});
+    }
+    if(queueDown)return new Response(null,{status:503});
+    if(u.pathname.endsWith('/status') && resultMode!=='expired status')return Response.json({request_id:requestId,status:'COMPLETED'});
+    if(resultMode==='unrecognised 422')return Response.json({detail:'Unknown validation reason'},{status:422});
+    return Response.json({detail:'Not found'},{status:404});
+   }
+   if(u.origin==='https://api.fal.ai' && u.pathname==='/v1/models/requests/by-endpoint'){
+    historyReads++;
+    if(!historyAvailable)return new Response(null,{status:403});
+    assert.equal(u.searchParams.get('request_id'),requestId);assert.equal(u.searchParams.get('endpoint_id'),model);
+    return Response.json({has_more:false,next_cursor:null,items:[{request_id:requestId,endpoint_id:model,status_code:422,sent_at:'2025-01-01T10:00:00Z',started_at:'2025-01-01T10:00:01Z',ended_at:'2025-01-01T10:00:02Z'}]});
+   }
+   return f.provider(url,options);
+  };
+  const h=await createProductionVideoService(env,{trustedUserId:ALICE,providerFetch,priceFetch:f.priceFetch});
+  const quote=await (await f.call(h,'/api/generation-quotes',{imageId:f.imageId,videoId:f.videoId,quality:'pro'})).json();
+  assert.equal(quote.priceCents,200);
+  const submitted=await f.call(h,'/api/generations',{quoteId:quote.id,idempotencyKey:'tester-motion-activity'});
+  assert.equal(submitted.status,202,await submitted.clone().text());
+  const job=await submitted.json(),path='/api/generations/'+job.id;
+  assert.equal(job.state,'queued');assert.equal(await f.balance(),300);
+  assert.equal((await f.call(await f.service(BOB),path)).status,404);
+  assert.equal(historyReads,0);
+  assert.equal((await f.call(h,path)).status,503);
+  assert.equal(historyReads,0);assert.equal(await f.balance(),300);
+  queueDown=false;
+  assert.equal((await f.call(h,path)).status,503);
+  assert.equal(await f.balance(),300);
+  historyAvailable=true;
+  const polls=await Promise.all([f.call(h,path),f.call(h,path)]);
+  const outcomes=await Promise.all(polls.map(response=>response.json()));
+  const terminal=outcomes.find(outcome=>outcome.state==='failed');
+  assert.deepEqual(terminal,{id:job.id,state:'failed',priceCents:200,currency:'EUR',refundConfirmed:true});
+  assert.ok(outcomes.every(outcome=>outcome.state==='failed' || outcome.state==='processing'));
+  assert.equal(await f.balance(),500);
+  assert.deepEqual(await (await f.call(h,path)).json(),terminal);
+  assert.deepEqual(await (await f.call(h,'/api/generations/recent')).json(),{job:terminal});
+  const ledger=await f.db.prepare(`SELECT event_id,delta FROM rig_ledger WHERE user_id=? AND event_id IN (?,?,?) ORDER BY event_id`).bind(ALICE,'release:'+job.id,'reserve:'+job.id,'settle:'+job.id).all();
+  assert.deepEqual(ledger.results,[{event_id:'release:'+job.id,delta:200},{event_id:'reserve:'+job.id,delta:-200}]);
+  assert.equal(historyReads,2);assert.equal(f.stats().dispatches,1);
+  assert.equal((await f.db.prepare('SELECT count(*) n FROM rig_generation_costs WHERE job_id=?').bind(job.id).first()).n,1);
+ }finally{await f.mf.dispose()}
+});
+
 test('a funded wallet cannot prepare unlimited media: cumulative quota stops work without a wallet debit or Fal generation',async()=>{
  const f=await fixture();try{
   await seedVerifiedPaidCredit(f.db,ALICE,500);

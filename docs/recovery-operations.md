@@ -17,6 +17,12 @@ De lijst bevat interne bestel- en verzoeknummers, bedragen en de laatste onderzo
 
 Een open betaling geeft nog geen tegoed. Bij een tijdelijke fout blijft het bekende betalingsnummer bewaard en de uitkomst in onderzoek; dezelfde betaling kan later opnieuw worden gecontroleerd. Er wordt geen tweede betaling aangemaakt. Bij een terugboeking of een eerder geblokkeerd account blijft aparte beoordeling nodig: de koppelfunctie heft die beveiliging niet op.
 
+## Verlopen resultaat van een bekende Fal-opdracht
+
+Open de bestaande video in RIG om de status opnieuw op te halen. Als de wachtrij of het resultaat een 404 geeft, of een 422 met een onbekende omschrijving, kan RIG de verzoekhistorie van het eigen Fal-account raadplegen. RIG vraagt alleen metadata op voor het oorspronkelijke model en verzoeknummer. De bestaande Fal-sleutel heeft hiervoor `models:requests:read` nodig. [Fal-documentatie over verzoekhistorie](https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint)
+
+Bevestigt precies één afgesloten verzoek de foutstatus 422, dan markeert RIG de opdracht als mislukt en geeft het de oorspronkelijke reservering één keer vrij. De klant ziet de teruggave zodra de boeking bevestigd is. Bij ontbrekend of tegenstrijdig bewijs blijft dezelfde opdracht beschikbaar voor onderzoek.
+
 ## Onbekende Fal-inzending
 
 Leg het RIG-opdrachtnummer, de aanmaaktijd, het model, de geraamde kosten en een eventueel bekend Fal-verzoeknummer vast. Onderzoek het verzoek in het eigen Fal-account of vraag de provider om bevestiging. Deel geen publieke media-links of API-sleutels in de onderzoeksnotitie.

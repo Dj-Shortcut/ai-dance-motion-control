@@ -1,5 +1,5 @@
 import {isProductionGenerationContext} from './production-generation-context.mjs';
-import {providerJSON,providerInputValidation,providerBillingRejection} from './provider-response.mjs';
+import {providerJSON,providerInputValidation,providerBillingRejection,historyConfirmsValidationFailure} from './provider-response.mjs';
 import {isProviderInputUrl} from './rig-provider-inputs.mjs';
 import {isR2InputUrl} from './rig-r2-inputs.mjs';
 import {validateInlineInput,INLINE_REQUEST_MAX_BYTES} from './rig-inline-inputs.mjs';
@@ -123,7 +123,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       }catch{return fail('Opdrachtstatus is tijdelijk niet beschikbaar.',503);}
     }
     if(req.method==='GET' && path==='/api/generations/recent') {
-      try {const job=await services.jobs.getRecent(user.id);if(!job)return respond({job:null});if(job.userId!==user.id)return fail('Opdracht niet gevonden.',404);return respond({job:{...publicJob(job),...(job.state==='completed'?{videoPath:`/api/generations/${job.id}/video`}:{})}});} catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
+      try {const job=await services.jobs.getRecent(user.id);if(!job)return respond({job:null});if(job.userId!==user.id)return fail('Opdracht niet gevonden.',404);return respond({job:{...await publicFailure(job),...(job.state==='completed'?{videoPath:`/api/generations/${job.id}/video`}:{})}});} catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
     }
     if (req.method==='POST' && path==='/api/generation-quotes') {
       const raw=await readJSON(req);
@@ -357,8 +357,18 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         return respond({...publicJob(job),state:'processing'});
       }
       const signal=AbortSignal.timeout(60_000);
+      async function checkHistoricalFailure() {
+        const confirmed = await historyConfirmsValidationFailure({
+          fetchImpl, falKey: services.falKey, model, requestId: job.falRequestId, signal
+        });
+        if (!confirmed) throw Error('No terminal provider evidence');
+        const failed = await services.jobs.markProviderFailed(user.id, job.id, job.falRequestId, claim.token);
+        return respond(await publicFailure(failed));
+      }
       try {
-        const status=await fetchImpl(`${url}/status`,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}}); if(!status.ok) throw Error();
+        const status=await fetchImpl(`${url}/status`,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
+        if(status.status===404)return await checkHistoricalFailure();
+        if(!status.ok)throw Error();
         const s=await providerJSON(status,{signal}); if(s.request_id!==job.falRequestId || !['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status)) throw Error();
         if(s.status!=='COMPLETED') return respond({...publicJob(job),state:s.status==='IN_QUEUE'?'queued':'processing'});
         if(s.error || s.error_type) {
@@ -376,6 +386,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
             const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
             return respond(await publicFailure(failed));
           }
+          if(response.status===404 || response.status===422)return await checkHistoricalFailure();
           throw Error();
         }
         const result=await providerJSON(response,{signal}); if(!isFalMedia(result?.video?.url)) throw Error();

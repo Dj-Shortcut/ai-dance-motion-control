@@ -73,3 +73,29 @@ export async function providerInputValidation(response,{signal,requestId,allowIn
  if(model==='fal-ai/kling-video/v3/pro/motion-control' && d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
  return false;
 }
+
+// The model and request ID come from the owned job and its immutable quote.
+// Ask for metadata only. A missing queue result does not establish failure.
+// https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint
+export async function historyConfirmsValidationFailure({fetchImpl, falKey, model, requestId, signal}) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return false;
+  const url = new URL('https://api.fal.ai/v1/models/requests/by-endpoint');
+  url.search = new URLSearchParams({endpoint_id: model, request_id: requestId, limit: '2'}).toString();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+  const response = await fetchImpl(url.href, {
+    method: 'GET', redirect: 'manual', credentials: 'omit', signal: deadline,
+    headers: {Authorization: `Key ${falKey}`, Accept: 'application/json'}
+  });
+  if (response.status !== 200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return false;
+
+  const page = await providerJSON(response, {signal: deadline, limit: 8192});
+  if (page?.has_more !== false || page.next_cursor !== null || !Array.isArray(page.items) || page.items.length !== 1) return false;
+  const row = page.items[0];
+  if (row?.request_id !== requestId || row.endpoint_id !== model || row.status_code !== 422) return false;
+
+  const timestamps = [row.sent_at, row.started_at, row.ended_at];
+  const withTimezone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+  if (!timestamps.every(value => typeof value === 'string' && withTimezone.test(value))) return false;
+  const [sent, started, ended] = timestamps.map(value => Date.parse(value));
+  return sent <= started && started <= ended && ended <= Date.now();
+}
