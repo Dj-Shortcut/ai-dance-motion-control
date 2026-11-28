@@ -56,6 +56,8 @@ files['/android/index.html']=files['/multiuser/index.html']
  .replace(/(<p id="creditsMessage"[^>]*>)[\s\S]*?(<\/p>)/,'$1Je tegoed wordt gecontroleerd…$2')
  .replace(/(<button id="resumePayment"[^>]*>)[\s\S]*?(<\/button>)/,'$1$2');
 if(!files['/android/index.html'].includes('<meta name="rig-app-channel" content="google-play">'))throw Error('Android channel entry missing.');
+files['/auth/link-proof.js']=(await build({entryPoints:[join(root,'frontend/multiuser/social-link-proof.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false})).outputFiles[0].text;
+files['/auth/signout-cleanup.js']=(await build({entryPoints:[join(root,'frontend/multiuser/social-signout-cleanup.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false})).outputFiles[0].text;
 files['/multiuser/auth-bundle.js']=browser.outputFiles[0].text;
 files['/multiuser/google-play-payments.js']=googlePlay.outputFiles[0].text;
 files['/multiuser/owner-security.js']=security.outputFiles[0].text;

@@ -1,3 +1,4 @@
+import {handleSocialStoreRequest} from './social-private.mjs';
 import {isChatgptJobStatus,readChatgptJobStatus} from './chatgpt-job-status.mjs';
 // Runs exclusively inside the existing private worker. Production and test
 // identities, nonces and money remain in different physical D1 databases.
@@ -47,6 +48,7 @@ export function createProductionCommerceWorker({network=fetch,videoFactory=creat
   try{
    if(req.url===env.RIG_PRODUCTION_WEBHOOK_URL)return payments.webhook(req,env);
    const u=new URL(req.url);
+   if(u.pathname.startsWith('/api/internal/social/'))return handleSocialStoreRequest(req,env);
    if(u.pathname==='/api/native'||u.pathname.startsWith('/api/native/')){
     const mapped=await validateProductionTenant(env);if(!mapped)return unavailable();
     return await handleNativeApi(req,env,{db:mapped.DB,dispatch,network});

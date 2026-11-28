@@ -35,7 +35,8 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
  const privacy=`
 <p>${name} is verantwoordelijk voor de persoonsgegevens die RIG voor jouw account en dienstverlening gebruikt. Contact: ${contact}.</p>
 <h2>Wat RIG verwerkt</h2>
-<p>RIG gebruikt een accountidentificatie uit je ChatGPT-aanmelding, je gekozen media en omschrijving, technische opdrachtstatussen, betaal- en tegoedreferenties, je opgegeven klantland en factuurnaam en -adres, en berichten die je via de ondersteuning indient. Wanneer het aanmeldplatform je naam en e-mailadres doorgeeft, bewaart RIG deze bij je account, samen met je eerste bezoek en het moment waarop je voor het laatst actief was. Alleen de beheerder kan dit gebruikersoverzicht bekijken voor accountbeheer en ondersteuning; het is geen openbaar profiel. Een sessiecontrole geldt niet als een nieuwe login. RIG ontvangt geen bankwachtwoord of biometrische vingerafdruk.</p>
+<p>RIG gebruikt een identificatie van je RIG-account, je gekozen media en omschrijving, technische opdrachtstatussen, betaal- en tegoedreferenties, je opgegeven klantland en factuurnaam en -adres, en berichten die je via de ondersteuning indient. Wanneer het aanmeldplatform je naam en e-mailadres doorgeeft, bewaart RIG deze bij je account, samen met je eerste bezoek en het moment waarop je voor het laatst actief was. Alleen de beheerder kan dit gebruikersoverzicht bekijken voor accountbeheer en ondersteuning; het is geen openbaar profiel. Een sessiecontrole geldt niet als een nieuwe login. RIG ontvangt geen bankwachtwoord of biometrische vingerafdruk.</p>
+<p>Bij aanmelden via ChatGPT gebruikt RIG een accountidentificatie uit je ChatGPT-aanmelding. Als je rechtstreeks met Google of Apple inlogt, bevestigt die aanbieder je identiteit. RIG vraagt alleen een accountidentificatie en bewaart daarvan een hash. Twee korte aanmeldcookies verlopen elk na vijf minuten. Een beveiligde sessiecookie houdt je tot zeven dagen aangemeld. Je kunt die sessie eerder beëindigen door af te melden. Om een aanmeldmethode aan bestaand tegoed te koppelen bevestig je met je RIG-passkey.</p>
 <h2>De RIG-plug-in in ChatGPT</h2>
 <p>Als je de plug-in koppelt, kan ChatGPT op jouw verzoek bij RIG de gegevens van je eigen account opvragen. Afhankelijk van je vraag geeft RIG de beschikbare functies, tegoedgegevens of de status en het nummer van een video-opdracht terug. Voor een voltooide video kan RIG een beveiligde link teruggeven. Je schrijft je videobrief in ChatGPT. Je kiest de bestanden en bevestigt de generatie in RIG Studio.</p>
 <h2>Waarom en met wie</h2>
@@ -100,7 +101,7 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
   }
   const [title,body]=(language==='nl'?pages:translatedPages.get(language)).get(path);
   const interactive=path==='/account/verwijderen';
-  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-28-v1':interactive?'rig-account-deletion-2026-11-20-v1':version;
+  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-28-v2':interactive?'rig-account-deletion-2026-11-20-v1':version;
   const day=path==='/privacy'?28:interactive?20:9;
   const documentDate=new Intl.DateTimeFormat({nl:'nl-BE',en:'en-GB',fr:'fr-BE'}[language],{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(Date.UTC(2026,10,day));
   const labels=navigation[language];
