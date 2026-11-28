@@ -78,7 +78,7 @@ test('chooser preserves ChatGPT, translates controls and accepts only original l
   for(const back of [native,claude,'/','/android/']){
     const r=await f.api('/auth/signin?return_to='+encodeURIComponent(back),{headers:{'accept-language':'fr'}});
     assert.equal(r.status,200); assert.equal(r.headers.get('referrer-policy'),'same-origin'); const html=await r.text();assert.match(html,/Se connecter avec ChatGPT/);
-    assert.match(html,/Se connecter avec Google/);assert.match(html,/Se connecter avec Apple/);
+    assert.match(html,/Se connecter avec Google/);assert.match(html,/Se connecter avec Apple/);assert.match(html,/Compte → Modes de connexion/);
     assert.ok(html.includes('/signin-with-chatgpt?return_to='+encodeURIComponent(back)));
   }
   for(const back of ['//untrusted.example/x','https://untrusted.example','/unknown','/api/payments/start','/auth/link/google','/native/signin?x=1#bad']){

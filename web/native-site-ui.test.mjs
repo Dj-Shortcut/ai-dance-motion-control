@@ -415,6 +415,7 @@ test('a signed-out visitor can start each configured direct login from the first
     assert.equal(hosted.getAttribute('href'),'/signin-with-chatgpt?return_to='+encodeURIComponent(path));
     const group=d.querySelector('#rigDirectLogin');
     assert.equal(group.hidden,false);
+    assert.ok(group.querySelector('p').textContent.includes('→ '+methods));
     assert.deepEqual([...group.querySelectorAll('form')].map(form=>[
      form.getAttribute('method'),form.getAttribute('action'),form.elements.return_to.value,
      form.querySelector('button').textContent,form.elements.link??null

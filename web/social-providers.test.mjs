@@ -41,6 +41,9 @@ test('a provider is offered only with its own full configuration', () => {
   assert.deepEqual(socialProviders(google), ['google']);
   assert.deepEqual(socialProviders(apple), ['apple']);
   assert.deepEqual(socialProviders({...google,...apple}), ['google','apple']);
+  for (const id of ['dev..rig','dev.rig-','dev.'+'a'.repeat(252)]) {
+    assert.deepEqual(socialProviders({...google,...apple,RIG_APPLE_CLIENT_ID:id}), ['google']);
+  }
   for (const name of Object.keys(apple)) assert.deepEqual(socialProviders({...apple, [name]:''}), []);
   for (const name of Object.keys(google)) assert.deepEqual(socialProviders({...google, [name]:''}), []);
 });

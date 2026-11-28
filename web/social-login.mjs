@@ -1,3 +1,4 @@
+import {socialLoginCopy} from './social-login-ui.mjs';
 import {sitesProtocolConfig} from './sites-bridge-protocol.mjs';
 import {socialProviders, socialAuthorizeUrl, socialExchange} from './social-providers.mjs';
 import {clearSocialSessionCookie, clearSocialTransactionCookie, makeSocialSessionCookie, makeSocialTransactionCookie,
@@ -165,7 +166,7 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (ctx) return signedAccount(ctx) ? redirect(back) : failure(403);
       const hosted='/signin-with-chatgpt?return_to='+encodeURIComponent(back);
       return page(lang,t.choose,'<a href="'+htmlEscape(hosted)+'">'+t.signin+' ChatGPT</a>'+
-        choices.map(p=>form('/auth/start/'+p,t.signin+' '+labels[p],back)).join(''));
+        choices.map(p=>form('/auth/start/'+p,t.signin+' '+labels[p],back)).join('')+'<p>'+socialLoginCopy(lang).returning+'</p>');
     }
     if (path==='/auth/methods' && req.method==='GET' && !url.search) {
       const ctx=await lookup(()=>context(req,env));
