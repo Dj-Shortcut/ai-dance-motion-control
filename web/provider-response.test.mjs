@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection} from './provider-response.mjs';
+import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection,historyConfirmsValidationFailure} from './provider-response.mjs';
 
 test('provider metadata enforces a streaming byte limit and does not trust content-length',async()=>{
  assert.deepEqual(await providerJSON(Response.json({request_id:'ok'}),{limit:128}),{request_id:'ok'});
@@ -61,4 +61,29 @@ test('status-only, redirected, malformed, oversized and accepted-request respons
  let canceled=false;const stream=new ReadableStream({pull(){return new Promise(()=>{})},cancel(){canceled=true}}),controller=new AbortController();
  const pending=providerBillingRejection(new Response(stream,{status:403,headers:{'content-type':'application/json'}}),{...billingIdentity,signal:controller.signal});
  controller.abort();assert.equal(await pending,null);assert.equal(canceled,true);
+});
+
+test('history recovery requires one finished 422 for the exact model and UUID, without reading payloads',async()=>{
+ const requestId=crypto.randomUUID(),model='fal-ai/kling-video/v3/pro/motion-control',signal=AbortSignal.timeout(10000);
+ const row={request_id:requestId,endpoint_id:model,status_code:422,sent_at:'2025-01-01T10:00:00.000Z',started_at:'2025-01-01T10:00:00.100Z',ended_at:'2025-01-01T10:00:01.234Z'};
+ const page={items:[row],has_more:false,next_cursor:null};
+ const check=async response=>historyConfirmsValidationFailure({falKey:'fixture',model,requestId,signal,fetchImpl:async (input,options)=>{
+  const url=new URL(input);
+  assert.equal(url.origin+url.pathname,'https://api.fal.ai/v1/models/requests/by-endpoint');
+  assert.deepEqual(Object.fromEntries(url.searchParams),{endpoint_id:model,request_id:requestId,limit:'2'});
+  assert.equal(options.headers.Authorization,'Key fixture');
+  assert.equal(options.method,'GET');assert.equal(options.redirect,'manual');assert.equal(options.credentials,'omit');
+  return response;
+ }});
+ assert.equal(await check(Response.json(page)),true);
+ for(const changes of [{items:[]},{items:[row,row]},{has_more:true},{next_cursor:'more'}]){
+  assert.equal(await check(Response.json({...page,...changes})),false);
+ }
+ for(const changes of [{request_id:crypto.randomUUID()},{endpoint_id:model+'/another'},{status_code:200},{status_code:'422'},{status_code:null},{ended_at:null},{ended_at:'invalid'},{ended_at:'2099-01-01T00:00:00Z'},{started_at:'2024-01-01T00:00:00Z'}]){
+  assert.equal(await check(Response.json({...page,items:[{...row,...changes}]})),false);
+ }
+ for(const status of [302,401,403,404,429,500])assert.equal(await check(Response.json(page,{status})),false);
+ assert.equal(await check(new Response(JSON.stringify(page),{headers:{'Content-Type':'text/plain'}})),false);
+ await assert.rejects(check(Response.json({...page,extra:'x'.repeat(8192)})),/too large/);
+ await assert.rejects(check(new Response('{',{headers:{'Content-Type':'application/json'}})));
 });
