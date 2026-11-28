@@ -155,9 +155,11 @@ function showError(text){$('status').textContent=text}
 function invalidate(options){
  cancelAutoCrop();disposeCleanup();const retainingOriginals=options?.reselecting===true&&reselectingOriginals();
  if(!busy&&options?.automatic!==true)draftHasChoices=true;
- if(!busy&&continuationAvailable()&&!retainingOriginals)continuationOffer=false;
+ const unchangedPairTrial=options?.automatic===true&&pairTrial?.revision===draftRevision;
+ if(!busy&&continuationAvailable()&&!retainingOriginals&&!unchangedPairTrial)continuationOffer=false;
  if(!busy)resultRecovery=false;
  if(!busy&&(retainingOriginals||options?.automatic===true)&&trialContinuation?.revision===draftRevision)trialContinuation.revision++;
+ if(!busy&&unchangedPairTrial)pairTrial.revision++;
  draftRevision++;document.dispatchEvent(new Event('rig-prepared-change'));prepared=null;$('previewPrepared').hidden=true;if(urls.prepared){URL.revokeObjectURL(urls.prepared);delete urls.prepared}refreshButton();
 }
 // Server capability controls the interface; the server enforces authorization.
@@ -306,7 +308,25 @@ function cropSource(){
 }
 function cropVideoFile(){const label=pairCropLabel();return label?pairEditor?.videoFile(label):cropTarget==='motion'?motionFile:null;}
 
-function previewCrop(){try{const canvas=$('cropPreview'),selection=$('cropSelection'),crop=window.rigMedia.bounds(cropValues());const size=window.rigMedia.dimensions(cropSource(),crop,1280,1280);if(size.width<340||size.height<340)throw Error('Kies een uitsnede van minstens 340 × 340 pixels.');if(cropTarget==='person'&&(size.width/size.height<.4||size.width/size.height>2.5))throw Error('Kies een uitsnede met passende verhoudingen.');if(cropTarget==='motion'&&editing()&&typeof window.rigMedia.videoDimensions==='function')window.rigMedia.videoDimensions(cropSource(),crop,{minSide:720});window.rigMedia.paint(canvas,cropSource(),fullCrop(),640,360);if(canvas.width>0&&canvas.height>0)$('cropStage').style.width=`min(100%, ${Math.floor(260*canvas.width/canvas.height)}px)`;Object.assign(selection.style,{left:`${crop.x}%`,top:`${crop.y}%`,width:`${crop.w}%`,height:`${crop.h}%`});$('cropError').textContent='';$('applyCrop').disabled=false}catch(e){$('cropError').textContent=e.message;$('applyCrop').disabled=true}}
+function photoGeometryIssue({width,height}){
+ if(width<340||height<340)return 'Kies een uitsnede van minstens 340 × 340 pixels.';
+ if(width/height<.4||width/height>2.5)return 'Kies een minder brede of minder hoge uitsnede.';
+ return '';
+}
+function previewCrop(){
+ try{
+  const canvas=$('cropPreview'),selection=$('cropSelection'),crop=window.rigMedia.bounds(cropValues()),source=cropSource();
+  const size=window.rigMedia.dimensions(source,crop,1280,1280);
+  window.rigMedia.paint(canvas,source,fullCrop(),640,360);
+  if(canvas.width>0&&canvas.height>0)$('cropStage').style.width=`min(100%, ${Math.floor(260*canvas.width/canvas.height)}px)`;
+  Object.assign(selection.style,{left:`${crop.x}%`,top:`${crop.y}%`,width:`${crop.w}%`,height:`${crop.h}%`});
+  if(cropTarget==='person'||pairCropLabel()&&!cropVideoFile()){
+   const issue=photoGeometryIssue(size);if(issue)throw Error(issue);
+  }else if(size.width<340||size.height<340)throw Error('Kies een uitsnede van minstens 340 × 340 pixels.');
+  if(cropTarget==='motion'&&editing()&&typeof window.rigMedia.videoDimensions==='function')window.rigMedia.videoDimensions(source,crop,{minSide:720});
+  $('cropError').textContent='';$('applyCrop').disabled=false;
+ }catch(e){$('cropError').textContent=e.message;$('applyCrop').disabled=true;}
+}
 // Screen-recording analysis uses a separate local video decoder. It only
 // proposes the frame in this popout; the normal Apply action commits it.
 let autoCropOperation=null;
@@ -677,7 +697,7 @@ updateCapabilities();
 // A video stays a clip; only the interval selected here leaves the device.
 function createPairEditor(){
  const labels=['A','B'],slots=[null,null],chooseFiles=[],output=$('pairOutput');
- const ready=()=>slots.every(s=>s?.ready===true);
+ const ready=()=>slots.every(s=>s?.ready===true&&!s.imageIssue);
  function resetSlot(i){
   const label=labels[i],video=$('pairVideo'+label),image=$('pairImage'+label);
   $('pairCrop'+label).textContent='Bijsnijden';
@@ -740,6 +760,10 @@ function createPairEditor(){
      $('pairName'+label).textContent='Kies een foto van minstens 340 × 340 pixels.';
      updateSummary();refreshButton();return;
     }
+    if(kind==='image'){
+     slot.imageIssue=photoGeometryIssue(window.rigMedia.dimensions(image,slot.crop,1280,1280));
+     if(slot.imageIssue)$('pairName'+label).textContent=slot.imageIssue+' Gebruik ‘Bijsnijden’ bij Meer opties.';
+    }
     if(kind==='video'){
      slot.duration=video.duration;
      if(!Number.isFinite(slot.duration)||slot.duration<3){$('pairName'+label).textContent='Kies een video van minstens 3 seconden.';return;}
@@ -770,7 +794,7 @@ function createPairEditor(){
  }
  output.addEventListener('input',()=>invalidate());
  return {
-  editablePhotoA(){return slots[0]?.ready===true&&slots[0].kind==='image'&&!!slots[0].file;},
+  editablePhotoA(){return slots[0]?.ready===true&&!slots[0].imageIssue&&slots[0].kind==='image'&&!!slots[0].file;},
   async preparePhotoA(){
    const slot=slots[0];if(!this.editablePhotoA())throw Error('Kies een foto voor bron A.');
    const revision=draftRevision,result=await window.rigMedia.prepareImage($('pairImageA'),slot.crop);
@@ -780,7 +804,15 @@ function createPairEditor(){
   usePhotoA(file){chooseFiles[0](file);},
   source(label){const s=slots[labels.indexOf(label)];return $(s?.kind==='image'?'pairImage'+label:'pairVideo'+label);},
   videoFile(label){const s=slots[labels.indexOf(label)];return s?.kind==='video'?s.file:null;},
-  setCrop(label,crop){const s=slots[labels.indexOf(label)];s.crop=crop;s.prepared=null;updateSummary();$('pairCrop'+label).textContent=Object.entries(fullCrop()).every(([k,v])=>crop[k]===v)?'Bijsnijden':'Uitsnede wijzigen';},
+  setCrop(label,crop){
+   const s=slots[labels.indexOf(label)];
+   if(s.kind==='image'){
+    const issue=photoGeometryIssue(window.rigMedia.dimensions($('pairImage'+label),crop,1280,1280));
+    if(issue)throw Error(issue);
+    s.imageIssue='';$('pairName'+label).textContent=s.name;
+   }
+   s.crop=crop;s.prepared=null;updateSummary();$('pairCrop'+label).textContent=Object.entries(fullCrop()).every(([k,v])=>crop[k]===v)?'Bijsnijden':'Uitsnede wijzigen';
+  },
   hasChoices(){return slots.some(Boolean)||pairEditing()&&(!!$('editPrompt').value.trim()||output.value!=='6');},
   ready,issue,validDuration:()=>Number.isInteger(output.valueAsNumber)&&output.valueAsNumber>=3&&output.valueAsNumber<=30,
   reset(){for(let i=0;i<slots.length;i++)resetSlot(i);$('flowAdvanced').open=false;output.value='6';updateSummary();},

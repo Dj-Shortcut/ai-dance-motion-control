@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {REFERENCE_MODEL_IDS as model} from './reference-model-adapters.mjs';
+import {REFERENCE_MODEL_IDS as model, buildSelectedReferencePayload} from './reference-model-adapters.mjs';
 import {referenceModelCandidates, selectReferenceModel, REFERENCE_MODEL_EVIDENCE} from './reference-model-selection.mjs';
 
 const photo = {kind: 'image', verified: true, mime: 'image/jpeg', width: 1920, height: 1080, size: 500_000};
@@ -106,6 +106,29 @@ test('filters technical incompatibility before price and declines unsupported ou
   for (const prompt of ['Copy both clips pixel-perfect.', 'Keep the original audio unchanged.']) {
     assert.throws(() => plan(prompt, [clip, clip]), {code: 'reference_model_unsupported'});
   }
+});
+
+test('a request not to change the driving audio quotes only the source-audio motion model', () => {
+  const sources = [{...photo, url: 'photo-A'}, {...clip, url: 'video-B'}];
+  for (const instruction of [
+    'Do not change the original audio.', "Don't remove the original soundtrack from B.",
+    'Verander het originele geluid niet.', 'Ne modifie pas le son original.',
+  ]) {
+    const prompt = dance + ' ' + instruction;
+    assert.deepEqual(ids(plan(prompt, sources)), [model.klingMotion], instruction);
+    const quoted = select(prompt, sources);
+    assert.equal(quoted.model, model.klingMotion);
+    const payload = buildSelectedReferencePayload(quoted.model, {prompt, sources, durationSeconds: 6});
+    assert.equal(payload.keep_original_sound, true);
+    assert.equal(payload.video_url, 'video-B');
+    assert.equal(payload.prompt, prompt);
+  }
+  for (const instruction of ['Remove the original audio.', 'Replace the original soundtrack.', 'Do not keep the original music.']) {
+    assert.equal(select(dance + ' ' + instruction).model, model.kling4, instruction);
+  }
+  assert.throws(() => plan(dance + ' Do not remove the original soundtrack from A.'), {code: 'reference_model_unsupported'});
+  assert.throws(() => plan(dance + ' Do not change the original audio while replacing the scene.'), {code: 'reference_model_unsupported'});
+  assert.throws(() => plan('Do not change the original audio.', [clip, clip]), {code: 'reference_model_unsupported'});
 });
 
 test('an audio source label with an article must match the driving video', () => {

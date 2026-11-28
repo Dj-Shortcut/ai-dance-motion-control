@@ -79,10 +79,28 @@ data class RigScreenState(
 
     fun withQuality(value: String?): RigScreenState {
         val seconds = duration.coerceIn(if (value == "human-recast") 6 else 3, maxClipSeconds(value))
-        return copy(quality = value, duration = seconds, keepSound = value == "human-recast" || keepSound,
+        val updated = copy(quality = value, duration = seconds, keepSound = value == "human-recast" || keepSound,
             trial = trial && seconds > if (value == "human-recast") 6 else 5)
+        if (value != REFERENCE_PAIR || paired) return updated
+
+        // In a legacy job the first video provided a still frame. Both videos are clips in a pair.
+        val first = subject?.takeUnless { it.isVideo && it.durationMs < 3_000L }
+        val second = motion?.takeUnless { it.isVideo && it.durationMs < 3_000L }
+        return updated.copy(subject = first, motion = second, legacyPairSelection = false,
+            sourceAStartMs = 0, sourceASeconds = first.initialPairSeconds(),
+            startMs = 0, sourceBSeconds = second.initialPairSeconds())
+    }
+
+    internal fun forNewVideo(): RigScreenState {
+        val quality = if (config == null || REFERENCE_PAIR in config.qualities) REFERENCE_PAIR else PROMPT_EDIT
+        return withQuality(quality).copy(legacyPairSelection = false, prompt = "", face = null, angles = emptyList(),
+            step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
+            refiningJobId = null, canRefineReference = false, rejectedReference = null)
     }
 }
+
+private fun NativeMediaSource?.initialPairSeconds(remaining: Int = 30): Int =
+    if (this?.isVideo == true) minOf(remaining.toLong(), durationMs / 1000L, 5L).toInt() else 5
 
 internal data class DancePhotoSelection(
     val source: NativeMediaSource, val frameMs: Long, val crop: NormalizedCrop,
@@ -369,7 +387,7 @@ class RigViewModel internal constructor(
                 // Both clips keep their own cuts; replacing one input never shortens the other silently.
                 val remaining = 30 - if (other?.isVideo == true) otherLength else 0
                 check(!source.isVideo || remaining >= 3) { "Verkort eerst het andere fragment tot maximaal 27 seconden." }
-                val length = if (source.isVideo) minOf(remaining, (source.durationMs / 1000).toInt(), 5) else 5
+                val length = source.initialPairSeconds(remaining)
                 if (first) current.copy(subject = source, subjectRevision = current.subjectRevision + 1, subjectCrop = NormalizedCrop.FULL,
                     frameMs = 0, sourceAStartMs = 0, sourceASeconds = length, quote = null)
                 else current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, sourceBSeconds = length, quote = null)
@@ -590,6 +608,7 @@ class RigViewModel internal constructor(
         if (quality == REFERENCE_PAIR) {
             val selected = listOfNotNull(s.subject, s.motion)
             check(selected.size == 2) { "Kies beide bestanden." }
+            selected.filter { it.isVideo }.forEach { RigMediaLimits.requireMotionLength(it.durationMs, REFERENCE_PAIR) }
             val refs = selected.mapIndexed { index, source ->
                 val crop = if (index == 0) s.subjectCrop else s.motionCrop
                 if (source.isVideo) {
@@ -828,10 +847,7 @@ class RigViewModel internal constructor(
             repository.store.write("draft-login", null)
         }
     }
-    fun newVideo() = change {
-        it.copy(legacyPairSelection = false, quality = if (it.config == null || REFERENCE_PAIR in it.config.qualities) REFERENCE_PAIR else PROMPT_EDIT, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
-            refiningJobId = null, canRefineReference = false, rejectedReference = null)
-    }
+    fun newVideo() = change { it.forNewVideo() }
     private fun work(stage: String, block: suspend () -> Unit) {
         if (running?.isActive == true || mutable.value.busy) return
         running = viewModelScope.launch {

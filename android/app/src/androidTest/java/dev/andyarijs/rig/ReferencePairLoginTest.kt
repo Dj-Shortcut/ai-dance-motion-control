@@ -8,6 +8,10 @@ import dev.andyarijs.rig.data.PROMPT_EDIT
 import dev.andyarijs.rig.data.REFERENCE_PAIR
 import dev.andyarijs.rig.data.RigLoginManager
 import dev.andyarijs.rig.data.RigQuoteRequest
+import dev.andyarijs.rig.media.NativeMediaKind
+import dev.andyarijs.rig.media.NativeMediaSource
+import dev.andyarijs.rig.media.NormalizedCrop
+import dev.andyarijs.rig.media.RigMediaLimits
 import dev.andyarijs.rig.media.RigMediaPreparer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -78,6 +82,35 @@ class ReferencePairLoginTest {
             assertFalse(state.placementAvailable)
             assertEquals(request, RigQuoteRequest.fromJson(fixture.store.read("draft-${fixture.user}")!!.getJSONObject("fullRequest")))
         }
+    }
+
+    @Test fun newVideoMakesValidCutsFromLegacySourcesAndKeepsExistingPairCuts() {
+        fun clip(ms: Long) = NativeMediaSource(Uri.EMPTY, NativeMediaKind.VIDEO, "source", "video/mp4", null, 720, 720, ms)
+        val legacy = RigScreenState(quality = PROMPT_EDIT, subject = clip(3_100), motion = clip(4_000),
+            sourceAStartMs = 900, startMs = 1_500, sourceASeconds = 8, sourceBSeconds = 5)
+        val pair = legacy.forNewVideo()
+        assertEquals(REFERENCE_PAIR, pair.quality)
+        assertEquals(3, pair.sourceASeconds)
+        assertEquals(4, pair.sourceBSeconds)
+        assertEquals(0L, pair.sourceAStartMs)
+        assertEquals(0L, pair.startMs)
+        for ((source, seconds) in listOf(pair.subject to pair.sourceASeconds, pair.motion to pair.sourceBSeconds)) {
+            val clip = requireNotNull(source)
+            val plan = RigMediaLimits.videoPlan(clip.width, clip.height, clip.durationMs, 0L, seconds,
+                NormalizedCrop.FULL, referencePair = true)
+            assertEquals(seconds * 1_000L, plan.exportDurationMs)
+        }
+
+        val short = clip(2_999)
+        assertNull(legacy.copy(subject = short).forNewVideo().subject)
+        assertNull(legacy.copy(motion = short).forNewVideo().motion)
+        val edited = pair.copy(subject = clip(10_000), motion = clip(12_000),
+            sourceAStartMs = 2_000, sourceASeconds = 7, startMs = 3_000, sourceBSeconds = 8)
+        val again = edited.forNewVideo()
+        assertEquals(edited.sourceAStartMs, again.sourceAStartMs)
+        assertEquals(edited.sourceASeconds, again.sourceASeconds)
+        assertEquals(edited.startMs, again.startMs)
+        assertEquals(edited.sourceBSeconds, again.sourceBSeconds)
     }
 
     private fun checkFallback(reversed: Boolean, qualities: List<String>) {

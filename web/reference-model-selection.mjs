@@ -129,6 +129,17 @@ const soundWords = /\b(audio|soundtrack|sound|music|geluid|muziek|bande son|pist
 const audioOnly = /^(?:keep|retain|preserve|use|behoud|bewaar|gebruik|garde|garder|conserve|conserver|utilise) (?:the |het |de |le |la |l )?(?:(?:original|originele?|oorspronkelijke?) )?(?:audio|soundtrack|sound|music|geluid|muziek|bande son|piste sonore|son)(?: original| d origine)?(?: (?:from|of|van|uit|de|du) (?:the |de |het |le |la )?(?:source |bron |bestand |file |fichier |driving )?(?:(?:video|clip|filmpje) ?)?(?<source>[ab])?)?(?: unchanged| verbatim| onveranderd| a l identique| inchange)?$/;
 const exactWords = /\b(unchanged|verbatim|identical|onveranderd|identiek|a l identique|inchange\w*)\b/;
 
+// Express a negated change to the audio itself as a preservation instruction.
+// Keep the object, including any source label, for the same checks as "keep".
+function canonicalAudioClause(clause) {
+  const beforeObject = /^(?:(?:do not|don t|never) (?:change|alter|replace|remove|mute)|ne (?:changez?|modifiez?|supprimez?|remplacez?) pas|ne pas (?:changer|modifier|supprimer|remplacer)) (.+)$/;
+  const afterObject = /^(?:verander|verwijder|vervang|wijzig|demp) (.+) niet$/;
+  const object = beforeObject.exec(clause)?.[1] ?? afterObject.exec(clause)?.[1];
+  if (!object) return clause;
+  const noun = object.replace(/^(?:(?:the|het|de|le|la|l) )?(?:(?:original|originele?|oorspronkelijke?) )?/, '');
+  return soundWords.exec(noun)?.index === 0 ? 'keep ' + object + ' unchanged' : clause;
+}
+
 function originalAudioRequest(clause) {
   if (negation.test(clause) || !soundWords.test(clause)) return false;
   if (exactWords.test(clause) || audioOnly.exec(clause)?.groups.source) return true;
@@ -138,7 +149,7 @@ function originalAudioRequest(clause) {
 }
 
 function describe(text, sources) {
-  const parts = text.split(/\s*(?:[.,;!?]+|\b(?:and|en|et)\b)\s*/).filter(Boolean);
+  const parts = text.split(/\s*(?:[.,;!?]+|\b(?:and|en|et)\b)\s*/).filter(Boolean).map(canonicalAudioClause);
   const audioPart = parts.find(originalAudioRequest);
   if (audioPart) {
     const remainder = parts.filter(part => part !== audioPart).join('. ');
