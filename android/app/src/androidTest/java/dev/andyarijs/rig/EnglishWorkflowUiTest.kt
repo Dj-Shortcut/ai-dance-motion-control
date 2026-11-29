@@ -110,7 +110,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
                 compose.waitUntil(15_000) {
                     compose.onAllNodes(hasText("Frame my portrait")).fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.onNodeWithText("Frame my portrait").performClick()
+                compose.onNodeWithText("Frame my portrait").assertIsDisplayed().performClick()
                 // The synthetic clip contains only colour blocks. Manual crop stays usable.
                 compose.waitUntil(30_000) {
                     compose.onAllNodes(hasText("Drag the corners to frame your portrait.")).fetchSemanticsNodes().isNotEmpty()
