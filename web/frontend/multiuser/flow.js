@@ -9,7 +9,8 @@
  const current=()=>!disposed&&window.rigRequest===binding.request&&window.rigSessionActive===binding.active&&binding.active?.()===true;
  const hasSubmittedGeneration=()=>Boolean(window.rigScopedStorage?.getItem('rig-generation-pending')||window.rigScopedStorage?.getItem('rig-generation-job'));
  const on=(target,type,handler,options={})=>target?.addEventListener(type,handler,{...options,signal:controller.signal});
- const source=()=>el('motionVideo'),seconds=()=>Number(el('duration').value),minimum=()=>Number(el('duration').min)||3;
+ const pairFlow=()=>window.rigGenerationQuality?.()==='reference-pair';
+ const source=()=>el('motionVideo'),seconds=()=>Number(el(pairFlow()?'pairOutput':'duration').value),minimum=()=>Number(el('duration').min)||3;
  const clip=el('flowClip'),clipHome=clip?.parentElement,review=el('clipReview');
  const promptFlow=()=>window.rigGenerationQuality?.()==='prompt-edit';
  const trialSeconds=()=>window.rigGenerationQuality?.()==='human-recast'?6:5;
@@ -18,7 +19,7 @@
  const exhausted=()=>invitation()?.remainingAttempts===0;
  const euro=cents=>new Intl.NumberFormat('nl-BE',{style:'currency',currency:'EUR'}).format(cents/100);
  const decimal=value=>new Intl.NumberFormat('nl-BE',{maximumFractionDigits:1}).format(value);
- const trialAllowed=()=>!fullReview&&(!invitation()||invitation().remainingAttempts>=2)&&seconds()>trialSeconds()&&Number.isFinite(source().duration)&&source().duration-Number(el('start').value)>=trialSeconds();
+ const trialAllowed=()=>!fullReview&&(!invitation()||invitation().remainingAttempts>=2)&&seconds()>trialSeconds()&&(pairFlow()||Number.isFinite(source().duration)&&source().duration-Number(el('start').value)>=trialSeconds());
  function show(next,{focus=true}={}){
   if(!current())return dispose();
   view=next;render();
@@ -71,19 +72,24 @@
     if(source().src&&preview.src!==source().src)preview.src=source().src;
    }else if(!preview.paused)preview.pause();
   }
+  if(pairFlow()){
+   const title=document.querySelector('.intro h1'),intro=document.querySelector('.intro p');
+   if(title)title.textContent='Maak je eigen video.';if(intro)intro.textContent='Kies twee foto’s, twee video’s of van elk één. Jij beschrijft wat ermee gebeurt.';
+   const figure=document.querySelector('.flow-illustration');if(figure){figure.setAttribute('aria-label','Van bron A en B naar je video');const captions=figure.querySelectorAll('figcaption');if(captions.length===3){captions[0].textContent='Bron A';captions[1].textContent='Bron B';}}
+  }
   const navigating=view==='files'||view==='where';
   el('flowNavigation').hidden=!navigating;
   const step=view==='files'?1:view==='where'?2:3;
   el('flowStep').textContent=`Stap ${step} van 3`;
-  el('flowTitle').textContent=view==='files'?'Kies je foto en video':promptFlow()?'Controleer je fragment':'Waar moet het gebeuren?';
+  el('flowTitle').textContent=pairFlow()?(view==='files'?'Kies je twee bronnen':'Controleer je bronnen'):view==='files'?'Kies je foto en video':promptFlow()?'Controleer je fragment':'Waar moet het gebeuren?';
   for(const [index,bar] of [...el('flowProgress').children].entries())bar.dataset.complete=String(index<step);
   primary.hidden=view==='make'||view==='result'&&!continuation;
-  if(view==='start'){primary.textContent=exhausted()?'Je videopogingen zijn gebruikt':newProjectAvailable()?'Probeer met je eigen foto':'Video maken tijdelijk niet beschikbaar';primary.disabled=exhausted()||!newProjectAvailable();}
+  if(view==='start'){primary.textContent=exhausted()?'Je videopogingen zijn gebruikt':newProjectAvailable()?(pairFlow()?'Kies je bestanden':'Probeer met je eigen foto'):'Video maken tijdelijk niet beschikbaar';primary.disabled=exhausted()||!newProjectAvailable();}
   else if(view==='files'){primary.textContent='Verder';primary.disabled=exhausted()||!inputsReady||!fullIntent&&!newProjectAvailable();}
   else if(view==='where'){
    primary.textContent='Verder';primary.disabled=!ready;
    const qualities=Array.isArray(window.rigVideoQualities)?window.rigVideoQualities:[];
-   el('videoModeTabs').hidden=promptFlow();
+   el('videoModeTabs').hidden=promptFlow()||pairFlow();
    el('motionModeButton').hidden=!qualities.some(value=>value==='standard'||value==='pro');
    el('editModeButton').hidden=!qualities.some(value=>value==='edit-standard'||value==='human-recast');
    drawPreviews();
@@ -114,6 +120,10 @@
  async function loadPrices(sequence){
   const quality=window.rigGenerationQuality?.(),full=seconds(),trial=trialSeconds();
   if(!current()||!quality||window.rigCanPriceSelection?.(quality)===false||!Number.isInteger(full)||exhausted()||invitation()&&full>invitation().maxDurationSeconds)return;
+  if(pairFlow()){
+   for(const id of ['flowTrialPrice','flowFullPrice'])el(id).textContent='Na voorbereiding';
+   return;
+  }
   if(el('cleanupEnabled')?.checked){for(const id of ['flowTrialPrice','flowFullPrice'])el(id).textContent='Na maskercontrole';return;}
   await Promise.allSettled([['flowTrialPrice',trial],['flowFullPrice',full]].map(async([id,duration])=>{
    if(id==='flowTrialPrice'&&!trialAllowed())return;

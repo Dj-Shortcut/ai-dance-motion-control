@@ -1,4 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {readFile,mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {validReferencePairMedia} from './reference-pair-contract.mjs';
 import {createCloudMediaService} from './cloud-media-service.mjs';import {createAssets} from './assets.mjs';
 const run=promisify(execFile),source=new URL('./test/fixtures/input.mp4',import.meta.url).pathname,secret='x'.repeat(40),owner='owner1',origin='https://rig.test';
 async function files(){const dir=await mkdtemp(join(tmpdir(),'rig-media-int-'));try{const jpg=join(dir,'frame.jpg'),mp4=join(dir,'clip.mp4');await run('ffmpeg',['-hide_banner','-v','error','-i',source,'-frames:v','1','-threads','1','-y',jpg]);await run('ffmpeg',['-hide_banner','-v','error','-i',source,'-t','3','-vf','fps=30','-an','-c:v','libx264','-threads','2','-movflags','+faststart','-y',mp4]);return {jpg:await readFile(jpg),mp4:await readFile(mp4)}}finally{await rm(dir,{recursive:true,force:true})}}
@@ -34,6 +35,26 @@ test('a verified 30-second video passes the assets and private media limits; 31 
   const r=await assets.handle(request(30));assert.equal(r.status,201,await r.clone().text());assert.equal((await r.json()).durationSeconds,30);assert.equal(bucket.map.size,1);
   assert.equal((await assets.handle(request(31))).status,400);assert.equal(bucket.map.size,1);
  }finally{await rm(dir,{recursive:true,force:true})}
+});
+test('a 27s pair upload and a padded 3s upload retain their verified durations in either source order',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'rig-pair-duration-'));
+ try{
+  const refs=[];
+  for(const [role,seconds,frames] of [['reference-video',27,806],['video',3,92]]){
+   const path=join(dir,seconds+'.mp4');
+   await run('ffmpeg',['-hide_banner','-v','error','-f','lavfi','-i','color=blue:s=360x360:r=30','-frames:v',String(frames),'-an','-c:v','libx264','-threads','2','-movflags','+faststart','-y',path]);
+   const bytes=await readFile(path),{handler}=setup({mp4:bytes});
+   const assets=createAssets({mode:'test',origin,mediaSecret:secret,falKey:'fake',limit:async()=>true,authenticate:async()=>({id:owner}),media:{fetch:handler}});
+   const upload=kind=>assets.handle(new Request(origin+'/api/assets',{method:'POST',headers:{origin,'x-rig-asset-kind':kind,'content-type':'video/mp4','x-rig-duration-seconds':String(seconds),'x-rig-keep-sound':'true'},body:bytes}));
+   const reply=await upload(role);assert.equal(reply.status,201,await reply.clone().text());
+   const asset=await reply.json();assert.equal(asset.kind,'video');assert.ok(Math.abs(asset.durationSeconds-frames/30)<0.001);
+   refs.push(await assets.getOwned(owner,asset.id));
+   if(seconds===27)assert.notEqual((await upload('video')).status,201,'ordinary 27s uploads retain their original tolerance');
+   else assert.equal((await upload('reference-video')).status,400,'the boundary policy only applies to the 27s member');
+  }
+  assert.equal(validReferencePairMedia(refs),true);assert.equal(validReferencePairMedia([...refs].reverse()),true);
+  assert.equal(validReferencePairMedia([{...refs[0],durationSeconds:26.99},refs[1]]),false);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
 test('synthetic Cloudflare-style output retains its 29.968-second presentation duration through the private asset route',async()=>{
  const f=await files(),output=await readFile(new URL('./test/fixtures/cloudflare-style-blue-30.mp4',import.meta.url)),{handler,bucket}=setup({...f,mp4:output});

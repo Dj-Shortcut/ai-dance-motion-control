@@ -98,7 +98,7 @@ export function sitesPath(path,method){
  if(sitesSocialAuthPath(path,method)||sitesInternalAccountActivityPath(path,method))return true;
  if(sitesInternalNativeAuthorizationPath(path,method))return true;
  if(sitesInternalConnectorAuthorizationPath(path,method))return true;
- if(method==='GET')return ['/api/session','/api/video-config','/api/video-config?promptEdit=1','/api/sponsor-invitations/status','/api/generations/recent'].includes(path)||u.pathname==='/api/estimate/fal'||/^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path);
+ if(method==='GET')return ['/api/session','/api/video-config','/api/video-config?promptEdit=1','/api/video-config?referencePair=1','/api/sponsor-invitations/status','/api/generations/recent'].includes(path)||u.pathname==='/api/estimate/fal'||/^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path);
  return ['/api/sponsor-invitations/redeem','/api/assets','/api/generation-quotes','/api/generations','/api/chatgpt/quote-approvals','/api/chatgpt/quote-approvals/consume','/api/generations/a5db90b7-7558-40bf-a013-2e121d056f2d/verify-gateway'].includes(path)||/^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(path)||/^\/api\/generations\/[0-9a-f-]{36}\/verify-inputs$/.test(path);
 }
 export function sitesProtocolConfig(env){return Boolean(sitesOrigin(env.RIG_SITES_BRIDGE_ORIGIN)&&sitesOrigin(env.RIG_SITES_PRODUCER_ORIGIN)&&SITE.test(env.RIG_SITES_PROJECT_ID||'')&&HASH.test(env.RIG_SITES_BRIDGE_KEY||''))}

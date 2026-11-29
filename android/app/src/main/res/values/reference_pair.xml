@@ -1,0 +1,32 @@
+<resources>
+    <string name="pair_intro_title">Maak je video.</string>
+    <string name="pair_intro_body">Kies twee bestanden en beschrijf wat je ermee wilt maken.</string>
+    <string name="pair_source_a">Bron A</string>
+    <string name="pair_source_b">Bron B</string>
+    <string name="pair_choose">Kies je bestanden.</string>
+    <string name="pair_choose_help">Elke bron mag een foto of een video zijn.</string>
+    <string name="pair_settings">Kies de duur.</string>
+    <string name="pair_settings_help">Stel de lengte van je resultaat in. Bij video’s kun je ook je fragment kiezen.</string>
+    <string name="pair_output_seconds">Lengte van het resultaat · %1$d seconden</string>
+    <string name="pair_prompt">Wat moet er met bron A en bron B gebeuren?</string>
+    <string name="pair_crop_a">Bron A bijsnijden</string>
+    <string name="pair_crop_b">Bron B bijsnijden</string>
+    <string name="pair_other_too_long">Verkort eerst het andere fragment tot maximaal 27 seconden.</string>
+    <string name="pair_need_both">Kies beide bestanden.</string>
+    <string name="pair_format">Controleer beide bronnen. Elk videofragment mag 3 tot 30 seconden duren en beide fragmenten samen maximaal 30 seconden.</string>
+    <string name="pair_insufficient">Een video van %1$d seconden kost %2$s. Je hebt hiervoor te weinig RIG-tegoed.</string>
+    <string name="pair_three_seconds">Kies een videofragment van minstens 3 seconden.</string>
+    <string name="pair_review_files">Controleer de twee bestanden voor je verdergaat.</string>
+    <string name="pair_need_photo_a">Dit account heeft voor bron A een foto nodig. Kies een foto om verder te gaan.</string>
+    <string name="pair_need_video_b">Dit account heeft voor bron B een video nodig. Kies een video om verder te gaan.</string>
+    <string name="pair_account_choice">Je account kan een foto met een video combineren. Controleer je fragment voordat je de prijs opvraagt.</string>
+    <string name="pair_unsupported">Geen beschikbaar model ondersteunt deze opdracht met deze bestanden en duur.</string>
+    <string name="pair_model_invalid">De modelkeuze kon niet worden gecontroleerd. Vraag de prijs opnieuw op.</string>
+    <string name="pair_reason_motion">Dit model is bedoeld om de beweging uit je video over te nemen.</string>
+    <string name="pair_reason_scene">Gekozen voor persoonsvervanging met behoud van de scène en camerabeweging.</string>
+    <string name="pair_reason_quality">Gekozen op basis van de beschikbare kwaliteitsinformatie voor deze opdracht.</string>
+    <string name="pair_reason_price">Laagste prijs van de modellen die deze opdracht ondersteunen.</string>
+    <string name="pair_reason_compatible">Dit model ondersteunt je bestanden en de gekozen duur.</string>
+    <string name="pair_previous_photo_rejected">Dit model heeft deze foto eerder afgewezen. Vraag een nieuwe prijsopgave met een andere verwerking of kies een andere foto.</string>
+    <string name="pair_extra_references_missing">Je extra referenties ontbreken. Kies ze opnieuw of verwijder ze voordat je verdergaat.</string>
+</resources>

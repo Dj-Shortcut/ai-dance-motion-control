@@ -1,3 +1,4 @@
+import {REFERENCE_PAIR,REFERENCE_PAIR_CONFIG_PATH,referencePairEnabled} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_CONFIG_PATH,promptEditEnabled} from './prompt-edit-contract.mjs';
 // Private composition only. The caller must authenticate the signed production
 // Sites subject once and pass its production-owned UUID and reconstructed request.
@@ -31,14 +32,14 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
  const ownerEditValidation=funding==='owner-provider'&&trustedUserId===env.RIG_PRODUCTION_OWNER_USER_ID&&env.RIG_OWNER_EDIT_VALIDATION_ENABLED==='yes'&&context.env.RIG_OWNER_EDIT_VALIDATION_ENABLED==='yes';
  const ownerRecastValidation=funding==='owner-provider'&&trustedUserId===env.RIG_PRODUCTION_OWNER_USER_ID&&env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes'&&context.env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes';
  const publicEditEnabled=env.RIG_EDIT_ENABLED==='yes'&&context.env.RIG_EDIT_ENABLED==='yes';
- const mapped={...context.env,RIG_PROMPT_EDIT_ENABLED:env.RIG_PROMPT_EDIT_ENABLED==='yes'&&context.env.RIG_PROMPT_EDIT_ENABLED==='yes'?'yes':'no',RIG_EDIT_ENABLED:publicEditEnabled||ownerEditValidation?'yes':'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:ownerRecastValidation?'yes':'no',RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_R2_INPUTS_ENABLED:'no',RIG_O3_INLINE_INPUTS_ENABLED:'no'};
+ const mapped={...context.env,RIG_REFERENCE_PAIR_ENABLED:env.RIG_REFERENCE_PAIR_ENABLED==='yes'&&context.env.RIG_REFERENCE_PAIR_ENABLED==='yes'?'yes':'no',RIG_PROMPT_EDIT_ENABLED:env.RIG_PROMPT_EDIT_ENABLED==='yes'&&context.env.RIG_PROMPT_EDIT_ENABLED==='yes'?'yes':'no',RIG_EDIT_ENABLED:publicEditEnabled||ownerEditValidation?'yes':'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:ownerRecastValidation?'yes':'no',RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_R2_INPUTS_ENABLED:'no',RIG_O3_INLINE_INPUTS_ENABLED:'no'};
  const verifyTenant=async()=>{
   const current=await validateProductionTenant(env);
   return env.RIG_PRODUCTION_VIDEO_ENABLED==='yes'&&current?.DB===mapped.DB&&current.RIG_PUBLIC_ORIGIN===mapped.RIG_PUBLIC_ORIGIN;
  };
  if(!closedVideoTesting.valid(mapped,{productionContext:context}))return unavailable;
  const sharedLease=lease??createDurableMediaLease(mapped.DB,{mode:'live',productionContext:context});
- const currentPrice=priceFetch??((key,quality)=>getFalPricePreflight(key,closedVideoTesting.providerTransport(providerFetch),{includeEdit:editEnabled(mapped),includePromptEdit:promptEditEnabled(mapped),includeRecast:recastEnabled(mapped),quality}));
+ const currentPrice=priceFetch??((key,quality,referenceModel)=>getFalPricePreflight(key,closedVideoTesting.providerTransport(providerFetch),{includeEdit:editEnabled(mapped),includePromptEdit:promptEditEnabled(mapped),includeReferencePair:referencePairEnabled(mapped),includeRecast:recastEnabled(mapped),quality,referenceModel}));
  const service=await createClosedVideoService(mapped,{trustedUserId,lease:sharedLease,verifyTenant,providerFetch,gatewayFetch,priceFetch:currentPrice,accessMode:'paid',productionContext:context});
  const workflowRuntime=createWorkflowRuntime(env,{productionContext:context,trustedUserId,providerFetch,priceFetch:currentPrice,cleanupPriceFetch,preparationReservation,...(workflowAdapterFactory?{adapterFactory:workflowAdapterFactory}:{})});
  const workflowService=createWorkflowHttp({runtime:workflowRuntime,lease:sharedLease});
@@ -48,10 +49,11 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
   try{
    if(!await verifyTenant())return unavailable();
    if(url.pathname==='/api/video-config'){
-    const promptClient=url.pathname+url.search===PROMPT_EDIT_CONFIG_PATH;
+    const pairClient=url.pathname+url.search===REFERENCE_PAIR_CONFIG_PATH;
+    const promptClient=pairClient||url.pathname+url.search===PROMPT_EDIT_CONFIG_PATH;
     if(req.method!=='GET'||(url.search&&!promptClient))return reply({error:'Aanvraag geweigerd.'},400);
     const invitationLimits=await invitationRenderLimits(mapped.DB,trustedUserId);
-    return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[])],...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
+    return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(pairClient&&!invitationLimits&&referencePairEnabled(mapped)?[REFERENCE_PAIR]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[])],...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
    }
    if(url.pathname==='/api/estimate/fal'){
     if(req.method!=='GET')return reply({error:'Methode niet toegestaan.'},405);

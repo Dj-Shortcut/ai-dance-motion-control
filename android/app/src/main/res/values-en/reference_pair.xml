@@ -1,0 +1,32 @@
+<resources>
+    <string name="pair_intro_title">Make your video.</string>
+    <string name="pair_intro_body">Choose two files and describe what to make with them.</string>
+    <string name="pair_source_a">Source A</string>
+    <string name="pair_source_b">Source B</string>
+    <string name="pair_choose">Choose your files.</string>
+    <string name="pair_choose_help">Each source can be a photo or a video.</string>
+    <string name="pair_settings">Choose the duration.</string>
+    <string name="pair_settings_help">Set the length of your result. For videos you can also select the clip to use.</string>
+    <string name="pair_output_seconds">Result length · %1$d seconds</string>
+    <string name="pair_prompt">What should happen with source A and source B?</string>
+    <string name="pair_crop_a">Crop source A</string>
+    <string name="pair_crop_b">Crop source B</string>
+    <string name="pair_other_too_long">First shorten the other clip to 27 seconds or less.</string>
+    <string name="pair_need_both">Choose both files.</string>
+    <string name="pair_format">Check both sources. Each video clip must be 3 to 30 seconds, with a maximum of 30 seconds in total.</string>
+    <string name="pair_insufficient">A %1$d-second video costs %2$s. Your RIG balance is too low.</string>
+    <string name="pair_three_seconds">Choose a video clip of at least 3 seconds.</string>
+    <string name="pair_review_files">Check both files before continuing.</string>
+    <string name="pair_need_photo_a">This account needs a photo for source A. Choose a photo to continue.</string>
+    <string name="pair_need_video_b">This account needs a video for source B. Choose a video to continue.</string>
+    <string name="pair_account_choice">Your account can combine a photo with a video. Review your clip before checking the price.</string>
+    <string name="pair_unsupported">No available model supports this request with these files and duration.</string>
+    <string name="pair_model_invalid">The model choice could not be verified. Request the price again.</string>
+    <string name="pair_reason_motion">This model is designed to transfer the movement from your video.</string>
+    <string name="pair_reason_scene">Selected for replacing a person while preserving the scene and camera movement.</string>
+    <string name="pair_reason_quality">Selected using the available quality evidence for this request.</string>
+    <string name="pair_reason_price">Lowest price among the models that support this request.</string>
+    <string name="pair_reason_compatible">This model supports your files and selected duration.</string>
+    <string name="pair_previous_photo_rejected">This model previously rejected this photo. Request a new price with a different processing option or choose another photo.</string>
+    <string name="pair_extra_references_missing">Your extra references are missing. Select them again or remove them before continuing.</string>
+</resources>

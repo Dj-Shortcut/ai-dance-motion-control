@@ -1,3 +1,5 @@
+import {referenceAdapter} from './reference-model-adapters.mjs';
+import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL} from './prompt-edit-contract.mjs';
 // Customer passkeys authorize one exact credit-funded video. These credentials
 // are deliberately separate from owner security and confer no owner authority.
@@ -53,7 +55,7 @@ async function generationOperation(db,userId,payload,now){
  const value=canonicalPayload(payload);
  const q=await db.prepare(`SELECT q.* FROM rig_generation_quotes q WHERE q.id=? AND q.user_id=? AND q.funding_kind='credits' AND q.expires_at>? AND ${identitySQL('q.user_id')}`).bind(value.quoteId,userId,now).first();
  if(!q||!Number.isSafeInteger(q.price_cents)||q.price_cents<=0||!Number.isFinite(q.duration_seconds)||q.duration_seconds<3||q.duration_seconds>30)throw Error('Quote unavailable');
- const input=JSON.parse(q.input_json),temporary=['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model)&&input?.data?.transferPolicy==='fal-temporary-links-v1';
+ const input=JSON.parse(q.input_json),temporary=(referenceAdapter(q.model)||['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model))&&input?.data?.transferPolicy==='fal-temporary-links-v1';
  if(temporary?!Object.hasOwn(value,'transferConsent'):Object.hasOwn(value,'transferConsent'))throw Error('Transfer consent changed');
  const snapshot={id:q.id,userId:q.user_id,model:q.model,inputJson:q.input_json,priceCents:q.price_cents,pricingVersion:q.pricing_version,durationSeconds:q.duration_seconds,fundingKind:q.funding_kind,expiresAt:q.expires_at};
  const payloadJson=JSON.stringify(value),digest=await customerSecurityHash('customer-generation\0'+JSON.stringify({payload:value,quote:snapshot}));
@@ -179,7 +181,7 @@ export async function handleCustomerSecurity(req,env,{userId,now=Date.now()}={})
      AND (SELECT COUNT(*) FROM ${storage.challenges} WHERE user_id=?${storage.where()} AND operation='customer-generation' AND expires_at>? AND used_at IS NULL AND attempted_at IS NULL)<5`)
     .bind(id,userId,publicKey.challenge,operation.digest,operation.payloadJson,q.id,operation.value.idempotencyKey,q.model,q.input_json,q.price_cents,q.pricing_version,q.duration_seconds,q.expires_at,now,expiresAt,userId,key.credential_id,userId,now).run();
    if(result.meta?.changes!==1)return json({error:'Er staan al bevestigingen klaar. Wacht even en probeer opnieuw.'},429);
-   const quality=({standard:'Standaard',pro:'Pro','edit-standard':'Videobewerking','human-recast':'Personen vervangen',[PROMPT_EDIT]:'Videobewerking'})[JSON.parse(q.input_json)?.data?.quality]||'Video';
+   const quality=({standard:'Standaard',pro:'Pro','edit-standard':'Videobewerking','human-recast':'Personen vervangen',[PROMPT_EDIT]:'Videobewerking',[REFERENCE_PAIR]:'Video met twee bestanden'})[JSON.parse(q.input_json)?.data?.quality]||'Video';
    const summary=`Video starten: ${q.duration_seconds} seconden, ${quality}, €${(q.price_cents/100).toFixed(2)} RIG-tegoed. ${operation.value.transferConsent?'Tijdelijke links voor je media (24 uur). ':''}Opdracht ${q.id}.`;
    return json({required:true,challengeId:id,publicKey,expiresAt,summary},201);
   }

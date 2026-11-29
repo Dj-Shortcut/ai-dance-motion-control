@@ -65,7 +65,7 @@ export function validationFailureCode(detail) {
   if (known) return known;
   switch (detail.loc[1]) {
     case 'image_url': case 'image_urls': case 'reference_image_urls': case 'elements': return 'provider_image_rejected';
-    case 'video_url': return 'provider_video_rejected';
+    case 'video_url': case 'video_urls': return 'provider_video_rejected';
     case 'prompt': return 'provider_prompt_rejected';
     default: return 'provider_input_rejected';
   }

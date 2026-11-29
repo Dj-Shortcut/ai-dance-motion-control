@@ -21369,7 +21369,8 @@ ${suffix}`;
     try {
       if (!binding.isActive()) return unavailable();
       if (window2.rigRequirePromptEdit === true) await loadGenerationUi();
-      const response = await binding.request("/api/video-config?promptEdit=1", { cache: "no-store" });
+      let response = await binding.request("/api/video-config?referencePair=1", { cache: "no-store" });
+      if (binding.isActive() && [400, 404].includes(response.status)) response = await binding.request("/api/video-config?promptEdit=1", { cache: "no-store" });
       if (!binding.isActive() || !response.ok) return unavailable();
       const config = await response.json();
       if (binding.isActive() && config?.enabled === false && config.unavailableReason === "owner_test_limit") {
@@ -21380,7 +21381,7 @@ ${suffix}`;
       }
       if (!binding.isActive() || config?.enabled !== true) return unavailable();
       const qualities = config.qualities === void 0 ? ["standard", "pro"] : config.qualities;
-      if (!Array.isArray(qualities) || !qualities.length || qualities.some((value) => !["standard", "pro", "edit-standard", "human-recast", "prompt-edit"].includes(value)) || new Set(qualities).size !== qualities.length) return unavailable();
+      if (!Array.isArray(qualities) || !qualities.length || qualities.some((value) => !["standard", "pro", "edit-standard", "human-recast", "prompt-edit", "reference-pair"].includes(value)) || new Set(qualities).size !== qualities.length) return unavailable();
       if (qualities.includes("human-recast") && config.funding !== "owner-provider") return unavailable();
       if (config.funding === "credits" && (config.mode !== "live" || config.currency !== "EUR")) return unavailable();
       if (config.funding === "owner-provider" && (config.mode !== "live" || config.providerCurrency !== "USD")) return unavailable();

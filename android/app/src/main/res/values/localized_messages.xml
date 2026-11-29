@@ -421,8 +421,17 @@
 
     <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
     <array name="rig_message_catalog">
+        <item>@string/pair_extra_references_missing</item>
+        <item>@string/pair_previous_photo_rejected</item>
+        <item>@string/pair_model_invalid</item>
         <item>@string/msg_generation_capacity</item>
         <item>@string/msg_status_retrying</item>
+        <item>@string/pair_other_too_long</item>
+        <item>@string/pair_need_both</item>
+        <item>@string/pair_review_files</item>
+        <item>@string/pair_three_seconds</item>
+        <item>@string/pair_format</item>
+        <item>@string/pair_unsupported</item>
         <item>@string/msg_prompt_edit_format</item>
         <item>@string/recast_reference_unchanged</item>
         <item>@string/recast_recovery_expired</item>

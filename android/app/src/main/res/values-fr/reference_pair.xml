@@ -1,0 +1,32 @@
+<resources>
+    <string name="pair_intro_title">Créez votre vidéo.</string>
+    <string name="pair_intro_body">Choisissez deux fichiers et décrivez ce que vous voulez créer.</string>
+    <string name="pair_source_a">Source A</string>
+    <string name="pair_source_b">Source B</string>
+    <string name="pair_choose">Choisissez vos fichiers.</string>
+    <string name="pair_choose_help">Chaque source peut être une photo ou une vidéo.</string>
+    <string name="pair_settings">Choisissez la durée.</string>
+    <string name="pair_settings_help">Réglez la durée du résultat. Pour chaque vidéo, vous pouvez aussi choisir un extrait.</string>
+    <string name="pair_output_seconds">Durée du résultat · %1$d secondes</string>
+    <string name="pair_prompt">Que voulez-vous faire avec la source A et la source B ?</string>
+    <string name="pair_crop_a">Recadrer la source A</string>
+    <string name="pair_crop_b">Recadrer la source B</string>
+    <string name="pair_other_too_long">Ramenez d’abord l’autre extrait à 27 secondes maximum.</string>
+    <string name="pair_need_both">Choisissez les deux fichiers.</string>
+    <string name="pair_format">Vérifiez les deux sources. Chaque extrait vidéo doit durer entre 3 et 30 secondes, pour un total de 30 secondes maximum.</string>
+    <string name="pair_insufficient">Une vidéo de %1$d secondes coûte %2$s. Votre solde RIG est insuffisant.</string>
+    <string name="pair_three_seconds">Choisissez un extrait vidéo de 3 secondes minimum.</string>
+    <string name="pair_review_files">Vérifiez les deux fichiers avant de continuer.</string>
+    <string name="pair_need_photo_a">Ce compte nécessite une photo pour la source A. Choisissez une photo pour continuer.</string>
+    <string name="pair_need_video_b">Ce compte nécessite une vidéo pour la source B. Choisissez une vidéo pour continuer.</string>
+    <string name="pair_account_choice">Votre compte peut combiner une photo et une vidéo. Vérifiez votre extrait avant de consulter le prix.</string>
+    <string name="pair_unsupported">Aucun modèle disponible ne prend en charge cette demande avec ces fichiers et cette durée.</string>
+    <string name="pair_model_invalid">Le choix du modèle n’a pas pu être vérifié. Demandez à nouveau le prix.</string>
+    <string name="pair_reason_motion">Ce modèle est conçu pour reprendre les mouvements de votre vidéo.</string>
+    <string name="pair_reason_scene">Choisi pour remplacer une personne en conservant la scène et les mouvements de caméra.</string>
+    <string name="pair_reason_quality">Choisi selon les informations de qualité disponibles pour cette demande.</string>
+    <string name="pair_reason_price">Prix le plus bas parmi les modèles compatibles avec cette demande.</string>
+    <string name="pair_reason_compatible">Ce modèle prend en charge vos fichiers et la durée choisie.</string>
+    <string name="pair_previous_photo_rejected">Ce modèle a déjà refusé cette photo. Demandez un nouveau prix avec un autre traitement ou choisissez une autre photo.</string>
+    <string name="pair_extra_references_missing">Vos références supplémentaires sont introuvables. Sélectionnez-les à nouveau ou supprimez-les avant de continuer.</string>
+</resources>

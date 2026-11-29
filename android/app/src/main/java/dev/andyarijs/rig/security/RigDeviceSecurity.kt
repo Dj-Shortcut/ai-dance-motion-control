@@ -20,7 +20,10 @@ import java.util.Locale
  * biometric prompt alone is never treated as authorization by RIG. Android's
  * signing-certificate origin must be approved on the server and in the Site's
  * Digital Asset Links; the server fails closed until both are configured. */
-class RigDeviceSecurity(private val repository: RigRepository) {
+internal typealias CredentialAssertion = suspend (Activity, JSONObject) -> JSONObject
+
+internal class RigDeviceSecurity(private val repository: RigRepository,
+    private val assertCredential: CredentialAssertion = ::androidCredential) {
     suspend fun status(owner: Boolean = false, session: NativeAuthSession = repository.requireSession()): JSONObject =
         repository.api.get(if (owner) "/owner/security" else "/security", session)
 
@@ -45,12 +48,16 @@ class RigDeviceSecurity(private val repository: RigRepository) {
         val owner = quote.funding == "owner-provider"
         val challenge = repository.api.post(if (owner) "/owner/security/verification/options" else "/security/verification/options",
             JSONObject().put("operation", if (owner) "owner-generation" else "customer-generation").put("payload", quote.confirmationPayload()))
-        val options = GetPublicKeyCredentialOption(challenge.getJSONObject("publicKey").toString())
-        val response = CredentialManager.create(activity).getCredential(activity, GetCredentialRequest(listOf(options)))
+        val credential = assertCredential(activity, challenge.getJSONObject("publicKey"))
         repository.checkUser(user)
-        val credential = response.credential
-        check(credential is PublicKeyCredential) { "Je apparaatbevestiging is niet afgerond." }
-        return JSONObject().put("challengeId", challenge.getString("challengeId"))
-            .put("credential", JSONObject(credential.authenticationResponseJson))
+        return JSONObject().put("challengeId", challenge.getString("challengeId")).put("credential", credential)
     }
+}
+
+private suspend fun androidCredential(activity: Activity, publicKey: JSONObject): JSONObject {
+    val options = GetPublicKeyCredentialOption(publicKey.toString())
+    val response = CredentialManager.create(activity).getCredential(activity, GetCredentialRequest(listOf(options)))
+    val credential = response.credential
+    check(credential is PublicKeyCredential) { "Je apparaatbevestiging is niet afgerond." }
+    return JSONObject(credential.authenticationResponseJson)
 }
