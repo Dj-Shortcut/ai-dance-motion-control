@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {readFile,mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {validReferencePairMedia} from './reference-pair-contract.mjs';
 import {createCloudMediaService} from './cloud-media-service.mjs';import {createAssets} from './assets.mjs';
 const run=promisify(execFile),source=new URL('./test/fixtures/input.mp4',import.meta.url).pathname,secret='x'.repeat(40),owner='owner1',origin='https://rig.test';
@@ -17,6 +17,68 @@ test('private service normalizes, stores, retrieves verified image and video and
  r=await handler(post('/v1/normalize/video?durationSeconds=3&startSeconds=0&keepSound=false',f.mp4));assert.equal(r.status,201);const video=await r.json();assert.equal(video.durationSeconds,3);assert.equal((await handler(get(video.id))).status,200);
  const stored=bucket.map.get(`rig-inputs/${owner}/${video.id}`);stored.bytes[stored.bytes.length-1]^=1;assert.equal((await handler(get(video.id))).status,503);
  const mismatched=await handler(post('/v1/normalize/video?durationSeconds=4&startSeconds=0&keepSound=false',f.mp4));assert.equal(mismatched.status,422);assert.equal(mismatched.headers.get('x-rig-media-uncertain'),null);
+});
+test('the offline Images binding preserves the prepared picture edges, shape and size',async()=>{
+ const {build}=await import('esbuild'),{Miniflare}=await import('miniflare'),{fileURLToPath}=await import('node:url');
+ const built=await build({stdin:{contents:`import media from './cloud-media-service.mjs';
+  export default {fetch(req,env){return media.fetch(req,{...env,VIDEO_MEDIA:{input(){throw Error('unexpected video')}}})}}`,
+  resolveDir:fileURLToPath(new URL('.',import.meta.url))},write:false,bundle:true,format:'esm',platform:'browser'});
+ const mf=new Miniflare({cf:false,modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-01-01',
+  images:{binding:'IMAGE_MEDIA'},r2Buckets:['BUCKET'],bindings:{RIG_MEDIA_SECRET:secret,RIG_MEDIA_SERVICE_ENABLED:'yes'},
+  outboundService(){throw Error('unexpected network request')}});
+ try{
+  for(const [width,height,ew,eh] of [[575,1280,575,1280],[952,960,952,960],[1920,1080,1280,720]]){
+   // JPEG uses 4:4:4 so that the odd input width survives encoding. The four
+   // distinct corner colors reveal unexpected cropping, rotation or padding.
+   const pattern=`color=red:s=${width}x${height}:r=1,format=yuv444p,drawbox=x=iw/2:y=0:w=iw:h=ih/2:c=green:t=fill,drawbox=x=0:y=ih/2:w=iw/2:h=ih:c=blue:t=fill,drawbox=x=iw/2:y=ih/2:w=iw:h=ih:c=yellow:t=fill`;
+   const args=['-loglevel','error','-f','lavfi','-i',pattern,'-frames:v','1','-threads','1','-pix_fmt','yuvj444p','-c:v','mjpeg','-f','image2pipe','pipe:1'];
+   const {stdout:sourceJpeg}=await run('ffmpeg',args,{encoding:'buffer'});
+   const r=await mf.dispatchFetch('https://rig-media.internal/v1/normalize/image',{method:'POST',headers:post('/',sourceJpeg).headers,body:sourceJpeg});
+   assert.equal(r.status,201);
+   const asset=await r.json();
+   assert.deepEqual([asset.width,asset.height],[ew,eh]);
+   const dir=await mkdtemp(join(tmpdir(),'rig-corners-'));
+   try{
+    const g=get(asset.id),out=await mf.dispatchFetch(g.url,{headers:g.headers});
+    assert.equal(out.status,200);
+    const dest=join(dir,'normalized.jpg');
+    await writeFile(dest,new Uint8Array(await out.arrayBuffer()));
+    const {stdout:pixels}=await run('ffmpeg',['-v','error','-i',dest,'-vf','scale=8:8:flags=neighbor','-pix_fmt','rgb24','-threads','1','-f','rawvideo','pipe:1'],{encoding:'buffer'});
+    const rgb=(x,y)=>Array.from(pixels.slice(3*(y*8+x),3*(y*8+x)+3));
+    for(const [x,y,expected] of [[0,0,[255,0,0]],[7,0,[0,128,0]],[0,7,[0,0,255]],[7,7,[255,255,0]]]){
+     assert.ok(rgb(x,y).every((v,i)=>Math.abs(v-expected[i])<=25),`wrong corner ${x},${y}: ${rgb(x,y)}`);
+    }
+   }finally{await rm(dir,{recursive:true,force:true})}
+  }
+ }finally{await mf.dispose()}
+});
+test('source EXIF rotation and other upload formats remain the responsibility of the decoder',async()=>{
+ const common=['-v','error','-f','lavfi','-i','color=blue:s=960x640:d=1','-frames:v','1','-threads','1'];
+ const encode=async(args)=>(await run('ffmpeg',[...common,...args,'-f','image2pipe','pipe:1'],{encoding:'buffer'})).stdout;
+ const encoded=await encode(['-c:v','mjpeg']);
+ // A real EXIF IFD0 orientation=6 requests 90° clockwise. Cloudflare applies
+ // this while stripping metadata; encoded sensor dimensions are not display axes.
+ const app1=Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000','hex');
+ const rotatedPhoneJpeg=Buffer.concat([encoded.subarray(0,2),app1,encoded.subarray(2)]);
+ const upright=await encode(['-vf','transpose=clock','-c:v','mjpeg']);
+ // Lossless 960×640 solid blue, usable even with FFmpeg builds without libwebp.
+ const webp=Buffer.from('UklGRjoAAABXRUJQVlA4TC4AAAAvv8OfAAcQ0f/+BwAU6f9/iuh/6n//+9///ve///3vf//73//+97///e9//0MA','base64');
+ for(const [input,expected] of [[rotatedPhoneJpeg,upright],[await encode(['-c:v','png']),encoded],[webp,encoded]]){
+  const {b,handler}=setup({jpg:expected});
+  const r=await handler(post('/v1/normalize/image',input));assert.equal(r.status,201);
+  const asset=await r.json();assert.deepEqual([asset.width,asset.height],input===rotatedPhoneJpeg?[640,960]:[960,640]);
+  assert.deepEqual(b.trace,[{width:1280,height:1280,fit:'scale-down',metadata:'none'}]);
+ }
+});
+test('a settled encoder returning a square instead of the selected portrait cannot write an asset',async()=>{
+ const f=await files(),args=['-hide_banner','-v','error','-f','lavfi','-i','testsrc=size=576x1024:rate=1','-frames:v','1','-threads','1','-c:v','mjpeg','-f','image2pipe','pipe:1'];
+ const portrait=(await run('ffmpeg',args,{encoding:'buffer'})).stdout;
+ const square=(await run('ffmpeg',args.map(v=>v.replace('576x1024','1024x1024')),{encoding:'buffer'})).stdout;
+ const {bucket,handler}=setup({...f,jpg:square});
+ const r=await handler(post('/v1/normalize/image',portrait));
+ assert.equal(r.status,422);
+ assert.equal(r.headers.get('x-rig-media-uncertain'),null);
+ assert.equal(bucket.map.size,0);
 });
 test('provider mode uses immutable metadata for HEAD and exact R2 ranges while ordinary reads retain integrity checks',async()=>{
  const f=await files(),{bucket,handler}=setup(f);let response=await handler(post('/v1/normalize/image',f.jpg));assert.equal(response.status,201);const asset=await response.json(),key=`rig-inputs/${owner}/${asset.id}`;
