@@ -69,6 +69,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             }.use { fixture ->
                 assertEquals(listOf("pro", "human-recast"), fixture.model.state.value.config?.qualities)
                 assertEquals("prompt-edit", fixture.model.state.value.quality)
+                fixture.onMain { fixture.model.quality("pro") } // Restore the legacy flow with optional extra angles.
                 selectEnglish(fixture)
                 compose.onNodeWithText("Make a video").performClick()
                 val uri = Uri.fromFile(source)
@@ -357,6 +358,58 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             compose.onNodeWithText(unavailable).assertDoesNotExist()
             saveScreen("english-history-status-restored")
         }
+    }
+
+    @Test fun newDraftOnOlderRelayLetsTheTesterChooseAnOfferedRouteAndSeeItsPrice() {
+        val device = InstrumentationRegistry.getInstrumentation()
+        val photo = File.createTempFile("choice", ".jpg", device.targetContext.cacheDir)
+        val video = File.createTempFile("choice", ".mp4", device.targetContext.cacheDir)
+        try {
+            photo.writeBytes(fixturePhoto())
+            device.context.assets.open("native-media-fixture.mp4").use { input -> video.outputStream().use(input::copyTo) }
+            val uploaded = mutableListOf<String>()
+            val offered = listOf("pro", "human-recast")
+            NativeViewModelFixture(qualities = offered, legacyConfigOnly = true, assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
+                when (request.url.encodedPath) {
+                    "/api/native/assets" -> {
+                        val kind = requireNotNull(request.header("X-Rig-Asset-Kind"))
+                        check(request.method == "POST" && requireNotNull(request.body).contentLength() > 128)
+                        uploaded.add(kind)
+                        201 to JSONObject().put("kind", kind).put("status", "ready").put("id", "uploaded-$kind")
+                    }
+                    "/api/native/generation-quotes" -> {
+                        val body = JSONObject(okio.Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8())
+                        assertEquals("pro", body.getString("quality"))
+                        assertEquals("uploaded-image", body.getString("imageId"))
+                        assertEquals("uploaded-video", body.getString("videoId"))
+                        assertEquals("Follow the movement.", body.getString("prompt"))
+                        201 to JSONObject().put("id", "legacy-price").put("idempotencyKey", "intent-1")
+                            .put("approvalToken", "a".repeat(43)).put("priceCents", 200).put("currency", "EUR")
+                            .put("durationSeconds", 9).put("billedSeconds", 9).put("quality", "pro")
+                    }
+                    "/api/native/security" -> 200 to JSONObject().put("configured", true)
+                    else -> error("No generation is allowed: ${request.url.encodedPath}")
+                }
+            }.use { fixture ->
+                selectEnglish(fixture)
+                compose.onNodeWithText("Make a video").performClick()
+                fixture.onMain { fixture.model.select(Uri.fromFile(photo), "subject") }
+                fixture.awaitState { it.subject != null && !it.busy }
+                fixture.onMain { fixture.model.select(Uri.fromFile(video), "motion") }
+                fixture.awaitState { it.motion != null && !it.busy }
+                compose.onNodeWithText("Continue").performClick()
+                compose.onNodeWithText("Continue").assertIsNotEnabled()
+                compose.onNodeWithText("In your photo").assertIsEnabled().performClick()
+                compose.onNodeWithText("Continue").assertIsEnabled().performClick()
+                compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("Follow the movement.")
+                compose.onNodeWithText("See the price").performClick()
+                compose.waitUntil(90_000) { fixture.model.state.value.run { !busy && (quote != null || error != null) } }
+                assertEquals(null, fixture.model.state.value.error)
+                assertEquals(listOf("image", "video"), uploaded)
+                compose.onNodeWithText("€2.00").assertIsDisplayed()
+                saveScreen("tester-legacy-route-quote")
+            }
+        } finally { photo.delete(); video.delete() }
     }
 
     @Test fun historyAutomaticallyRecoversTheOriginalJobAndItsRefund() {
