@@ -8,7 +8,9 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {inspectMp4} from '../mp4-inspect.mjs';
 const exec=promisify(execFile),directory=fileURLToPath(new URL('../test/fixtures/',import.meta.url));
-const files=['input.mp4','silent.mp4','input.png','input.jpg','fragmented.mp4','cloudflare-style-blue-30.mp4'],recipe='synthetic-testsrc2-aac440-silent-and-cloudflare-style-timing-v3';
+const videoDurations=[5,6,12,13,30+1/24];
+const durationFixtureName=seconds=>seconds>30?'silent-30-plus-one-frame.mp4':'silent-'+seconds+'.mp4';
+const files=[...videoDurations.map(durationFixtureName),'input.mp4','silent.mp4','input.png','input.jpg','fragmented.mp4','cloudflare-style-blue-30.mp4'],recipe='synthetic-testsrc2-aac440-silent-and-cloudflare-style-timing-and-quoted-duration-v6';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 async function valid(){try{const manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));return manifest.recipe===recipe&&(await Promise.all(files.map(async name=>manifest.hashes[name]===digest(await readFile(join(directory,name)))))).every(Boolean);}catch{return false;}}
 async function run(args){try{await exec('ffmpeg',['-hide_banner','-loglevel','error','-nostdin',...args],{timeout:60000,maxBuffer:1024*1024});}catch{throw Error('Synthetic fixtures require ffmpeg with libx264, AAC and PNG support.');}}
@@ -45,6 +47,9 @@ export async function ensureFixtures(){
   await run(['-i',join(scratch,'input.mp4'),'-frames:v','1','-threads','1','-map_metadata','-1','-y',join(scratch,'input.png')]);
   await run(['-i',join(scratch,'input.mp4'),'-frames:v','1','-threads','1','-map_metadata','-1','-y',join(scratch,'input.jpg')]);
   await run(['-i',join(scratch,'input.mp4'),'-map','0','-c','copy','-map_metadata','-1','-movflags','frag_keyframe+empty_moov','-y',join(scratch,'fragmented.mp4')]);
+  for(const seconds of videoDurations){
+   await run(['-f','lavfi','-i','testsrc2=size=640x480:rate='+ (seconds>30?24:30),'-t',String(seconds),'-an','-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p','-map_metadata','-1','-movflags','+faststart','-y',join(scratch,durationFixtureName(seconds))]);
+  }
   const blue=join(scratch,'cloudflare-style-blue-30.mp4');
   await run(['-f','lavfi','-i','color=c=blue:s=360x360:r=30','-frames:v','898','-an','-c:v','libx264','-bf','0','-threads','2','-pix_fmt','yuv420p','-video_track_timescale','30000','-movie_timescale','1000','-use_editlist','1','-map_metadata','-1','-y',blue]);
   await writeFile(blue,cloudflareStyleTiming(await readFile(blue)));

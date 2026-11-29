@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
+import {failureMessage} from './generation-failure.mjs';
 import {installCustomerVerificationStub} from './customer-security-ui-test-helper.mjs';
 const html=readFileSync(new URL('./frontend/multiuser/index.html',import.meta.url),'utf8'),source=readFileSync(new URL('./frontend/multiuser/generation-ui.js',import.meta.url),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
@@ -106,6 +107,20 @@ for(const state of ['failed','completed'])test(`a temporary status outage recove
    assert.equal(f.storage.has('rig-generation-job'),false);
    if(state==='failed')assert.match(f.el('quoteMessage').textContent,/Fal wees de invoer af.*tegoed is teruggezet/);
    else assert.equal(f.el('resultVideo').getAttribute('src'),'blob:owned-result');
+ }finally{f.close();}
+});
+
+test('a shortened result shows the duration refusal and the confirmed refund without offering a video',async()=>{
+ const reason=failureMessage('output_duration_mismatch');
+ assert.ok(reason?.nl && reason.en && reason.fr);
+ const f=fixture({status:()=>({id:'job-1',state:'failed',failureCode:'output_duration_mismatch',failureReason:reason,refundConfirmed:true})});
+ try{
+   await f.quote();f.el('confirmGeneration').click();
+   await settle(()=>f.events.some(([event])=>event==='failed'));
+   assert.ok(f.el('quoteMessage').textContent.includes(reason.nl));
+   assert.match(f.el('quoteMessage').textContent,/tegoed is teruggezet/);
+   assert.equal(f.el('resultVideo').getAttribute('src'),null);
+   assert.equal(f.posts(),1);
  }finally{f.close();}
 });
 
