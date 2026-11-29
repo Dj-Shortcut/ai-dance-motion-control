@@ -44,6 +44,7 @@ data class RigScreenState(
     val subject: NativeMediaSource? = null, val motion: NativeMediaSource? = null,
     val subjectRevision: Long = 0, val legacyPairSelection: Boolean = false,
     val legacyOnlyOptions: Boolean = false, val legacyCleanup: Boolean = false,
+    val missingLegacyFace: Boolean = false, val missingLegacyAngles: Int = 0,
     val sourceAStartMs: Long = 0, val sourceASeconds: Int = 5, val sourceBSeconds: Int = 5,
     val frameMs: Long = 0, val startMs: Long = 0, val duration: Int = 5,
     val subjectCrop: NormalizedCrop = NormalizedCrop.FULL, val motionCrop: NormalizedCrop = NormalizedCrop.FULL,
@@ -97,6 +98,7 @@ data class RigScreenState(
         val quality = if (config == null || REFERENCE_PAIR in config.qualities) REFERENCE_PAIR else PROMPT_EDIT
         return withQuality(quality).copy(legacyPairSelection = false, prompt = "", face = null, angles = emptyList(),
             legacyOnlyOptions = false, legacyCleanup = false,
+            missingLegacyFace = false, missingLegacyAngles = 0,
             step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
             refiningJobId = null, canRefineReference = false, rejectedReference = null)
     }
@@ -382,7 +384,8 @@ class RigViewModel internal constructor(
     }
     fun crop(subject: Boolean, crop: NormalizedCrop) = change { if (subject) it.copy(subjectCrop = crop) else it.copy(motionCrop = crop) }
     fun removeReference(index: Int) = change {
-        if (index < 0) it.copy(face = null, angles = emptyList(), legacyOnlyOptions = it.legacyCleanup)
+        if (index < 0) it.copy(face = null, angles = emptyList(), legacyOnlyOptions = it.legacyCleanup,
+            missingLegacyFace = false, missingLegacyAngles = 0)
         else it.copy(angles = it.angles.filterIndexed { n, _ -> n != index })
     }
     fun history(visible: Boolean) {
@@ -457,8 +460,8 @@ class RigViewModel internal constructor(
         mutable.update { current -> when (target) {
             "subject" -> current.copy(subject = source, subjectRevision = current.subjectRevision + 1, subjectCrop = NormalizedCrop.FULL, frameMs = 0, quote = null)
             "motion" -> current.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, duration = min((source.durationMs / 1000).toInt(), maxClipSeconds(current.quality)).coerceAtLeast(if(current.quality == "human-recast") 6 else 3), quote = null, refiningJobId = current.refiningJobId.takeIf { current.motion?.uri == uri })
-            "face" -> current.copy(face = source, quote = null)
-            else -> { check(current.face != null) { "Voeg eerst een close-up toe." }; check(current.angles.size < 3); current.copy(angles = current.angles + source, quote = null) }
+            "face" -> current.copy(face = source, missingLegacyFace = false, quote = null)
+            else -> { check(current.face != null) { "Voeg eerst een close-up toe." }; check(current.angles.size < 3); current.copy(angles = current.angles + source, missingLegacyAngles = (current.missingLegacyAngles - 1).coerceAtLeast(0), quote = null) }
         } }
         fullPrepared = null; restoredFullRequest = null; persistDraft()
     }
@@ -510,7 +513,7 @@ class RigViewModel internal constructor(
         check(source.isVideo)
         val asset = media.prepareFrame(source, s.frameMs, s.subjectCrop)
         val ref = media.inspect(Uri.fromFile(asset.file))
-        mutable.update { if (face) it.copy(face = ref, quote = null) else { check(it.face != null && it.angles.size < 3) { "Voeg eerst een close-up toe. Maximaal drie hoeken." }; it.copy(angles = it.angles + ref, quote = null) } }
+        mutable.update { if (face) it.copy(face = ref, missingLegacyFace = false, quote = null) else { check(it.face != null && it.angles.size < 3) { "Voeg eerst een close-up toe. Maximaal drie hoeken." }; it.copy(angles = it.angles + ref, missingLegacyAngles = (it.missingLegacyAngles - 1).coerceAtLeast(0), quote = null) } }
         fullPrepared = null
         restoredFullRequest = null
         persistDraft()
@@ -652,7 +655,6 @@ class RigViewModel internal constructor(
         if (s.session.userId != session.userId) throw RigSessionReplacedException()
         check(s.config?.enabled == true) { "Video maken is tijdelijk niet beschikbaar." }
         check(!s.legacyCleanup) { "Dit fragment gebruikt een verwerking die nog niet in Android beschikbaar is. Open het op de website." }
-        check(!s.legacyOnlyOptions || s.face != null || s.angles.isNotEmpty()) { "Je extra referenties ontbreken. Kies ze opnieuw of verwijder ze voordat je verdergaat." }
         val quality = s.quality
         check(quality != null && quality in s.config.qualities) { "Deze verwerking is nog niet beschikbaar voor je account." }
         check(!s.needsLegacyPhoto && !s.needsLegacyVideo) { "Controleer de twee bestanden voor je verdergaat." }
@@ -664,6 +666,9 @@ class RigViewModel internal constructor(
                 s.subject.takeIf { request.quality == "human-recast" })
             return@work
         }
+        check(!s.missingLegacyFace && s.missingLegacyAngles == 0 &&
+            (!s.legacyOnlyOptions || s.face != null || s.angles.isNotEmpty())) { "Je extra referenties ontbreken. Kies ze opnieuw of verwijder ze voordat je verdergaat." }
+        check(s.angles.isEmpty() || s.face != null) { "Voeg eerst een close-up toe." }
         if (quality == REFERENCE_PAIR) {
             val selected = listOfNotNull(s.subject, s.motion)
             check(selected.size == 2) { "Kies beide bestanden." }
@@ -926,6 +931,8 @@ class RigViewModel internal constructor(
         mutable.update {
             val supported = it.config?.let { config -> config.enabled && request.quality in config.qualities } == true
             it.copy(subject = subject, motion = motion, face = face, angles = angles, duration = draft.getInt("selectedSeconds"), startMs = 0, frameMs = 0,
+                legacyOnlyOptions = face != null || angles.isNotEmpty(), legacyCleanup = false,
+                missingLegacyFace = false, missingLegacyAngles = 0,
                 sourceAStartMs = 0, sourceASeconds = (subject.durationMs / 1000).toInt().coerceIn(3, 30),
                 sourceBSeconds = (motion.durationMs / 1000).toInt().coerceIn(3, 30), subjectCrop = NormalizedCrop.FULL, motionCrop = NormalizedCrop.FULL, prompt = request.prompt, quality = request.quality, keepSound = request.keepSound, trial = false, quote = null, step = if (supported) 3 else 2, result = null, job = null, fullAvailable = false, refiningJobId = null)
         }
@@ -974,6 +981,7 @@ class RigViewModel internal constructor(
             .put("subject", s.subject?.uri?.toString()).put("motion", s.motion?.uri?.toString())
             .put("legacyPairSelection", s.legacyPairSelection)
             .put("legacyOnlyOptions", s.legacyOnlyOptions).put("cleanup", s.legacyCleanup)
+            .put("missingLegacyFace", s.missingLegacyFace).put("missingLegacyAngles", s.missingLegacyAngles)
             .put("sourceAStartMs", s.sourceAStartMs).put("sourceASeconds", s.sourceASeconds).put("sourceBSeconds", s.sourceBSeconds)
             .put("frameMs", s.frameMs).put("startMs", s.startMs).put("duration", s.duration).put("step", s.step.coerceIn(0,3))
             .put("subjectCrop", cropJson(s.subjectCrop)).put("motionCrop", cropJson(s.motionCrop))
@@ -1000,10 +1008,14 @@ class RigViewModel internal constructor(
         // Two-source planning must not discard legacy references or cleanup.
         // Native cleanup remains explicitly unavailable rather than being omitted.
         val cleanup = d.optBoolean("cleanup") || d.optString("workflowVersion") == "rig-workflow-v2"
+        val savedFace = (!d.isNull("face") && d.optString("face").isNotBlank()) ||
+            (!d.isNull("faceId") && d.optString("faceId").isNotBlank())
+        val missingFace = d.optBoolean("missingLegacyFace") || savedFace && face == null
+        val savedAngles = maxOf(d.optJSONArray("angles")?.length() ?: 0, d.optJSONArray("angleIds")?.length() ?: 0)
+        val missingAngles = (d.optInt("missingLegacyAngles").coerceIn(0, 3) +
+            (savedAngles - angles.size).coerceAtLeast(0)).coerceAtMost(3)
         val legacyOptions = d.optBoolean("legacyOnlyOptions") || cleanup ||
-            (!d.isNull("face") && d.optString("face").isNotBlank()) ||
-            (d.optJSONArray("angles")?.length() ?: 0) > 0 ||
-            (!d.isNull("faceId") && d.optString("faceId").isNotBlank()) || (d.optJSONArray("angleIds")?.length() ?: 0) > 0
+            savedFace || savedAngles > 0 || missingFace || missingAngles > 0
         val keepPreviousModel = legacyOptions || fullRequest != null || recovery != null ||
             d.optString("refiningJobId").takeIf { !d.isNull("refiningJobId") }?.matches(RIG_ID) == true
         val available = mutable.value.config?.takeIf { it.enabled }?.qualities.orEmpty()
@@ -1044,6 +1056,7 @@ class RigViewModel internal constructor(
             }
             val restored = it.copy(step = step, subject = still ?: subject, motion = restoredMotion,
                 legacyOnlyOptions = legacyOptions, legacyCleanup = cleanup,
+                missingLegacyFace = missingFace, missingLegacyAngles = missingAngles,
                 face = face, angles = angles, frameMs = if (still == null) frameMs else 0,
                 legacyPairSelection = wasPair && !migrateToPair, sourceAStartMs = d.optLong("sourceAStartMs"), sourceASeconds = d.optInt("sourceASeconds", 5), sourceBSeconds = bSeconds,
                 startMs = bStart, duration = if (migrateToPair) duration.coerceIn(3, 30) else duration,

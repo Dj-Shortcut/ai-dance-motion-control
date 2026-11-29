@@ -104,7 +104,7 @@ class ReferencePairLoginTest {
             try { photo.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) } }
             finally { bitmap.recycle() }
             val uri = Uri.fromFile(photo)
-            for (variant in listOf("references", "angles-only", "cleanup", "missing-reference")) {
+            for (variant in listOf("references", "angles-only", "cleanup", "missing-reference", "partially-missing", "bound-reference")) {
                 val quality = if (variant == "cleanup") PROMPT_EDIT else "pro"
                 NativeViewModelFixture(qualities = listOf(REFERENCE_PAIR, PROMPT_EDIT, "pro"), setupStore = { store ->
                     val draft = JSONObject().put("expiresAt", System.currentTimeMillis() + 60_000)
@@ -113,21 +113,56 @@ class ReferencePairLoginTest {
                         "references" -> draft.put("face", uri.toString()).put("angles", org.json.JSONArray().put(uri.toString()))
                         "angles-only" -> draft.put("angles", org.json.JSONArray().put(uri.toString()))
                         "cleanup" -> draft.put("workflowVersion", "rig-workflow-v2").put("cleanup", true)
+                        "partially-missing" -> draft.put("face", uri.toString()).put("angles", org.json.JSONArray()
+                            .put(uri.toString()).put(Uri.fromFile(File(photo.parentFile, "missing-angle.jpg")).toString()))
+                        "bound-reference" -> draft.put("faceId", "owned-face").put("angleIds", org.json.JSONArray().put("owned-angle"))
+                            .put("fullRequest", RigQuoteRequest("owned-image", "owned-video", "pro", "Preserve my original choices",
+                                faceId = "owned-face", angleIds = listOf("owned-angle")).toJson())
                         else -> draft.put("faceId", "saved-reference-without-local-file")
                     }
                     store.write("draft-${store.session()!!.userId}", draft)
-                }) { error("Pinned draft must not submit or migrate implicitly") }.use { fixture ->
+                }) { request ->
+                    check(variant == "bound-reference") { "Pinned draft must not submit or migrate implicitly" }
+                    when (request.url.encodedPath) {
+                        "/api/native/generation-quotes" -> {
+                            val body = okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8().let(::JSONObject)
+                            assertEquals("pro", body.getString("quality"))
+                            assertEquals("owned-face", body.getString("faceId"))
+                            assertEquals("owned-angle", body.getJSONArray("angleIds").getString(0))
+                            200 to JSONObject().put("id", "bound-quote").put("quality", "pro").put("funding", "credits")
+                                .put("durationSeconds", 5).put("billedSeconds", 5).put("approvalToken", "a".repeat(43))
+                                .put("idempotencyKey", "bound-intent").put("priceCents", 100).put("currency", "EUR")
+                        }
+                        "/api/native/security" -> 200 to JSONObject().put("configured", true)
+                        else -> error("A bound trial must not reupload, reroute or generate: ${request.url.encodedPath}")
+                    }
+                }.use { fixture ->
                     val state = fixture.model.state.value
                     assertEquals(quality, state.quality)
                     assertTrue(state.legacyOnlyOptions)
                     assertEquals(variant == "cleanup", state.legacyCleanup)
                     if (variant == "references") assertEquals(uri, state.face?.uri)
                     if (variant in listOf("references", "angles-only")) assertEquals(listOf(uri), state.angles.map { it.uri })
-                    if (variant == "cleanup" || variant == "missing-reference") {
+                    if (variant == "cleanup" || variant == "missing-reference" || variant == "partially-missing") {
                         fixture.onMain { fixture.model.prepareQuote() }
                         val rejected = fixture.awaitState { !it.busy && it.error != null }
                         assertTrue(rejected.error!!.contains(if (variant == "cleanup") "nog niet in Android beschikbaar" else "extra referenties ontbreken"))
                         assertNull(rejected.quote)
+                    }
+                    if (variant == "partially-missing") {
+                        assertEquals(uri, state.face?.uri)
+                        assertEquals(listOf(uri), state.angles.map { it.uri })
+                        assertEquals(1, state.missingLegacyAngles)
+                        fixture.onMain { fixture.model.select(uri, "angle") }
+                        val repaired = fixture.awaitState { !it.busy && it.angles.size == 2 }
+                        assertEquals(0, repaired.missingLegacyAngles)
+                        assertEquals(quality, repaired.quality)
+                    }
+                    if (variant == "bound-reference") {
+                        fixture.onMain { fixture.model.prepareQuote() }
+                        val quoted = fixture.awaitState { !it.busy && (it.quote != null || it.error != null) }
+                        assertNull(quoted.error)
+                        assertNotNull(quoted.quote)
                     }
                     fixture.recreate()
                     assertEquals(quality, fixture.model.state.value.quality)
@@ -137,6 +172,8 @@ class ReferencePairLoginTest {
                     assertEquals(REFERENCE_PAIR, fresh.quality)
                     assertFalse(fresh.legacyOnlyOptions)
                     assertFalse(fresh.legacyCleanup)
+                    assertFalse(fresh.missingLegacyFace)
+                    assertEquals(0, fresh.missingLegacyAngles)
                     assertNull(fresh.face)
                     assertTrue(fresh.angles.isEmpty())
                 }
