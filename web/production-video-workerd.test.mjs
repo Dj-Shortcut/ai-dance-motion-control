@@ -1169,11 +1169,12 @@ test('reference pair refuses forged roles, synthetic durations and third-party a
 });
 
 test('reference pair returns the classified 422 reason and releases the customer reservation once',async()=>{
- const f=await fixture();try{
+ const f=await fixture({pairInputs:true});try{
   await f.fund();f.setOutcome('pair-input-unavailable');
   const h=await f.service(ALICE,{RIG_REFERENCE_PAIR_ENABLED:'yes'}),policy='fal-temporary-links-v1';
   const base={quality:REFERENCE_PAIR,sources:[{id:f.videoId,kind:'video'},{id:f.imageId,kind:'image'}],prompt:'Repeat the opening pose of A in the style of B.',durationSeconds:4,transferPolicy:policy};
-  const quote=await(await f.call(h,'/api/generation-quotes',base)).json();
+  const quoted=await f.call(h,'/api/generation-quotes',base);
+  assert.equal(quoted.status,201,await quoted.clone().text());const quote=await quoted.json();
   const submission=await f.call(h,'/api/generations',{quoteId:quote.id,idempotencyKey:'pair-rejected-refund',transferConsent:policy});
   assert.equal(submission.status,202,await submission.clone().text());const job=await submission.json(),path='/api/generations/'+job.id;
   assert.equal(await f.balance(),500-quote.priceCents);
@@ -1182,6 +1183,7 @@ test('reference pair returns the classified 422 reason and releases the customer
    assert.equal(result.failureCode,'provider_input_unavailable');assert.ok(result.failureReason.en);assert.equal(await f.balance(),500);
   }
   assert.equal(f.stats().dispatches,1);
+  assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM rig_ledger WHERE event_id LIKE 'release:%'").first()).n,1);
  }finally{await f.mf.dispose()}
 });
 
@@ -1210,12 +1212,12 @@ test('reference pair requires fresh consent, a current quote, sufficient provide
 });
 
 test('reference pair displays an unaffordable price before accepting a redeemed Android tester code as real backing',async()=>{
- const f=await fixture();try{
+ const f=await fixture({pairInputs:true});try{
   const now=Date.now(),owner=BOB,env={...f.env,RIG_PRODUCTION_OWNER_USER_ID:owner,RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32),RIG_REFERENCE_PAIR_ENABLED:'yes',RIG_PROMPT_EDIT_ENABLED:'yes'};
   const h=await f.service(ALICE,env),policy='fal-temporary-links-v1';
   const select={quality:REFERENCE_PAIR,sources:[{id:f.imageId,kind:'image'},{id:f.videoId,kind:'video'}],durationSeconds:3,prompt:'Borrow the colors of A and use the framing of B.',transferPolicy:policy};
   const unpaid=await f.call(h,'/api/generation-quotes',select);
-  assert.equal(unpaid.status,402);const preview=await unpaid.json();assert.equal(preview.code,'insufficient_credits');
+  assert.equal(unpaid.status,402,await unpaid.clone().text());const preview=await unpaid.json();assert.equal(preview.code,'insufficient_credits');
   assert.equal(preview.currency,'EUR');assert.equal(preview.durationSeconds,3);assert.ok(preview.priceCents>0);
   assert.equal(preview.id,undefined);assert.equal(preview.providerEstimateUsdMicros,undefined);
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_quotes').first()).n,0);
@@ -1230,7 +1232,8 @@ test('reference pair displays an unaffordable price before accepting a redeemed 
   const redeemed=await handleTesterCreditCodeRedeem(req('/api/tester-credit-codes/redeem',{code}),env,{userId:ALICE,now});
   assert.equal(redeemed.status,200,await redeemed.clone().text());assert.equal(await f.balance(),500);
   const cfg=await(await f.call(h,REFERENCE_PAIR_CONFIG_PATH)).json();assert.ok(cfg.qualities.includes(REFERENCE_PAIR));assert.ok(cfg.qualities.includes('prompt-edit'));
-  const quote=await(await f.call(h,'/api/generation-quotes',select)).json();assert.equal(quote.priceCents,preview.priceCents);
+  const priced=await f.call(h,'/api/generation-quotes',select);assert.equal(priced.status,201,await priced.clone().text());
+  const quote=await priced.json();assert.equal(quote.priceCents,preview.priceCents);
   const queued=await f.call(h,'/api/generations',{quoteId:quote.id,idempotencyKey:'voucher-pair',transferConsent:policy});
   assert.equal(queued.status,202,await queued.clone().text());assert.equal((await queued.json()).state,'queued');
   assert.equal(f.stats().dispatches,1);assert.equal(await f.balance(),500-quote.priceCents);
