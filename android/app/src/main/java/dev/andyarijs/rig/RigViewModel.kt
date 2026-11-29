@@ -54,8 +54,9 @@ data class RigScreenState(
     val trial: Boolean = false, val busy: Boolean = false, val stage: String = "", val progress: Int? = null,
     val error: String? = null, val priceShortfall: RigPriceShortfall? = null, val quote: RigQuote? = null, val job: RigJob? = null,
     val pendingSubmission: Boolean = false,
-    val quotedReference: NativeMediaSource? = null,
+    val quotedReference: NativeMediaSource? = null, val quotedReferenceDigest: String? = null,
     val canRefineReference: Boolean = false, val rejectedReference: NativeMediaSource? = null,
+    val rejectedReferenceIsUpload: Boolean = false,
     val refiningJobId: String? = null,
     val result: File? = null, val fullAvailable: Boolean = false,
     val draftLookupFailed: Boolean = false,
@@ -662,8 +663,12 @@ class RigViewModel internal constructor(
         restoredFullRequest?.let { request ->
             if (request.quality == "human-recast") checkReference(session, imageId = request.imageId, cachedUri = s.subject?.uri?.toString())
             mutable.update { it.copy(stage = "Je volledige video berekenen") }
-            readyQuote(repository.quote(request.copy(prompt = s.prompt), session), false, session,
-                s.subject.takeIf { request.quality == "human-recast" })
+            val quote = repository.quote(request.copy(prompt = s.prompt), session)
+            val reference = quote.referencePhoto?.let {
+                (if (it.sourceIndex == 0) s.subject else s.motion)?.takeUnless { source -> source.isVideo }
+            }
+            val digest = reference?.let { withContext(Dispatchers.IO) { sha256(File(requireNotNull(it.uri.path))) } }
+            readyQuote(quote, false, session, reference, digest)
             return@work
         }
         check(!s.missingLegacyFace && s.missingLegacyAngles == 0 &&
@@ -673,6 +678,8 @@ class RigViewModel internal constructor(
             val selected = listOfNotNull(s.subject, s.motion)
             check(selected.size == 2) { "Kies beide bestanden." }
             selected.filter { it.isVideo }.forEach { RigMediaLimits.requireMotionLength(it.durationMs, REFERENCE_PAIR) }
+            val imageSlot = selected.indices.singleOrNull { !selected[it].isVideo }
+            var preparedPhoto: PreparedAsset? = null
             val refs = selected.mapIndexed { index, source ->
                 val crop = if (index == 0) s.subjectCrop else s.motionCrop
                 if (source.isVideo) {
@@ -682,6 +689,7 @@ class RigViewModel internal constructor(
                     RigSourceRef(repository.upload("video", clip.file, clip.durationSeconds, clip.hasAudio, session, referencePair = true), "video")
                 } else {
                     val photo = media.prepareImage(source, crop)
+                    if (index == imageSlot) preparedPhoto = photo
                     RigSourceRef(repository.upload("image", photo.file, session = session), "image")
                 }
             }
@@ -690,7 +698,7 @@ class RigViewModel internal constructor(
             val quote = repository.quote(RigQuoteRequest.pair(refs, s.prompt, if (trial) 5 else s.duration), session)
             if (trial) repository.saveDraft(JSONObject().put("trialQuoteId", quote.id)
                 .put("quality", REFERENCE_PAIR).put("fullDurationSeconds", s.duration), session)
-            readyQuote(quote, trial, session, null)
+            readyQuote(quote, trial, session, preparedPhoto?.let { media.inspect(Uri.fromFile(it.file)) }, preparedPhoto?.revision)
             return@work
         }
         val subject = s.subject ?: error("Kies je foto of een beeld uit je eigen video.")
@@ -731,12 +739,12 @@ class RigViewModel internal constructor(
             repository.saveDraft(request.fullDraft(quote.id, fullId, s.duration, s.startMs), session)
         }
         val quotedReference = if (quality == "human-recast") media.inspect(Uri.fromFile(primary.file)) else null
-        readyQuote(quote, trial, session, quotedReference)
+        readyQuote(quote, trial, session, quotedReference, primary.revision.takeIf { quotedReference != null })
     }
-    private suspend fun readyQuote(quote: RigQuote, trial: Boolean, session: NativeAuthSession, quotedReference: NativeMediaSource?) {
+    private suspend fun readyQuote(quote: RigQuote, trial: Boolean, session: NativeAuthSession, quotedReference: NativeMediaSource?, digest: String?) {
         val device = if(quote.funding in setOf("credits", "owner-provider")) security.status(quote.funding == "owner-provider", session) else JSONObject().put("configured", true)
         repository.api.checkSession(session)
-        mutable.update { it.copy(quote = quote, quotedReference = quotedReference, fullAvailable = trial, needsRegistration = quote.funding == "credits" && !device.optBoolean("configured")) }
+        mutable.update { it.copy(quote = quote, quotedReference = quotedReference, quotedReferenceDigest = digest, fullAvailable = trial, needsRegistration = quote.funding == "credits" && !device.optBoolean("configured")) }
     }
     private fun checkReference(session: NativeAuthSession, digest: String? = null, imageId: String? = null, cachedUri: String? = null) {
         val jobId = mutable.value.refiningJobId ?: return
@@ -756,18 +764,20 @@ class RigViewModel internal constructor(
         try {
             val verification = if(q.funding in setOf("credits", "owner-provider")) security.verify(activity, q) else null
             val state = mutable.value
-            if (q.recastImageId != null && state.quotedReference != null) {
+            if (q.referencePhoto != null && state.quotedReference != null) {
                 val session = repository.requireSession()
                 check(state.session?.userId == session.userId && state.quote == q) { "Je account is gewijzigd. Open je opdracht opnieuw." }
                 val reference = state.quotedReference.uri
-                val digest = withContext(Dispatchers.IO) { sha256(File(requireNotNull(reference.path))) }
+                val digest = requireNotNull(state.quotedReferenceDigest)
                 repository.api.checkSession(session)
-                checkReference(session, digest, q.recastImageId)
+                if (!state.paired) checkReference(session, digest, q.referencePhoto.assetId)
                 val selection = draftSnapshot(state)
+                    .put("referenceSlot", q.referencePhoto.sourceIndex)
+                    .put("referenceFromUpload", restoredFullRequest == null)
                 fullPrepared?.takeIf { Uri.fromFile(it.primary.file) == reference }?.let {
                     selection.put("preparedMotion", Uri.fromFile(it.motion.file).toString())
                 }
-                repository.recastRecovery.remember(session.userId, q.id, q.recastImageId, selection, reference.toString(), digest)
+                repository.recastRecovery.remember(session.userId, q.id, q.referencePhoto.assetId, selection, reference.toString(), digest)
             }
             mutable.update { it.copy(stage = "Naar RIG sturen") }
             accept(repository.submit(q, verification))
@@ -845,7 +855,8 @@ class RigViewModel internal constructor(
         currentCoroutineContext().ensureActive()
         repository.api.checkSession(session)
         mutable.update { if (it.job?.id == job.id && it.session?.userId == session.userId)
-            it.copy(canRefineReference = true, rejectedReference = reference) else it }
+            it.copy(canRefineReference = true, rejectedReference = reference,
+                rejectedReferenceIsUpload = record.getJSONObject("selection").optBoolean("referenceFromUpload")) else it }
     }
 
     fun refineReference() = work("Je selectie terughalen") {
@@ -996,10 +1007,13 @@ class RigViewModel internal constructor(
         val d = recovery ?: repository.store.read(key) ?: return
         if (recovery == null && d.optLong("expiresAt") <= System.currentTimeMillis()) { repository.store.write(key, null); return }
         suspend fun source(key: String): NativeMediaSource? = d.optString(key).takeIf { it.isNotBlank() && it != "null" }?.let { runCatching { media.inspect(Uri.parse(it)) }.getOrNull() }
+        // Older single-reference records always used the first slot.
+        val referenceSlot = recovery?.optInt("referenceSlot", 0)
         val original = source("subject")
-        val subject = original ?: fallback
+        val subject = original ?: fallback.takeIf { referenceSlot == 0 }
         val originalMotion = source("motion")
-        val motion = originalMotion ?: if (recovery != null) source("preparedMotion") else null
+        val motion = originalMotion ?: if (referenceSlot == 1) fallback
+            else if (recovery != null) source("preparedMotion") else null
         val face = source("face")
         val angles = d.optJSONArray("angles")?.let { a -> (0 until min(3, a.length())).mapNotNull { n -> runCatching { media.inspect(Uri.parse(a.getString(n))) }.getOrNull() } } ?: emptyList()
         val fullRequest = if (user == null) null else d.optJSONObject("fullRequest")?.let(RigQuoteRequest::fromJson)

@@ -38,6 +38,8 @@ class ReferencePairFlowTest : DutchRigUiTest() {
     @Test fun photoThenVideo() = exercise("image", "video")
     @Test fun videoThenPhoto() = exercise("video", "image")
     @Test fun twoVideos() = exercise("video", "video")
+    @Test fun rejectedPhotoInSlotARestoresTheUploadedBytesAfterRestart() = exercise("image", "video", rejected = true)
+    @Test fun rejectedPhotoInSlotBRestoresTheUploadedBytesAfterRestart() = exercise("video", "image", rejected = true)
 
     @Test fun unsupportedPlanNeverFallsBackToPersonReplacementOrStartsGeneration() =
         rejectedPlan("reference_model_unsupported", "Geen beschikbaar model ondersteunt deze opdracht met deze bestanden en duur.")
@@ -81,11 +83,13 @@ class ReferencePairFlowTest : DutchRigUiTest() {
         } finally { bitmap.recycle(); photo.delete() }
     }
 
-    private fun exercise(first: String, second: String) {
+    private fun exercise(first: String, second: String, rejected: Boolean = false) {
         val instrument = InstrumentationRegistry.getInstrumentation()
         val dir = Files.createTempDirectory(instrument.targetContext.cacheDir.toPath(), "two-inputs").toFile()
         val kinds = listOf(first, second)
-        val prompt = "Use the lighting from B and show A moving slowly to the right."
+        val prompt = if (rejected) "Replace the person in the video with the person in the photo."
+            else "Use the lighting from B and show A moving slowly to the right."
+        val modelLabel = if (rejected) "MiniMax H3 Max Recast" else "Seedance 2.5"
         val jobId = "68516dc5-b68a-476a-a497-3e1e30d75e9d"
         try {
             val clip = File(dir, "fixture.mp4")
@@ -124,7 +128,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         val kind = request.header("X-Rig-Asset-Kind")
                         assertEquals(kinds[index], kind)
                         val buffer = Buffer().also { requireNotNull(request.body).writeTo(it) }
-                        if (continuation) stored["/api/native/video-drafts/$quoteId/assets/${ids[index]}"] = buffer.clone().readByteArray()
+                        if (continuation || rejected) stored["/api/native/video-drafts/$quoteId/assets/${ids[index]}"] = buffer.clone().readByteArray()
                         if (kind == "video") {
                             assertEquals("video/mp4", request.body!!.contentType().toString())
                             assertEquals(if (index == 0) "4" else "5", request.header("X-Rig-Duration-Seconds"))
@@ -154,7 +158,7 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         200 to JSONObject().put("id",quoteId).put("quality",REFERENCE_PAIR)
                             .put("durationSeconds",seconds).put("billedSeconds",seconds).put("approvalToken","a".repeat(43))
                             .put("idempotencyKey","intent-1").put("funding","credits")
-                            .put("modelLabel", "Seedance 2.5").put("selectionReason", "compatible-inputs")
+                            .put("modelLabel", modelLabel).put("selectionReason", "compatible-inputs")
                             .put("priceCents", if (seconds == 5) 186 else 285).put("currency","EUR").put("transferPolicy",TEMPORARY_TRANSFER)
                     }
                     "/video-drafts" -> {
@@ -182,7 +186,9 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                         assertEquals(1, submissions.incrementAndGet())
                         202 to JSONObject().put("id", jobId).put("state", "queued")
                     }
-                    "/generations/$jobId" -> 200 to JSONObject().put("id", jobId).put("state", "completed")
+                    "/generations/$jobId" -> 200 to if (rejected) JSONObject().put("id", jobId).put("state", "failed")
+                        .put("failureCode", if (first == "image") "provider_subject_not_detected" else "provider_image_rejected").put("refundConfirmed", true)
+                        else JSONObject().put("id", jobId).put("state", "completed")
                     "/generations/$jobId/draft" -> {
                         val sources = JSONArray(kinds.mapIndexed { i, k -> JSONObject().put("id",ids[i]).put("kind",k) })
                         val assets = JSONArray(kinds.mapIndexed { i, k -> JSONObject().put("id",ids[i]).put("kind",k)
@@ -229,11 +235,34 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                 compose.onNodeWithText("€1.86").assertIsDisplayed()
                 assertEquals(1, draftSaved.get())
                 assertEquals(0, submissions.get())
-                compose.onNodeWithText("Seedance 2.5").assertIsDisplayed()
+                compose.onNodeWithText(modelLabel).assertIsDisplayed()
                 compose.onNodeWithText("This model supports your files and selected duration.").assertIsDisplayed()
                 compose.onNodeWithText("Confirm and generate", ignoreCase = true).assertIsNotEnabled()
                 compose.onNode(isToggleable()).performClick()
                 compose.onNodeWithText("Confirm and generate", ignoreCase = true).performClick()
+                if (rejected) {
+                    val photoSlot = kinds.indexOf("image")
+                    val result = fixture.awaitState { it.canRefineReference }
+                    val photo = requireNotNull(result.rejectedReference)
+                    val sent = stored.getValue("/api/native/video-drafts/$quoteId/assets/${ids[photoSlot]}")
+                    assertArrayEquals(sent, File(requireNotNull(photo.uri.path)).readBytes())
+                    compose.onNodeWithText("Photo the app uploaded to RIG").assertExists()
+                    assertTrue(media[photoSlot].delete())
+                    fixture.recreate()
+                    fixture.onMain { fixture.model.open(requireNotNull(result.job)) }
+                    val reopened = fixture.awaitState { it.canRefineReference }
+                    assertTrue(reopened.rejectedReferenceIsUpload)
+                    assertEquals(photo.uri, reopened.rejectedReference?.uri)
+                    fixture.onMain { fixture.model.refineReference() }
+                    val restored = fixture.awaitState { it.step == 1 && !it.busy && it.job == null }
+                    val slots = listOf(restored.subject, restored.motion)
+                    assertEquals(photo.uri, slots[photoSlot]?.uri)
+                    assertEquals(Uri.fromFile(clip), slots[1-photoSlot]?.uri)
+                    assertEquals(REFERENCE_PAIR, restored.quality)
+                    assertEquals(prompt, restored.prompt)
+                    assertEquals(1, submissions.get())
+                    return@use
+                }
                 val result = fixture.awaitState { it.result != null }
                 assertArrayEquals(clip.readBytes(), result.result!!.readBytes())
                 compose.onNodeWithText("Your video is ready.").assertIsDisplayed()

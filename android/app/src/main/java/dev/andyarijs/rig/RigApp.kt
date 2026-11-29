@@ -397,7 +397,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                             }
                         }
                         s.rejectedReference?.let { reference ->
-                            Text(rigString(R.string.recast_submitted_photo), color = Muted, modifier = Modifier.padding(top = 12.dp))
+                            Text(rigString(if (s.rejectedReferenceIsUpload) R.string.recast_submitted_photo else R.string.recast_saved_photo), color = Muted, modifier = Modifier.padding(top = 12.dp))
                             MediaThumbnail(reference, 0, Modifier.fillMaxWidth().height(192.dp))
                         }
                         if (s.fullAvailable) Text(rigString(R.string.screen_full_saved), color = Muted, modifier = Modifier.padding(top = 12.dp))
@@ -414,7 +414,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 Spacer(Modifier.height(20.dp))
             }
         }
-        if (s.quote != null) QuoteDialog(s.quote!!, s.quotedReference, s.needsRegistration, s.busy, s.error, model::closeQuote, onRegister, onConfirm)
+        if (s.quote != null) QuoteDialog(s.quote!!, s.quotedReference.takeUnless { s.paired }, s.needsRegistration, s.busy, s.error, model::closeQuote, onRegister, onConfirm)
         val session = s.session
         if (account == AccountPage.OVERVIEW && session != null) AccountOverviewDialog(
             session.balanceCents.takeUnless { session.funding == "owner-provider" },

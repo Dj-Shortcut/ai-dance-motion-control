@@ -150,6 +150,8 @@ data class RigModelSelection(val label: String, val reason: String) {
     }
 }
 
+data class RigReferencePhoto(val assetId: String, val sourceIndex: Int)
+
 data class RigQuote(
     val id: String,
     val priceCents: Long?,
@@ -161,7 +163,7 @@ data class RigQuote(
     val expiresAt: Long?,
     val transferPolicy: String?,
     val raw: JSONObject,
-    val recastImageId: String? = null,
+    val referencePhoto: RigReferencePhoto? = null,
     val modelSelection: RigModelSelection? = null,
 ) {
     val providerEstimateUsdMicros: Long? get() = if (funding == "owner-provider") raw.safeInteger("providerEstimateUsdMicros") else null
@@ -193,9 +195,16 @@ data class RigQuote(
             val ownProvider = funding == "owner-provider"
             val cents = if (ownProvider) null else value.safeInteger("priceCents")
             require(if (ownProvider) !value.has("priceCents") && !value.has("currency") && value.optString("providerCurrency") == "USD" && value.safeInteger("providerEstimateUsdMicros") > 0 else cents != null && cents > 0 && value.getString("currency") == "EUR")
+            // A photo-specific failure is attributable only if the request identifies one photo.
+            val referencePhoto = when (request.quality) {
+                "human-recast" -> RigReferencePhoto(request.imageId, 0)
+                REFERENCE_PAIR -> request.sources.withIndex().singleOrNull { it.value.kind == "image" }
+                    ?.let { RigReferencePhoto(it.value.id, it.index) }
+                else -> null
+            }
             return RigQuote(id, cents, if (ownProvider) null else "EUR", funding, approval, intent, duration,
                 if (value.has("expiresAt")) value.safeInteger("expiresAt") else null,
-                if (edit) TEMPORARY_TRANSFER else null, value, request.imageId.takeIf { request.quality == "human-recast" },
+                if (edit) TEMPORARY_TRANSFER else null, value, referencePhoto,
                 if (request.quality == REFERENCE_PAIR) RigModelSelection.fromJson(value) else null)
         }
     }

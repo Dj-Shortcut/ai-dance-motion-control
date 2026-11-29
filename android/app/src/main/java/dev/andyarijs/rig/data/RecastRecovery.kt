@@ -12,24 +12,32 @@ internal class RecastRecovery(private val store: RigStore, private val now: () -
         }
     }
 
+    private fun photoRejected(row: JSONObject, job: RigJob): Boolean {
+        if (job.state != "failed") return false
+        val reason = job.raw.optString("failureCode")
+        return reason == "provider_subject_not_detected" ||
+            (reason == "provider_image_rejected" && row.getJSONObject("selection").optString("quality") == REFERENCE_PAIR)
+    }
+
     fun record(user: String, quote: String, job: RigJob) = edit(user) { rows ->
         val row = rows.optJSONObject(quote) ?: return@edit
         if (row.has("job") && row.getString("job") != job.id) return@edit
         row.put("job", job.id)
-        if (job.state == "failed" && job.raw.optString("failureCode") == "provider_subject_not_detected") {
+        if (photoRejected(row, job)) {
             row.put("rejected", true)
         } else if (job.terminal) rows.remove(quote)
         Unit
     }
 
     fun rejectedJob(user: String, job: RigJob): JSONObject? = edit(user) { rows ->
-        if (!job.terminal || job.state != "failed" || job.raw.optString("failureCode") != "provider_subject_not_detected") return@edit null
+        if (!job.terminal) return@edit null
         val row = rows.keys().asSequence().map(rows::getJSONObject).firstOrNull { it.optString("job") == job.id }
-        row?.put("rejected", true)
+        row?.takeIf { photoRejected(it, job) }?.put("rejected", true)
     }
 
     fun rejects(user: String, jobId: String, digest: String? = null, imageId: String? = null, cachedUri: String? = null): Boolean = edit(user) { rows ->
         rows.keys().asSequence().map(rows::getJSONObject).any { it.optString("job") == jobId && it.optBoolean("rejected") &&
+            it.getJSONObject("selection").optString("quality") != REFERENCE_PAIR &&
             (it.getString("sha256") == digest || it.getString("imageId") == imageId || it.getString("jpeg") == cachedUri) }
     }
 
