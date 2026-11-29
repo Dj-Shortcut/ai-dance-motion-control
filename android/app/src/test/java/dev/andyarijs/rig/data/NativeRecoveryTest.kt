@@ -74,6 +74,35 @@ class NativeRecoveryTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun onlyAnExplicitCapacityRefusalClearsTheSubmittedIntent() = runBlocking {
+        val refusal = JSONObject().put("error", "Unavailable").put("code", "generation_capacity")
+        server.enqueue(response(refusal.put("generationStarted", false), 409))
+        val error = runCatching { repository().submit(quote(), JSONObject()) }.exceptionOrNull() as RigApiException
+        assertTrue(error.capacityRefusedBeforeStart)
+        assertNull(store.pending(user))
+
+        refusal.remove("generationStarted")
+        server.enqueue(response(refusal, 409))
+        val uncertain = runCatching { repository().submit(quote(), JSONObject()) }.exceptionOrNull() as RigApiException
+        assertFalse(uncertain.capacityRefusedBeforeStart)
+        assertEquals("intent-1", store.pending(user)?.idempotencyKey)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun olderRelayLoadsItsOfferedRoutesWithoutSelectingAnotherModelForThePrompt() = runBlocking {
+        server.enqueue(response(JSONObject(), 404))
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["pro","human-recast"]}""")))
+        val config = repository().videoConfig()
+        assertEquals(listOf("pro", "human-recast"), config.qualities)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
+        assertEquals("/api/native/video-config", server.takeRequest().path)
+
+        server.enqueue(response(JSONObject(), 503))
+        val unavailable = runCatching { repository().videoConfig() }.exceptionOrNull() as RigApiException
+        assertEquals(503, unavailable.status)
+        assertEquals(3, server.requestCount)
+    }
+
     @Test fun uncertainSubmissionBlocksRepeatedConfirmEvenAfterNewRepository() = runBlocking {
         server.enqueue(response(JSONObject().put("error", "Tijdelijk niet beschikbaar."), 503))
         runCatching { repository().submit(quote(), JSONObject()) }

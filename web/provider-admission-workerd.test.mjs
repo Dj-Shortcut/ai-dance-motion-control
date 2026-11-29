@@ -6,6 +6,7 @@ import {Miniflare} from 'miniflare';
 import {createD1GenerationStores} from './d1.mjs';
 import {createProductionGenerationContext} from './production-generation-context.mjs';
 import {seedVerifiedPaidCredit} from './funding-test-support.mjs';
+import {createGenerationHandler} from './generation.mjs';
 
 const USER='u-12345678-1234-4123-8123-123456789abc';
 const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',BRIDGE='https://rig-api.shortcut-computerguy.workers.dev';
@@ -28,8 +29,139 @@ async function fixture({loseAdmissionReceipt=false}={}){
  }
  const costs=()=>db.prepare('SELECT * FROM rig_generation_costs').all().then(r=>r.results);
  const balance=()=>db.prepare('SELECT SUM(delta) balance FROM rig_ledger WHERE user_id=?').bind(USER).first().then(r=>r.balance);
- return {mf,db,stores,begin,costs,balance};
+ return {mf,db,stores,productionContext,begin,costs,balance};
 }
+
+// Reproduce the shared capacity left on November 27. Only its total and day
+// enter the decision. No tester media, identifiers or provider calls are used.
+async function recordEarlierSpendToday(db,totalUsdMicros){
+ const now=Date.now(),id=crypto.randomUUID(),other='earlier-user';
+ const quote=db.prepare(`INSERT INTO rig_generation_quotes
+   (id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at)
+   VALUES(?,?,'earlier-model','{}',1,'earlier',3,?,?)`).bind(id,other,now,now);
+ const job=db.prepare(`INSERT INTO rig_generation_jobs
+   (id,user_id,quote_id,idempotency_key,price_cents,state,created_at)
+   VALUES(?,?,?,?,1,'completed',?)`).bind(id,other,id,id,now);
+ const cost=db.prepare(`INSERT INTO rig_generation_costs
+   (job_id,quote_id,user_id,funding_kind,provider_estimate_usd_micros,budget_day,authorized_at,snapshot_json)
+   VALUES(?,?,?,'credits',?,?,?,'{}')`).bind(id,id,other,totalUsdMicros,new Date(now).toISOString().slice(0,10),now);
+ await db.batch([quote,job,cost]);
+}
+
+function customerAPI(f,user=USER,afterReserve){
+ let exports=0,submissions=0;
+ const jobs={...f.stores.jobs,async begin(args){
+  const result=await beginCustomerForTest(f.db,f.stores,args);
+  if(result.kind==='created'&&afterReserve)await afterReserve();
+  return result;
+ }};
+ const handle=createGenerationHandler({...f.stores,productionContext:f.productionContext,jobs,mode:'live',trustedOrigin:SITE,
+  authenticate:async()=>({id:user}),falKey:'local-fixture',pricing:{pro:40,standard:30,version:'incident-fixture'},
+  assets:{async getOwned(requestingUser,id){
+   assert.equal(requestingUser,user);
+   if(id==='photo')return {id,kind:'image',verified:true,sha256:'a'.repeat(64)};
+   const durationSeconds={long:11.94,short:4.94}[id];
+   if(durationSeconds)return {id,kind:'video',verified:true,durationVerified:true,durationSeconds,sha256:'b'.repeat(64)};
+  },async uploadOwned(){exports++;throw Error('Unexpected media export');}},
+  results:{store:assert.fail,read:assert.fail},trialGuard:{
+   estimate:async(_quality,seconds)=>Math.ceil(seconds)*168000,
+   retailPrice:async(_quality,seconds)=>Math.ceil(seconds)*40,
+   permits:async()=>true,quoteCurrent:async()=>true,claimOnce:async()=>true}
+ },async()=>{submissions++;throw Error('Unexpected generation');});
+ async function call(path,data){
+  const response=await handle(new Request(SITE+path,data?{method:'POST',headers:{origin:SITE,'content-type':'application/json'},body:JSON.stringify(data)}:{}));
+  return {status:response.status,body:await response.json()};
+ }
+ return {
+  quote:videoId=>call('/api/generation-quotes',{imageId:'photo',videoId,quality:'pro',prompt:'Follow the movement in the video.'}),
+  confirm:(quoteId,idempotencyKey)=>call('/api/generations',{quoteId,idempotencyKey}),
+  recent:()=>call('/api/generations/recent'),
+  transfers:()=>({exports,submissions})
+ };
+}
+
+async function countsFor(db,userId){
+ const row=await db.prepare(`SELECT
+  (SELECT COUNT(*) FROM rig_generation_quotes WHERE user_id=?1) AS quotes,
+  (SELECT COUNT(*) FROM rig_generation_jobs WHERE user_id=?1) AS jobs,
+  (SELECT COUNT(*) FROM rig_generation_costs WHERE user_id=?1) AS costs,
+  (SELECT COUNT(*) FROM rig_ledger WHERE user_id=?1 AND event_id LIKE 'reserve:%') AS reserves,
+  (SELECT COUNT(*) FROM rig_ledger WHERE user_id=?1 AND event_id LIKE 'release:%') AS releases`).bind(userId).first();
+ return row;
+}
+
+test('the 11.94s tester clip is refused before a quote with 1.45 USD left for the day; 4.94s is quotable',async t=>{
+ const f=await fixture();t.after(()=>f.mf.dispose());
+ await recordEarlierSpendToday(f.db,8550000);
+ const api=customerAPI(f),before=await countsFor(f.db,USER);
+ const long=await api.quote('long');
+ assert.equal(long.status,409,JSON.stringify(long.body));
+ assert.equal(long.body.code,'generation_capacity');
+ assert.equal(long.body.generationStarted,false);
+ assert.deepEqual(Object.keys(long.body).sort(),['code','error','generationStarted']);
+ assert.deepEqual(await countsFor(f.db,USER),before);
+ const short=await api.quote('short');
+ assert.equal(short.status,201,JSON.stringify(short.body));
+ assert.equal(short.body.priceCents,200);
+ assert.equal(short.body.durationSeconds,4.94);
+ assert.deepEqual(await countsFor(f.db,USER),{...before,quotes:1});
+ // Another job uses room after pricing, before customer confirmation.
+ await recordEarlierSpendToday(f.db,840000);
+ const confirmation=await api.confirm(short.body.id,crypto.randomUUID());
+ assert.deepEqual(confirmation,long);
+ assert.deepEqual(await countsFor(f.db,USER),{...before,quotes:1});
+ assert.equal(await f.balance(),500);
+ assert.deepEqual(api.transfers(),{exports:0,submissions:0});
+});
+
+test('two individually affordable quotes contend for the same daily funds; the losing reservation is released once before export',async t=>{
+ const f=await fixture();t.after(()=>f.mf.dispose());
+ await recordEarlierSpendToday(f.db,8550000);
+ const other='u-22345678-1234-4123-8123-123456789abc';
+ await seedVerifiedPaidCredit(f.db,other,500);
+ const otherAPI=customerAPI(f,other),otherQuote=await otherAPI.quote('short');
+ assert.equal(otherQuote.status,201,JSON.stringify(otherQuote.body));
+ const owned=await f.stores.quotes.getOwned(other,otherQuote.body.id);
+ const contender=await beginCustomerForTest(f.db,f.stores,{userId:other,quoteId:owned.id,quote:owned,idempotencyKey:crypto.randomUUID()});
+ assert.equal(contender.kind,'created');
+ const api=customerAPI(f,USER,async()=>{
+  assert.equal(await f.stores.jobs.admitProviderWork(other,contender.job.id),true);
+ });
+ const quote=await api.quote('short'),key=crypto.randomUUID();
+ assert.equal(quote.status,201);
+ const result=await api.confirm(quote.body.id,key);
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ assert.equal(result.body.state,'failed');
+ assert.equal(result.body.failureCode,'generation_capacity');
+ assert.ok(result.body.failureReason.en);
+ assert.equal(result.body.refundConfirmed,true);
+ for(const snapshot of [(await api.confirm(quote.body.id,key)).body,(await api.recent()).body.job]){
+  assert.equal(snapshot.id,result.body.id);
+  assert.equal(snapshot.failureCode,'generation_capacity');
+  assert.equal(snapshot.refundConfirmed,true);
+ }
+ assert.deepEqual(await countsFor(f.db,USER),{quotes:1,jobs:1,costs:0,reserves:1,releases:1});
+ assert.equal(await f.balance(),500);
+ assert.deepEqual(api.transfers(),{exports:0,submissions:0});
+});
+
+test('a released customer balance retains the original provider ceiling when previewing later clips',async t=>{
+ const f=await fixture();t.after(()=>f.mf.dispose());
+ const api=customerAPI(f);
+ assert.equal((await api.quote('long')).status,201);
+ const short=await api.quote('short');
+ const quote=await f.stores.quotes.getOwned(USER,short.body.id);
+ const begun=await beginCustomerForTest(f.db,f.stores,{userId:USER,quoteId:quote.id,quote,idempotencyKey:crypto.randomUUID()});
+ assert.equal(await f.stores.jobs.admitProviderWork(USER,begun.job.id),true);
+ await f.stores.jobs.markPreparationFailed(USER,begun.job.id);
+ assert.equal(await f.balance(),500);
+ const before=await countsFor(f.db,USER),long=await api.quote('long');
+ assert.equal(long.status,409);
+ assert.equal(long.body.code,'generation_capacity');
+ assert.deepEqual(await countsFor(f.db,USER),before);
+ assert.equal((await api.quote('short')).status,201);
+ assert.deepEqual(api.transfers(),{exports:0,submissions:0});
+});
 
 test('parallel admission reserves one immutable cost and parallel dispatch wins exactly once',async()=>{
  const f=await fixture();try{

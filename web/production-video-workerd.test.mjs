@@ -324,8 +324,10 @@ test('1080P Recast prices six seconds at USD2.70 and keeps normal consent, passk
   assert.equal((await f.call(paused,'/api/generation-quotes',selection)).status,503);response=await f.call(paused,'/api/generations/'+job.id);assert.equal(response.status,200,await response.clone().text());const completed=await response.json();assert.equal(completed.state,'completed');assert.equal((await f.call(paused,completed.videoPath)).status,200);assert.equal((await f.call(paused,'/api/generations',submit)).status,200);assert.equal(f.stats().dispatches,1);
   const usage=await f.db.prepare('SELECT state,estimated_usd_micros FROM rig_owner_provider_usage WHERE job_id=?').bind(job.id).first();assert.deepEqual(usage,{state:'completed',estimated_usd_micros:2700000});
   await f.db.prepare("UPDATE rig_finance_policy SET daily_provider_limit_usd_micros=4000000,version='recast-budget-fixture' WHERE id=1").run();
-  const next=await f.call(h,'/api/generation-quotes',selection);assert.equal(next.status,201,await next.clone().text());const nextQuote=await next.json();
-  response=await f.call(h,'/api/generations',{quoteId:nextQuote.id,idempotencyKey:'recast-over-daily-cap',transferConsent:'fal-temporary-links-v1'});assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).state,'failed');assert.equal(f.stats().dispatches,1);
+  const next=await f.call(h,'/api/generation-quotes',selection);assert.equal(next.status,409,await next.clone().text());
+  assert.equal((await next.json()).code,'generation_capacity');assert.equal(f.stats().dispatches,1);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_quotes').first()).n,1);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_owner_provider_usage').first()).n,1);
   assert.equal(await f.balance(),0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_ledger').first()).n,0);
  }finally{await f.mf.dispose()}
 });
@@ -557,6 +559,11 @@ async function failedMotionAttempt(f,h,key){
  // admissions must remain counted despite quiet minutes and later UTC days.
  await f.db.prepare('UPDATE rig_rate_limits SET window_start=0').run();
  const quoted=await f.call(h,'/api/generation-quotes',motionSelection(f));
+ if(quoted.status===409){
+  const declined=await quoted.json();
+  assert.equal(declined.code,'generation_capacity');assert.equal(declined.generationStarted,false);
+  return {dispatched:false,quoteRejected:true};
+ }
  if(quoted.status===400){
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_production_invitation WHERE redeemed_by=?').bind(ALICE).first()).n,1);
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_costs WHERE user_id=?').bind(ALICE).first()).n,2);
@@ -572,11 +579,14 @@ async function failedMotionAttempt(f,h,key){
  assert.equal(job.state,'failed');assert.equal(job.refundConfirmed,true);return {job,dispatched:false};
 }
 
-test('an exhausted shared provider budget rejects repeated attempts before any provider export and refunds correctly',async()=>{
+test('an exhausted shared provider budget rejects repeated quotes before reserving customer credit or exporting media',async()=>{
  const f=await fixture();try{
   await f.fund();await f.db.prepare('UPDATE rig_finance_policy SET daily_provider_limit_usd_micros=100000 WHERE id=1').run();
   const h=await f.service();
-  for(let i=0;i<3;i++){assert.equal((await failedMotionAttempt(f,h,'daily-denied-'+i)).dispatched,false);assert.equal(await f.balance(),500);}
+  for(let i=0;i<3;i++){assert.deepEqual(await failedMotionAttempt(f,h,'daily-denied-'+i),{dispatched:false,quoteRejected:true});assert.equal(await f.balance(),500);}
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_quotes').first()).n,0);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_jobs').first()).n,0);
+  assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM rig_ledger WHERE event_id LIKE 'reserve:%' OR event_id LIKE 'release:%'").first()).n,0);
   assert.equal(f.providerUploads(),0);assert.equal(f.stats().dispatches,0);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_costs').first()).n,0);
  }finally{await f.mf.dispose()}
 });

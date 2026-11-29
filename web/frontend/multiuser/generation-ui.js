@@ -82,7 +82,11 @@
   function showReviewedType(quality){const edit=quality==='edit-standard'||quality==='human-recast';el('quoteTitle').textContent=edit?'In de video':quality==='prompt-edit'?'Jouw opdracht':'Op je foto';el('confirmGeneration').textContent=window.rigVideoFunding==='credits'?'Bevestig video':quality==='prompt-edit'?'Bevestig video':edit?'Bevestig videobewerking':'Bevestig persoonsvideo';if(window.rigVideoFunding==='credits')window.rigCustomerVerification?.mount?.(el('quoteDialog'));else window.rigCustomerVerification?.hide?.();}
   async function call(path, options={}) {
     const response=await window.rigRequest(path,{credentials:'same-origin',cache:'no-store',...options});
-    let data; try { data=await response.json(); } catch { throw new Error('De dienst is momenteel niet beschikbaar.'); }
+    let data;
+    try { data=await response.json(); } catch { throw Object.assign(new Error('De dienst is momenteel niet beschikbaar.'),{status:response.status}); }
+    if(response.status===409&&data?.code==='generation_capacity'&&data.generationStarted===false){
+      throw Object.assign(new Error(data.error || 'RIG heeft momenteel onvoldoende capaciteit voor dit fragment.'),{status:409,code:data.code,generationStarted:false});
+    }
     if (!response.ok) { const error=new Error(data.error || 'De dienst is momenteel niet beschikbaar.'); error.status=response.status;if([400,409].includes(response.status)&&data.code==='subject_rejected'&&data.generationStarted===false){error.code='subject_rejected';error.generationStarted=false;}if(response.status===428&&['security_setup_required','step_up_required','verification_invalid','verification_expired'].includes(data.code)){error.code=data.code;error.message=data.code==='security_setup_required'?'Stel eerst je passkey in. Bevestig daarna je video opnieuw.':'Je apparaatbevestiging is niet geldig of verlopen. Bevestig je video opnieuw.';}if(response.status===400&&data.code==='provider_limit_exceeded'&&typeof data.error==='string'&&data.error.length>0&&data.error.length<=300)error.code='provider_limit_exceeded';throw error; }
     return data;
   }
@@ -253,18 +257,35 @@
         const reusable=window.rigPreparedMedia()===current.media&&current.funding===window.rigVideoFunding&&(typeof window.rigGenerationQuality!=='function'||window.rigGenerationQuality()===current.media.quality);
         quote=reusable?current:null;note(error.message);el('confirmGeneration').hidden=!reusable;el('checkGeneration').hidden=true;window.rigCustomerVerification?.mount?.(el('quoteDialog'));document.dispatchEvent(new CustomEvent('rig-generation-not-started'));return;
       }
-      if([400,409].includes(error.status)&&error.code==='subject_rejected'&&error.generationStarted===false){
+      if([400,409].includes(error.status)&&['subject_rejected','generation_capacity'].includes(error.code)&&error.generationStarted===false){
         let pending;try{pending=JSON.parse(window.rigScopedStorage.getItem('rig-generation-pending'));}catch{}
         if(pending?.quoteId===current.id&&pending.idempotencyKey===requestId)window.rigScopedStorage.removeItem('rig-generation-pending');
-        note('Deze video is niet gestart: het gekozen videotype past niet bij je referentie. Kies zelf een passend videotype, bereid je beelden opnieuw voor en controleer de nieuwe prijs.');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;document.dispatchEvent(new CustomEvent('rig-generation-not-started'));
+        note(error.code==='generation_capacity'?error.message:'Deze video is niet gestart: het gekozen videotype past niet bij je referentie. Kies zelf een passend videotype, bereid je beelden opnieuw voor en controleer de nieuwe prijs.');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;document.dispatchEvent(new CustomEvent('rig-generation-not-started'));
       }else{note(`${error.message || 'De opdrachtstatus is onbekend.'} Start niet opnieuw voordat de status is gecontroleerd.`);el('confirmGeneration').hidden=true;el('checkGeneration').hidden=false;}
     }
     finally{if(confirmation===attempt){confirmation=null;ownerVerifying=false;if(sessionCurrent()){setActive(false);refreshBalance();el('confirmGeneration').disabled=false;}else active=false;}}
   }
   async function follow(id,intent=null,{resumeWorkflow=true,fromHistory=false}={}) {
+    let temporaryFailures=0;
     for(let i=0;i<180;i++) {
       if(intent&&!intent.current())return;
-      const data=await call(`/api/generations/${encodeURIComponent(id)}`,intent?{signal:intent.abort.signal}:{});
+      let data;
+      try {
+        data=await call(`/api/generations/${encodeURIComponent(id)}`,intent?{signal:intent.abort.signal}:{});
+        temporaryFailures=0;
+      } catch(error) {
+        if(!lifecycleCurrent()||suspended||intent&&!intent.current())return;
+        const temporary=error.name==='TypeError'||error.name==='TimeoutError'||[408,500,502,503,504].includes(error.status);
+        if(!temporary)throw error;
+        if(++temporaryFailures>3){
+          el('checkGeneration').hidden=false;
+          note('De status is tijdelijk niet beschikbaar. Je kunt dezelfde opdracht later controleren.');
+          return;
+        }
+        note('De status is tijdelijk niet beschikbaar. RIG controleert je opdracht opnieuw…');
+        await delay(5000*2**(temporaryFailures-1),intent?.abort.signal);
+        continue;
+      }
       if(intent&&!intent.current())return;
       if(id===recentId)recentState=data.state;
       if(data.workflowVersion==='rig-workflow-v2'&&['awaiting_client_processing','ready_to_advance'].includes(data.state)){
@@ -295,6 +316,7 @@
       if(data.state==='failed'){
         document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id}}));
         const providerMessage=providerFailureMessage(data),finalized=failureFinalized(data);
+        if(finalized)refreshBalance();
         if(finalized&&window.rigScopedStorage.getItem('rig-generation-job')===id)window.rigScopedStorage.removeItem('rig-generation-job');
         el('checkGeneration').hidden=finalized&&!window.rigScopedStorage.getItem('rig-generation-job')&&!window.rigScopedStorage.getItem('rig-generation-pending');
         note(providerMessage||(finalized?'De video kon niet worden gemaakt. Je tegoed is teruggezet.':'De video kon niet worden gemaakt. Je tegoed wordt gecontroleerd.'));return;

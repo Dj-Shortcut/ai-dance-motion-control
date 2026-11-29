@@ -94,7 +94,7 @@ if [[ -n ${3:-} ]]; then
     }
     run_group "$app_tests.PromptEditFlowTest" prompt-edit-flows 3
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
-    run_group "$english_tests" english-workflows 15
+    run_group "$english_tests" english-workflows 18
     screenshots=(
         english-pro-23s-advice english-pro-23s-choices english-select-files english-more-options
         english-crop english-placement english-reference-angles english-recast-scene english-test-code english-credit-receipt english-price-consent
@@ -124,6 +124,6 @@ PYIMAGES
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
     run_group "$selected" reference-tests 4
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
-    run_group "$selected" privacy-and-message-tests 3
+    run_group "$selected" privacy-and-message-tests 4
     exit "$failed"
 fi

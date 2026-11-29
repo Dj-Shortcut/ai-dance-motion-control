@@ -208,7 +208,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 }
                 if (s.showHistory) {
                     PageTitle(rigString(R.string.rig_history), rigString(R.string.screen_history_help), onBack = { model.history(false) })
-                    if (s.history.isEmpty() && !s.busy) Text(rigString(R.string.screen_history_empty), color = Muted)
+                    if (s.history.isEmpty() && !s.busy && s.error == null) Text(rigString(R.string.screen_history_empty), color = Muted)
                     s.history.forEach { job ->
                         val date = historyDate(job.raw.opt("createdAt"), rigLocale())
                         ChoiceCard(rigString(R.string.screen_history_row, jobLabel(job)),
@@ -358,8 +358,10 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                                 rigString(R.string.recast_detection_failed)
                             } else rigFailure(job, R.string.screen_result_failed)
                             Text(message, color = Muted)
-                            if (job.raw.has("failureReason") && job.raw.optString("funding", "credits") != "owner-provider") {
-                                val ready = job.raw.opt("refundConfirmed") == true
+                            val ready = job.raw.opt("refundConfirmed") == true
+                            val hasSeparateReason = job.raw.has("failureReason") || ready && job.raw.optString("failureCode") in
+                                setOf("generation_capacity", "provider_subject_not_detected", "provider_input_unavailable", "provider_billing_locked")
+                            if (hasSeparateReason && job.raw.optString("funding", "credits") != "owner-provider") {
                                 Text(rigString(if (ready) R.string.msg_server_credit_returned else R.string.prompt_refund_pending), color = Ink)
                             }
                         }

@@ -24,12 +24,13 @@ const messages = Object.freeze({
   provider_no_media: message('Fal heeft geen video kunnen maken.', 'Fal could not produce a video.', 'Fal n’a pas pu produire de vidéo.'),
   output_invalid: message('RIG kon het videobestand van Fal niet afspelen.', 'RIG could not play the video file returned by Fal.', 'RIG n’a pas pu lire la vidéo renvoyée par Fal.'),
   provider_failed: message('De video is niet gemaakt. Er is geen verdere foutmelding beschikbaar.', 'The video could not be made. No further error details are available.', 'La vidéo n’a pas pu être créée. Aucun autre détail n’est disponible.'),
+  generation_capacity: message('RIG heeft momenteel onvoldoende capaciteit voor dit fragment. Kies een korter fragment of probeer het later opnieuw.', 'RIG currently has too little capacity for this clip. Choose a shorter clip or try again later.', 'RIG ne dispose pas actuellement de la capacité nécessaire pour cet extrait. Choisissez un extrait plus court ou réessayez plus tard.'),
   preparation_failed: message('RIG kon deze opdracht niet naar Fal versturen.', 'RIG could not send this request to Fal.', 'RIG n’a pas pu envoyer cette demande à Fal.')
 });
 
 export const failureMessage = code => typeof code==='string' && Object.hasOwn(messages, code) ? messages[code] : null;
 export function isPolledFailure(code) {
-  return Boolean(failureMessage(code)) && code !== 'preparation_failed' && code !== 'provider_billing_locked';
+  return Boolean(failureMessage(code)) && !['preparation_failed','generation_capacity','provider_billing_locked'].includes(code);
 }
 
 // https://fal.ai/docs/documentation/model-apis/errors

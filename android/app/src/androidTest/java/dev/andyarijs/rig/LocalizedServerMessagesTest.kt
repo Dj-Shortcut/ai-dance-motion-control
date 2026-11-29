@@ -29,6 +29,19 @@ class LocalizedServerMessagesTest {
         assertEquals(fr.getString(R.string.msg_unknown), translateRigMessage(fr, source.replace("duur, ", "private-id, ")))
     }
 
+    @Test fun capacityRefusalsAtPricingAndAfterReservationAreLocalized() {
+        val source = "RIG heeft momenteel onvoldoende capaciteit voor dit fragment. Kies een korter fragment of probeer het later opnieuw."
+        val failures = mapOf("nl" to source,
+            "en" to "RIG currently has too little capacity for this clip. Choose a shorter clip or try again later.",
+            "fr" to "RIG ne dispose pas actuellement de la capacité nécessaire pour cet extrait. Choisissez un extrait plus court ou réessayez plus tard.")
+        val job = RigJob("example", "failed", null, JSONObject().put("failureCode", "generation_capacity"))
+        for ((language, expected) in failures) {
+            val locale = context(language)
+            assertEquals(expected, translateRigMessage(locale, source))
+            assertEquals(expected, translateJobFailure(locale, job, R.string.screen_result_failed))
+        }
+    }
+
     @Test fun settlementTextNeedsConfirmationForTheCorrectFundingSource() {
         val en = context("en")
         val fallbackId = R.string.screen_result_failed

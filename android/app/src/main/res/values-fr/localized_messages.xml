@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="msg_generation_capacity">RIG ne dispose pas actuellement de la capacité nécessaire pour cet extrait. Choisissez un extrait plus court ou réessayez plus tard.</string>
+    <string name="msg_status_retrying">L’état est temporairement indisponible. RIG vérifiera à nouveau votre demande vidéo automatiquement.</string>
     <string name="msg_prompt_edit_format">Choisissez un extrait de 3 à 30 secondes, avec au moins 700 pixels par côté et 24 à 60 images par seconde.</string>
     <string name="msg_motion_min_six">Choisissez une vidéo de mouvement d’au moins 6 secondes.</string>
     <string name="msg_start_min_six">Choisissez un début plus tôt pour conserver au moins 6 secondes.</string>

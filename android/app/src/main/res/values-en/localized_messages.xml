@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="msg_generation_capacity">RIG currently has too little capacity for this clip. Choose a shorter clip or try again later.</string>
+    <string name="msg_status_retrying">Status is temporarily unavailable. RIG will automatically check your existing video request again.</string>
     <string name="msg_prompt_edit_format">Choose a clip between 3 and 30 seconds, at least 700 pixels on each side, at 24 to 60 frames per second.</string>
     <string name="msg_motion_min_six">Choose a motion video at least 6 seconds long.</string>
     <string name="msg_start_min_six">Choose an earlier start so at least 6 seconds remain.</string>
