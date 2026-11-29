@@ -25,7 +25,16 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return value
     }
 
-    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig = RigVideoConfig.fromJson(api.get("/video-config?promptEdit=1", session))
+    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig {
+        val response = try {
+            api.get("/video-config?promptEdit=1", session)
+        } catch (error: RigApiException) {
+            // An earlier relay serves the same account's capabilities without the query.
+            if (error.status != 404) throw error
+            api.get("/video-config", session)
+        }
+        return RigVideoConfig.fromJson(response)
+    }
 
     suspend fun startPhotoOffer(session: NativeAuthSession): RigStartPhotoOffer {
         val value = api.get("/start-photo", session)
@@ -90,10 +99,14 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
             .apply { if (verification != null) put("verification", verification) }
         // Commit synchronously before transmission. A screen lock/process death
         // retains this exact intent and always resumes by reconciliation.
-        store.savePending(PendingGeneration(user, quote.id, quote.idempotencyKey))
-        val result = try { RigJob.fromJson(api.post("/generations", payload)) } catch (error: Exception) {
-            // Keep the marker even for an HTTP error: the server may already
-            // have accepted the job or consumed the approval.
+        val pending = PendingGeneration(user, quote.id, quote.idempotencyKey)
+        store.savePending(pending)
+        val result = try { RigJob.fromJson(api.post("/generations", payload)) } catch (error: RigApiException) {
+            // Only this explicit refusal proves that no video was started.
+            // Keep uncertain submissions until their original intent is reconciled.
+            if (error.capacityRefusedBeforeStart) synchronized(store.transactionLock) {
+                if (store.pending(user) == pending) store.clearPending(user)
+            }
             throw error
         }
         checkUser(user)

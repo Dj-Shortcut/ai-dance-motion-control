@@ -26,6 +26,7 @@ const TEMPORARY_FAL_LINKS='fal-temporary-links-v1';
 const RESPONSE_HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const respond = (value, code=200) => Response.json(value,{status:code,headers:RESPONSE_HEADERS});
 const fail = (message,code) => respond({error:message},code);
+const capacityResponse = () => respond({code:'generation_capacity',error:failureMessage('generation_capacity').nl,generationStarted:false},409);
 const rejectSubject = code => respond({error:SUBJECT_REJECTED,code:'subject_rejected',generationStarted:false},code);
 
 export function isFalMedia(value) {
@@ -55,7 +56,7 @@ function generationPrompt(data){
 function configured(s) {
   if (s?.mode !== 'test'&&!(s?.mode==='live'&&isProductionGenerationContext(s.productionContext,{origin:s.trustedOrigin}))) return false;
   try { if (new URL(s?.trustedOrigin).origin !== s.trustedOrigin || !s.trustedOrigin.startsWith('https://')) return false; } catch { return false; }
-  if(s.mode==='live'&&typeof s?.jobs?.admitProviderWork!=='function')return false;
+  if(s.mode==='live'&&(typeof s?.jobs?.admitProviderWork!=='function'||typeof s?.jobs?.hasProviderCapacity!=='function'))return false;
   return typeof s?.authenticate === 'function' && typeof s?.assets?.getOwned === 'function' && typeof s?.assets?.uploadOwned === 'function' && typeof s?.quotes?.create === 'function' && typeof s?.quotes?.getOwned === 'function' && typeof s?.jobs?.getByIdempotency === 'function' && typeof s?.jobs?.getRecent === 'function' && typeof s?.jobs?.begin === 'function' && typeof s?.jobs?.getOwned === 'function' && typeof s?.jobs?.authorizeDispatch === 'function' && typeof s?.jobs?.markSubmitted === 'function' && typeof s?.jobs?.markUnknown === 'function' && typeof s?.jobs?.markPreparationFailed === 'function' && typeof s?.jobs?.claimPoll === 'function' && typeof s?.jobs?.releasePoll === 'function' && typeof s?.jobs?.markCompleted === 'function' && typeof s?.jobs?.markProviderFailed === 'function' && typeof s?.results?.store === 'function' && typeof s?.results?.read === 'function' && typeof s?.falKey === 'string' && s.falKey.length>0 && s.falKey.length<1024 && Number.isSafeInteger(s?.pricing?.standard) && s.pricing.standard>0 && Number.isSafeInteger(s?.pricing?.pro) && s.pricing.pro>0 && typeof s.pricing.version==='string' && s.pricing.version.length>0;
 }
 function publicFunding(value) {
@@ -168,7 +169,10 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       // Store only owned asset identifiers and hashes; sending bytes to fal is
       // deferred until the customer confirms the quote and funds are reserved.
       const input={data,refs:assets.map((asset,i)=>({id:ids[i],kind:asset.kind,sha256:asset.sha256})),prompt,...(data.quality===PROMPT_EDIT?{providerContract:PROMPT_EDIT_CONTRACT}:{}),...(data.quality==='edit-standard'&&data.transferPolicy===TEMPORARY_FAL_LINKS?{providerContract:O3_IDENTITY_CONTRACT}:{}),...(data.quality===RECAST_QUALITY?{providerContract:RECAST_PROVIDER_CONTRACT,providerSettings:{...RECAST_SETTINGS}}:{}),...(providerEstimateUsdMicros!==null?{providerEstimateUsdMicros}:{})};
-      let quote; try {quote=await services.quotes.create({userId:user.id,model:MODEL[data.quality],input,priceCents:cents,pricingVersion:services.pricing.version,durationSeconds:video.durationSeconds});} catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
+      let quote; try {
+        if(services.mode==='live'&&!await services.jobs.hasProviderCapacity(user.id,providerEstimateUsdMicros))return capacityResponse();
+        quote=await services.quotes.create({userId:user.id,model:MODEL[data.quality],input,priceCents:cents,pricingVersion:services.pricing.version,durationSeconds:video.durationSeconds});
+      } catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
       if (!quote || !ID.test(quote.id??'') || !Number.isFinite(quote.expiresAt) || quote.expiresAt<=Date.now()) return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);
       return respond({id:quote.id,quality:data.quality,durationSeconds:video.durationSeconds,billedSeconds:Math.ceil(video.durationSeconds),...(data.quality===RECAST_QUALITY?{outputResolution:input.providerSettings.resolution}:{}),...publicFunding({...quote,priceCents:cents,providerEstimateUsdMicros}),expiresAt:quote.expiresAt,...(data.transferPolicy?{transferPolicy:data.transferPolicy,transferConsentRequired:true}:{}),...(providerEstimateUsdMicros!==null&&!(services.mode==='live'&&quote.fundingKind==='credits')?{providerEstimateUsdMicros}:{})},201);
     }
@@ -194,7 +198,15 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       const inlineEdit=!temporaryLinks&&quote.model===MODEL['edit-standard']&&services.inlineO3Owner===user.id;
       if(inlineEdit&&!inlineFiveSeconds(quote.durationSeconds))return fail('Kies voor deze privéproef 5 seconden en vraag de prijs opnieuw op.',409);
       if(services.mode==='live'){
-        try{if(!await services.trialGuard.quoteCurrent(quote))return fail('Vraag de prijs opnieuw op en bevestig die opnieuw.',409);}catch{return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
+        try{
+          if(!await services.trialGuard.quoteCurrent(quote))return fail('Vraag de prijs opnieuw op en bevestig die opnieuw.',409);
+          if(!await services.jobs.hasProviderCapacity(user.id,quote.input.providerEstimateUsdMicros,quote.fundingKind)){
+            const accepted=await services.jobs.getByIdempotency(user.id,data.idempotencyKey);
+            if(accepted?.userId===user.id&&accepted.quoteId===quote.id)return respond(await publicFailure(accepted));
+            if(accepted)return fail('Deze aanvraagcode is al gebruikt.',409);
+            return capacityResponse();
+          }
+        }catch{return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
       }
       if(services.trialGuard && !await services.trialGuard.permits({durationSeconds:quote.durationSeconds,priceCents:quote.priceCents,quote}))return fail(services.trialGuard.limitMessage||'Deze prijs past niet binnen het beschikbare testbudget.',409);
       if(['standard','pro'].includes(quote.input.data.quality)){
@@ -215,7 +227,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if (started.kind==='existing') return respond(await publicFailure(started.job));
       const jobId=started.job.id;
       const acceptedJob={...started.job,priceCents:quote.priceCents,fundingKind:quote.fundingKind,providerEstimateUsdMicros:quote.input.providerEstimateUsdMicros};
-      let providerInput,providerBody,preparationFailure='Bestanden konden niet worden voorbereid.';
+      let providerInput,providerBody,preparationFailure='Bestanden konden niet worden voorbereid.',preparationCode='preparation_failed';
       try {
         if(services.trialGuard){if(services.mode==='live')preparationFailure='De prijs moet opnieuw worden gecontroleerd. Vraag een nieuwe prijsopgave.';const estimate=quote.input.providerEstimateUsdMicros;if(!Number.isSafeInteger(estimate)||estimate<=0)throw Error('Missing confirmed provider estimate');const current=await services.trialGuard.estimate(quote.input.data.quality,quote.durationSeconds);if(current>estimate)throw Error('Provider price increased');preparationFailure='Bestanden konden niet worden voorbereid.';}
         if(services.trialGuard && !await services.trialGuard.claimOnce({userId:user.id,jobId,quote}))throw Error('Trial allowance unavailable');
@@ -236,7 +248,13 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         // exporting any owned bytes. Refunds never erase this cost admission.
         if(services.mode==='live'){
           preparationFailure='De limiet voor nieuwe videopogingen is bereikt. Je tegoed is niet verbruikt.';
-          if(await services.jobs.admitProviderWork(user.id,jobId)!==true)throw Error('Provider work admission refused');
+          if(await services.jobs.admitProviderWork(user.id,jobId)!==true){
+            if(!await services.jobs.hasProviderCapacity(user.id,quote.input.providerEstimateUsdMicros,quote.fundingKind)){
+              preparationCode='generation_capacity';
+              preparationFailure=failureMessage(preparationCode).nl;
+            }
+            throw Error('Provider work admission refused');
+          }
           preparationFailure='Bestanden konden niet worden voorbereid.';
         }
         const uploaded=[];
@@ -295,7 +313,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       } catch {
         // No generation request has been sent yet. Release once, transactionally.
         try {
-          const failed=await services.jobs.markPreparationFailed(user.id,jobId);
+          const failed=await services.jobs.markPreparationFailed(user.id,jobId,preparationCode);
           return respond(failedPreparation(failed,preparationFailure));
         } catch {
           try {await services.jobs.markUnknown(user.id,jobId);} catch {}

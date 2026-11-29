@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlin.math.min
 
@@ -78,6 +79,11 @@ data class RigScreenState(
             trial = trial && seconds > if (value == "human-recast") 6 else 5)
     }
 }
+
+private const val STATUS_RETRY_NOTICE = "De status is tijdelijk niet beschikbaar. RIG controleert je bestaande opdracht automatisch opnieuw."
+private const val STATUS_INTERVAL_MS = 5_000L
+private fun Exception.isTemporaryStatusFailure() = this is IOException ||
+    this is RigApiException && (status in setOf(408, 429) || status in 500..599)
 
 internal data class DancePhotoSelection(
     val source: NativeMediaSource, val frameMs: Long, val crop: NormalizedCrop,
@@ -179,7 +185,7 @@ class RigViewModel internal constructor(
         val uncertain = pending != null && pending.jobId == null
         mutable.update {
             it.copy(
-                quote = if (uncertain) null else it.quote,
+                quote = if (uncertain || error is RigApiException && error.capacityRefusedBeforeStart) null else it.quote,
                 pendingSubmission = uncertain,
                 error = if (uncertain) "De ontvangst van je videoaanvraag is nog niet bevestigd. Controleer de status."
                         else error.message?.take(350) ?: "Dit lukte niet. Probeer het opnieuw.",
@@ -332,7 +338,47 @@ class RigViewModel internal constructor(
     fun timing(start: Long, duration: Int) = change { it.copy(startMs = start, duration = duration.coerceIn(if(it.quality == "human-recast") 6 else 3, maxClipSeconds(it.quality))) }
     fun crop(subject: Boolean, crop: NormalizedCrop) = change { if (subject) it.copy(subjectCrop = crop) else it.copy(motionCrop = crop) }
     fun removeReference(index: Int) = change { if (index < 0) it.copy(face = null, angles = emptyList()) else it.copy(angles = it.angles.filterIndexed { n, _ -> n != index }) }
-    fun history(visible: Boolean) { mutable.update { it.copy(showHistory = visible) }; if (visible) work("Video’s ophalen") { val jobs = repository.recent(); mutable.update { it.copy(history = jobs) } } }
+    fun history(visible: Boolean) {
+        poll?.cancel()
+        mutable.update { it.copy(showHistory = visible, error = it.error.takeUnless { message -> message == STATUS_RETRY_NOTICE }) }
+        if (!visible) { resumeVisibleStatus(); return }
+        work("Video’s ophalen") {
+            val jobs = try { repository.recent() } catch (e: Exception) {
+                if (!e.isTemporaryStatusFailure()) throw e
+                if (mutable.value.showHistory) {
+                    mutable.update { it.copy(error = STATUS_RETRY_NOTICE) }
+                    watchHistory(reload = true)
+                }
+                return@work
+            }
+            if (mutable.value.showHistory) {
+                mutable.update { it.copy(history = jobs) }
+                watchHistory(reload = false)
+            }
+        }
+    }
+    private fun watchHistory(reload: Boolean) {
+        poll?.cancel()
+        if (!foreground) return
+        poll = viewModelScope.launch {
+            try {
+                if (reload) {
+                    delay(STATUS_INTERVAL_MS)
+                    val jobs = readStatus { repository.recent() }
+                    mutable.update { it.copy(history = jobs) }
+                }
+                if (mutable.value.history.any { it.terminal }) refreshVideoBalance()
+                while (mutable.value.history.any { !it.terminal }) {
+                    delay(STATUS_INTERVAL_MS)
+                    for (job in mutable.value.history.filterNot { it.terminal }) {
+                        val fresh = readStatus { repository.job(job.id) }
+                        mutable.update { s -> s.copy(history = s.history.map { if (it.id == fresh.id) fresh else it }) }
+                        if (fresh.terminal) refreshVideoBalance()
+                    }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) }
+        }
+    }
     fun credits(visible: Boolean) { mutable.update { it.copy(showCredits = visible) }; if (visible) viewModelScope.launch { billing.refresh() } }
     fun select(uri: Uri, target: String) = work("Bestand openen") {
         runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -428,7 +474,9 @@ class RigViewModel internal constructor(
         finally { mutable.update { it.copy(busy = false) } }
     }
     fun resume() {
+        val wasPaused = !foreground
         foreground = true
+        if (wasPaused) resumeVisibleStatus()
         restartBalancePolling()
         if (running?.isActive == true || mutable.value.busy || resuming?.isActive == true) return
         resuming = viewModelScope.launch {
@@ -449,6 +497,7 @@ class RigViewModel internal constructor(
         if (repository.store.session()?.userId != session.userId) return
         testerCredits.accountChanged(session.userId)
         if (activeUser != null && activeUser != session.userId) {
+            poll?.cancel()
             fullPrepared = null; restoredFullRequest = null; draftRestored = false
             mutable.update { RigScreenState(busy = it.busy, stage = it.stage, progress = it.progress) }
         }
@@ -480,6 +529,7 @@ class RigViewModel internal constructor(
     }
     fun pause() {
         foreground = false
+        poll?.cancel()
         balancePolling?.cancel()
         balancePolling = null
         mutable.update { it.copy(providerBalanceLoading = false) }
@@ -607,11 +657,48 @@ class RigViewModel internal constructor(
     private fun accept(job: RigJob) {
         mutable.update { it.copy(job = job, step = 4, error = null, quote = null, quotedReference = null, canRefineReference = false, rejectedReference = null,
             showHistory = false, result = null, fullAvailable = false, draftLookupFailed = false) }
+        observeJob(job)
+    }
+    private fun resumeVisibleStatus() {
+        val s = mutable.value
+        if (s.showHistory) watchHistory(reload = true)
+        else s.job?.takeIf { !it.terminal || it.completed && s.result == null }?.let { observeJob(it) }
+    }
+    private suspend fun <T> readStatus(read: suspend () -> T): T {
+        var retryDelay = STATUS_INTERVAL_MS
+        while (true) {
+            try {
+                val response = read()
+                currentCoroutineContext().ensureActive()
+                mutable.update { if (it.error == STATUS_RETRY_NOTICE) it.copy(error = null) else it }
+                return response
+            } catch (e: Exception) {
+                if (!e.isTemporaryStatusFailure()) throw e
+                currentCoroutineContext().ensureActive()
+                mutable.update { if (it.error == null) it.copy(error = STATUS_RETRY_NOTICE) else it }
+                delay(retryDelay)
+                retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
+    private suspend fun refreshVideoBalance() {
+        val fresh = readStatus { repository.session() }
+        mutable.update { if (it.session?.userId == fresh.userId) it.copy(session = fresh.copy(funding = it.config?.funding ?: fresh.funding)) else it }
+        restartBalancePolling()
+    }
+    private fun observeJob(job: RigJob, checkNow: Boolean = false) {
         poll?.cancel()
+        if (!foreground) return
         poll = viewModelScope.launch {
             try {
                 var current = job
-                while (!current.terminal) { delay(5000); current = repository.job(current.id); mutable.update { it.copy(job = current) } }
+                var wait = !checkNow
+                while (!current.terminal) {
+                    if (wait) delay(STATUS_INTERVAL_MS)
+                    current = readStatus { repository.job(job.id) }
+                    mutable.update { it.copy(job = current, history = it.history.map { row -> if (row.id == job.id) current else row }) }
+                    wait = true
+                }
                 if (current.completed) {
                     val result = repository.download(current)
                     currentCoroutineContext().ensureActive()
@@ -619,7 +706,7 @@ class RigViewModel internal constructor(
                     checkDraftAvailability(current.id)
                 }
                 if (current.state == "failed") loadRejectedReference(current)
-                val freshSession = repository.session(); mutable.update { it.copy(session = freshSession.copy(funding = it.config?.funding ?: freshSession.funding)) }; restartBalancePolling()
+                refreshVideoBalance()
             } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) }
         }
     }
@@ -671,7 +758,15 @@ class RigViewModel internal constructor(
     }
     fun checkSubmission() = work("Je videoaanvraag controleren") { recoverSubmission() }
     private suspend fun recoverSubmission() {
-        val job = repository.recoverPending()
+        val known = repository.store.session()?.let { repository.store.pending(it.userId)?.jobId }
+        if (known != null && mutable.value.showHistory) return
+        if (known != null && mutable.value.job?.id == known && poll?.isActive == true) return
+        val job = try { repository.recoverPending() } catch (e: Exception) {
+            if (known == null || !e.isTemporaryStatusFailure()) throw e
+            // The server already returned this opaque job ID before interruption.
+            // Its current progress will be read by the normal lifecycle-aware observer.
+            RigJob(known, "unknown", null, JSONObject())
+        }
         mutable.update {
             it.copy(pendingSubmission = false, error = when {
                 !it.pendingSubmission -> it.error
@@ -679,9 +774,9 @@ class RigViewModel internal constructor(
                 else -> null
             })
         }
-        if (job != null) accept(job)
+        if (job != null && !mutable.value.showHistory) accept(job)
     }
-    fun checkStatus() { val job = mutable.value.job; if (job != null) work("Status controleren") { accept(repository.job(job.id)) } else resume() }
+    fun checkStatus() { val job = mutable.value.job; if (job != null) observeJob(job, checkNow = true) else resume() }
     fun continueFull() = work("Je volledige fragment terughalen") {
         val session = repository.requireSession()
         if (mutable.value.session?.userId != session.userId) throw RigSessionReplacedException()
@@ -730,6 +825,7 @@ class RigViewModel internal constructor(
         }
     }
     fun newVideo() = change {
+        poll?.cancel()
         it.copy(quality = PROMPT_EDIT, prompt = "", face = null, angles = emptyList(), step = 1, result = null, job = null, fullAvailable = false, draftLookupFailed = false, trial = false,
             refiningJobId = null, canRefineReference = false, rejectedReference = null)
     }

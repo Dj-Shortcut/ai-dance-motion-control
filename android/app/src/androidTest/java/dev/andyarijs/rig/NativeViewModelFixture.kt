@@ -29,6 +29,7 @@ internal class NativeViewModelFixture(
     funding: String = "credits",
     qualities: List<String> = listOf("pro", "standard"),
     signedIn: Boolean = true,
+    legacyConfigOnly: Boolean = false,
     setupStore: (RigStore) -> Unit = {},
     beforeRead: (String) -> Unit = {},
     download: (Request) -> ByteArray? = { null },
@@ -66,7 +67,8 @@ internal class NativeViewModelFixture(
         val (status, body) = when (request.url.encodedPath) {
             "/api/native/session" -> 200 to JSONObject().put("userId", store.session()?.userId).put("balanceCents", balanceCents())
                 .put("currency", "EUR").put("mode", "live").put("funding", funding)
-            "/api/native/video-config" -> 200 to JSONObject().put("enabled", true).put("funding", funding)
+            "/api/native/video-config" -> if (legacyConfigOnly && request.url.encodedQuery == "promptEdit=1")
+                404 to JSONObject() else 200 to JSONObject().put("enabled", true).put("funding", funding)
                 .put("qualities", JSONArray(qualities))
             "/api/native/payments/google-play/config" -> 200 to playConfig
             "/api/native/start-photo" -> if (request.method == "GET" && store.session() != null) {

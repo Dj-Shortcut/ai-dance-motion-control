@@ -64,10 +64,11 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             device.context.assets.open("native-media-fixture.mp4").use { input ->
                 source.outputStream().use { output -> input.copyTo(output) }
             }
-            NativeViewModelFixture(qualities = listOf("pro", "human-recast"), assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
+            NativeViewModelFixture(qualities = listOf("pro", "human-recast"), legacyConfigOnly = true, assessPhoto = { _, _, _ -> DancePhotoAssessment.FULL_BODY }) { request ->
                 error("Unexpected request: ${request.url.encodedPath}")
             }.use { fixture ->
-                fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
+                assertEquals(listOf("pro", "human-recast"), fixture.model.state.value.config?.qualities)
+                assertEquals("prompt-edit", fixture.model.state.value.quality)
                 selectEnglish(fixture)
                 compose.onNodeWithText("Make a video").performClick()
                 val uri = Uri.fromFile(source)
@@ -324,7 +325,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
     @Test fun cachedQueuedVideoOpensAfterAHistoryRefreshFails() {
         val jobId = "history-queued"
         val historyReads = AtomicInteger()
-        val unavailable = "Status is temporarily unavailable."
+        val unavailable = "Status is temporarily unavailable. RIG will automatically check your existing video request again."
         NativeViewModelFixture { request ->
             check(request.method == "GET")
             when (request.url.encodedPath) {
@@ -355,6 +356,74 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             compose.onNodeWithText("reference photo", substring = true, ignoreCase = true).assertIsDisplayed()
             compose.onNodeWithText(unavailable).assertDoesNotExist()
             saveScreen("english-history-status-restored")
+        }
+    }
+
+    @Test fun historyAutomaticallyRecoversTheOriginalJobAndItsRefund() {
+        val jobId = "tester-original"
+        val historyReads = AtomicInteger()
+        val statusReads = AtomicInteger()
+        val balance = AtomicInteger(300)
+        NativeViewModelFixture(balanceCents = { balance.get().toLong() }) { request ->
+            check(request.method == "GET")
+            when (request.url.encodedPath) {
+                "/api/native/generations/recent" -> if (historyReads.incrementAndGet() == 1)
+                    503 to JSONObject() else 200 to JSONObject().put("id", jobId).put("state", "queued")
+                "/api/native/generations/$jobId" -> if (statusReads.incrementAndGet() == 1)
+                    503 to JSONObject() else {
+                    balance.set(500)
+                    200 to JSONObject().put("id", jobId).put("state", "failed")
+                        .put("refundConfirmed", true).put("failureCode", "generation_capacity")
+                }
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+        }.use { fixture ->
+            selectEnglish(fixture)
+            compose.onNodeWithText("My videos").performClick()
+            fixture.awaitState { it.showHistory && it.error != null && !it.busy }
+            compose.onNodeWithText("RIG will automatically check", substring = true).assertIsDisplayed()
+            fixture.awaitState { it.history.singleOrNull()?.terminal == true && it.session?.balanceCents == 500L }
+            compose.onNodeWithText("Video · Failed").performClick()
+            compose.onNodeWithText("Choose a shorter clip", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("credit has been restored", substring = true, ignoreCase = true).assertIsDisplayed()
+            assertEquals(jobId, fixture.model.state.value.job?.id)
+            assertEquals(2, statusReads.get())
+            saveScreen("tester-failure-restored")
+        }
+    }
+
+    @Test fun interruptedStatusResumesToADecodableVideoWithoutResubmitting() {
+        val id = UUID.randomUUID().toString()
+        val reads = AtomicInteger()
+        val recording = InstrumentationRegistry.getInstrumentation().context.assets.open("native-media-fixture.mp4").use { it.readBytes() }
+        NativeViewModelFixture(download = { request ->
+            if (request.method == "GET" && request.url.encodedPath == "/api/native/generations/$id/video") recording else null
+        }) { request ->
+            check(request.method == "GET")
+            when (request.url.encodedPath) {
+                "/api/native/generations/$id" -> if (reads.incrementAndGet() == 1)
+                    503 to JSONObject() else 200 to JSONObject().put("id", id).put("state", "completed")
+                "/api/native/generations/$id/draft" -> 200 to JSONObject().put("available", false)
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+        }.use { fixture ->
+            selectEnglish(fixture)
+            fixture.onMain { fixture.model.open(RigJob(id, "queued", null, JSONObject())) }
+            fixture.awaitState { it.error != null && it.job?.id == id }
+            fixture.onMain { fixture.model.pause() }
+            fixture.onMain { fixture.model.resume() }
+            val ready = fixture.awaitState { it.result != null }
+            val file = requireNotNull(ready.result)
+            val decoder = android.media.MediaMetadataRetriever()
+            try {
+                decoder.setDataSource(file.absolutePath)
+                check(requireNotNull(decoder.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong() > 0)
+                requireNotNull(decoder.getFrameAtTime(0)).recycle()
+            } finally { decoder.release() }
+            assertEquals(id, ready.job?.id)
+            assertEquals(2, reads.get())
+            compose.onNodeWithText("Your video is ready.").assertIsDisplayed()
+            saveScreen("tester-video-restored")
         }
     }
 

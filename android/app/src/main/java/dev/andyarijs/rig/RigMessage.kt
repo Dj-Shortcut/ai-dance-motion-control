@@ -141,6 +141,7 @@ internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallb
     val owner = job.raw.optString("funding") == "owner-provider"
     val reason = when (job.raw.optString("failureCode")) {
         "provider_subject_not_detected" -> R.string.msg_subject_not_detected
+        "generation_capacity" -> R.string.msg_generation_capacity
         "provider_input_unavailable" -> R.string.msg_provider_input_unavailable
         "provider_billing_locked" -> if (owner) R.string.msg_provider_owner_billing_locked else R.string.msg_provider_billing_locked
         else -> null

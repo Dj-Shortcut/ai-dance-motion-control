@@ -201,7 +201,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         // request payloads or a stack trace in the customer's interface.
         val message = body.optString("error").takeIf { it.length in 1..400 && !it.contains("https://") && !it.contains("http://") }
             ?: if (status == 401) "Meld je opnieuw aan om verder te gaan." else "RIG is tijdelijk niet beschikbaar. Controleer de bestaande opdracht voordat je opnieuw begint."
-        return RigApiException(status, body.optString("code").takeIf { it.isNotBlank() }, message)
+        return RigApiException(status, body.optString("code").takeIf { it.isNotBlank() }, message, body.opt("generationStarted") as? Boolean)
     }
 
 }

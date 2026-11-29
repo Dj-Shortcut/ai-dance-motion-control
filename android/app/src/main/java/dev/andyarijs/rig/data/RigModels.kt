@@ -188,4 +188,6 @@ internal fun JSONObject.safeInteger(name: String): Long {
     return value.toLong()
 }
 
-class RigApiException(val status: Int, val code: String?, message: String) : Exception(message)
+class RigApiException(val status: Int, val code: String?, message: String, val generationStarted: Boolean? = null) : Exception(message) {
+    val capacityRefusedBeforeStart: Boolean get() = status == 409 && code == "generation_capacity" && generationStarted == false
+}

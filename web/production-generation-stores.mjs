@@ -82,6 +82,13 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    AND COALESCE((SELECT SUM(c.provider_estimate_usd_micros) FROM rig_generation_costs c WHERE c.user_id=j.user_id AND c.funding_kind='credits'),0)+?<=(${issued})*?
    AND (SELECT COUNT(*) FROM rig_generation_costs c WHERE c.user_id=j.user_id AND c.funding_kind='credits')<MAX(1,CAST((${issued})/25 AS INTEGER))`,params:[usd,factor]};
  }
+ // The quote preview and the atomic admission use the same predicates. A quote
+ // never consumes capacity; another job can still use the last slot first.
+ async function capacityGate(user,fundingKind,policy,usd,day){
+  const lifetime=fundingKind==='credits'?await creditAdmission(user,policy,usd):{sql:'1',params:[]};
+  return {sql:`COALESCE((SELECT SUM(c.provider_estimate_usd_micros) FROM rig_generation_costs c JOIN rig_generation_jobs pending ON pending.id=c.job_id WHERE ${pendingProviderBudget}),0)+?<=?
+   AND (${lifetime.sql})`,params:[day,usd,policy.dailyProviderLimitUsdMicros,...lifetime.params]};
+ }
  const stores={quotes:{
   async create({userId,model,input,priceCents,pricingVersion,durationSeconds}){
    const fundingKind=productionFundingKind(productionContext,userId),providerEstimateUsdMicros=input?.providerEstimateUsdMicros;
@@ -161,6 +168,14 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(await db.prepare("SELECT 1 FROM rig_generation_jobs WHERE user_id=? AND state IN ('submitting','unknown','queued')").bind(userId).first())return {kind:'pending'};
    return {kind:'insufficient'};
   },
+  async hasProviderCapacity(user,usd,fundingKind=productionFundingKind(productionContext,user)){
+   if(!positive(usd)||!['credits','owner-provider'].includes(fundingKind))throw Error('Invalid provider capacity request');
+   const policy=await loadProfitPolicy(db), day=new Date().toISOString().slice(0,10);
+   const gate=await capacityGate(user,fundingKind,policy,usd,day);
+   const row=await db.prepare(`SELECT (${gate.sql}) AS allowed FROM (SELECT ? AS user_id) j`).bind(...gate.params,user).first();
+   if(row?.allowed!==0&&row?.allowed!==1)throw Error('Video capacity unavailable');
+   return row.allowed===1;
+  },
   async admitProviderWork(user,id){
    const row=await getJob(user,id),policy=await loadProfitPolicy(db);
    if(!row||row.state!=='submitting'||row.fal_request_id!==null||row.poll_token!==null)return false;
@@ -177,7 +192,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(eligible?.allowed!==1)return false;
    const prior=await db.prepare('SELECT * FROM rig_generation_costs WHERE job_id=?').bind(id).first();
    if(prior)return prior.quote_id===row.quote_id&&prior.user_id===user&&prior.funding_kind===row.funding_kind&&prior.provider_estimate_usd_micros===usd&&prior.snapshot_json===JSON.stringify(snapshot)&&prior.budget_day===day;
-   const lifetime=row.funding_kind==='credits'?await creditAdmission(user,policy,usd):{sql:'1',params:[]};
+   const gate=await capacityGate(user,row.funding_kind,policy,usd,day);
    // One atomic write reserves shared and customer lifetime budgets BEFORE
    // provider uploads. Failures and refunds never remove this admission.
    const authorize=db.prepare(`INSERT INTO rig_generation_costs(job_id,quote_id,user_id,funding_kind,provider_estimate_usd_micros,budget_day,authorized_at,snapshot_json)
@@ -190,11 +205,10 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
       AND eur_per_usd_micros=? AND provider_vat_bps=? AND payment_fee_bps=? AND failure_buffer_bps=? AND preparation_cents=?
       AND min_margin_bps=? AND min_price_cents=? AND min_pro_price_cents=?)
      AND NOT EXISTS(SELECT 1 FROM rig_generation_costs WHERE job_id=j.id)
-     AND COALESCE((SELECT SUM(c.provider_estimate_usd_micros) FROM rig_generation_costs c JOIN rig_generation_jobs pending ON pending.id=c.job_id WHERE ${pendingProviderBudget}),0)+?<=?
-     AND (${invitationAdmissionPredicate()})
-     AND (${lifetime.sql})`)
+     AND (${gate.sql})
+     AND (${invitationAdmissionPredicate()})`)
     .bind(usd,day,now,JSON.stringify(snapshot),user,id,row.input_json,row.funding_kind,now,ownerFor(user),policy.version,policy.dailyProviderLimitUsdMicros,
-     policy.eurPerUsdMicros,policy.providerVatBps,policy.paymentFeeBps,policy.failureBufferBps,policy.preparationCents,policy.minMarginBps,policy.minPriceCents,policy.minProPriceCents,day,usd,policy.dailyProviderLimitUsdMicros,...lifetime.params);
+     policy.eurPerUsdMicros,policy.providerVatBps,policy.paymentFeeBps,policy.failureBufferBps,policy.preparationCents,policy.minMarginBps,policy.minPriceCents,policy.minProPriceCents,...gate.params);
    const result=await authorize.run();
    if(result.meta?.changes===1)return true;
    const raced=await db.prepare('SELECT * FROM rig_generation_costs WHERE job_id=?').bind(id).first();
@@ -227,13 +241,14 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(result.meta?.changes!==1)throw Error('Submission state unavailable');
   },
   async markUnknown(user,id){await db.prepare(`UPDATE rig_generation_jobs SET state='unknown' WHERE user_id=? AND id=? AND state='submitting' AND ${mode}`).bind(user,id).run();},
-  async markPreparationFailed(user,id){
-   const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code='preparation_failed',finalized_at=?
-    WHERE id=? AND user_id=? AND state='submitting' AND fal_request_id IS NULL AND poll_token IS NULL AND ${mode} AND ${active('rig_generation_jobs')}`).bind(Date.now(),id,user);
+  async markPreparationFailed(user,id,reason='preparation_failed'){
+   if(!['preparation_failed','generation_capacity'].includes(reason))throw Error('Invalid preparation failure');
+   const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code=?,finalized_at=?
+    WHERE id=? AND user_id=? AND state='submitting' AND fal_request_id IS NULL AND poll_token IS NULL AND ${mode} AND ${active('rig_generation_jobs')}`).bind(reason,Date.now(),id,user);
    const release=db.prepare(`INSERT OR IGNORE INTO rig_ledger(event_id,user_id,order_id,delta) SELECT ?,j.user_id,NULL,j.price_cents FROM rig_generation_jobs j
-    WHERE j.id=? AND j.user_id=? AND j.state='failed' AND j.failure_code='preparation_failed' AND j.fal_request_id IS NULL AND ${mode} AND ${creditActive('j')}`).bind(`release:${id}`,id,user);
+    WHERE j.id=? AND j.user_id=? AND j.state='failed' AND j.failure_code=? AND j.fal_request_id IS NULL AND ${mode} AND ${creditActive('j')}`).bind(`release:${id}`,id,user,reason);
    await db.batch([update,release,finalOwner(user,id,'failed')]);
-   return checkedFinal(user,id,'failed',{falRequestId:null,reason:'preparation_failed'});
+   return checkedFinal(user,id,'failed',{falRequestId:null,reason});
   },
   async markSubmissionRejected(user,id,proof){
    if(!isProviderSubmissionRejection(proof,{userId:user,jobId:id}))throw Error('Verified queue rejection required');
