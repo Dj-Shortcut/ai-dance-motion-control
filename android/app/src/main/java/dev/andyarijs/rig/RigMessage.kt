@@ -6,6 +6,7 @@ import android.content.res.Resources
 import androidx.annotation.ArrayRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.andyarijs.rig.data.RigJob
 import java.text.NumberFormat
 import java.util.Locale
@@ -35,7 +36,7 @@ private object RigMessageCatalog {
         }
         val dutch = context.createConfigurationContext(configuration).resources
         return MessageIds(
-            dutch.messageIds(R.array.rig_message_catalog),
+            dutch.messageIds(R.array.rig_message_catalog) + dutch.messageIds(R.array.rig_customer_message_catalog),
             dutch.messageIds(R.array.rig_media_error_reasons),
             dutch.messageIds(R.array.rig_media_check_labels),
         )
@@ -64,17 +65,43 @@ private val playActions = setOf(R.string.msg_play_config, R.string.msg_play_stat
     R.string.msg_play_purchases, R.string.msg_play_confirm, R.string.msg_play_products, R.string.msg_play_local,
     R.string.msg_play_storage, R.string.msg_play_sign_in)
 
+internal val LocalRigOwnerMessages = staticCompositionLocalOf { false }
+
+// Keep existing owner diagnostics, while old and new customer responses use
+// the same bounded, localized public copy. Wire catalog keys stay unchanged.
+private fun customerMessageId(@StringRes id: Int): Int = when (id) {
+    R.string.msg_balance_readonly, R.string.msg_fal_balance_failed,
+    R.string.msg_fal_balance_stale, R.string.msg_fal_balance_offline -> R.string.customer_account_unavailable
+    R.string.msg_device_prepare_failed -> R.string.customer_device_prepare_failed
+    R.string.msg_server_temporary_links -> R.string.customer_temporary_links_confirm
+    R.string.msg_server_confirm_links -> R.string.customer_price_links_confirm
+    R.string.msg_server_provider_record_failed -> R.string.customer_request_record_failed
+    R.string.msg_server_provider_check -> R.string.customer_request_check
+    R.string.msg_server_fal_pending -> R.string.customer_request_pending
+    R.string.msg_server_not_sent -> R.string.customer_generation_not_sent
+    R.string.msg_provider_input_unavailable -> R.string.customer_input_unavailable
+    R.string.msg_provider_owner_billing_locked -> R.string.msg_provider_billing_locked
+    R.string.msg_api_provider_video_limit -> R.string.customer_video_limit
+    R.string.msg_api_current_price_limit -> R.string.customer_price_limit
+    else -> id
+}
+private fun messageText(context: Context, @StringRes id: Int, owner: Boolean) =
+    context.getString(if (owner) id else customerMessageId(id))
+
 @Composable
 internal fun rigMessage(value: String, @StringRes fallback: Int = R.string.msg_unknown): String {
-    return translateRigMessage(rigResourceContext(), value, fallback)
+    return translateRigMessage(rigResourceContext(), value, fallback, LocalRigOwnerMessages.current)
 }
 
-internal fun translateRigMessage(context: Context, value: String, @StringRes fallback: Int = R.string.msg_unknown): String {
+internal fun translateRigMessage(context: Context, value: String, @StringRes fallback: Int = R.string.msg_unknown, owner: Boolean = false): String {
     if (value.isBlank()) return ""
     if (value.length > 500) return context.getString(fallback)
     val catalog = RigMessageCatalog.ids(context)
     val ids = catalog.messages
-    ids[value]?.let { return context.getString(it) }
+    ids[value]?.let { return messageText(context, it, owner) }
+    // A localized saved failure or a new server response can already match a
+    // known public resource. Arbitrary raw server/SDK details remain private.
+    ids.values.firstOrNull { value == messageText(context, it, owner) }?.let { return messageText(context, it, owner) }
 
     durationRange.matchEntire(value)?.let { match ->
         return context.getString(R.string.msg_fragment_duration_range, match.groupValues[1].toInt())
@@ -132,32 +159,34 @@ internal fun parseMediaDetails(value: String, allowedChecks: Set<String>, allowT
 /** Old jobs can have just an error description. Prefer the stable reason where supplied. */
 @Composable
 internal fun rigFailure(job: RigJob, @StringRes fallback: Int): String =
-    translateJobFailure(rigResourceContext(), job, fallback)
+    translateJobFailure(rigResourceContext(), job, fallback, LocalRigOwnerMessages.current)
 
-internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallback: Int): String {
+internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallback: Int, allowOwnerDetails: Boolean = false): String {
+    val ownerFunding = job.raw.optString("funding") == "owner-provider"
+    val owner = ownerFunding && allowOwnerDetails
     val language = context.resources.configuration.locales[0].language
     val supplied = job.raw.optJSONObject("failureReason")?.optString(language)
-    if (!supplied.isNullOrBlank()) return supplied
-    val owner = job.raw.optString("funding") == "owner-provider"
+    if (owner && !supplied.isNullOrBlank()) return supplied
     val reason = when (job.raw.optString("failureCode")) {
         "provider_subject_not_detected" -> R.string.msg_subject_not_detected
         "generation_capacity" -> R.string.msg_generation_capacity
         "provider_input_unavailable" -> R.string.msg_provider_input_unavailable
         "provider_billing_locked" -> if (owner) R.string.msg_provider_owner_billing_locked else R.string.msg_provider_billing_locked
-        else -> null
+        else -> if (owner) null else customerFailureIds[job.raw.optString("failureCode")]
     }
-    if (reason != null) return context.getString(reason)
+    if (reason != null) return messageText(context, reason, owner)
     val ids = RigMessageCatalog.ids(context).messages
-    val ownerFinal = job.state == "failed" && owner && job.raw.opt("finalizationConfirmed") == true
-    val refundFinal = job.state == "failed" && !owner && job.raw.opt("refundConfirmed") == true
+    val ownerFinal = job.state == "failed" && ownerFunding && job.raw.opt("finalizationConfirmed") == true
+    val refundFinal = job.state == "failed" && !ownerFunding && job.raw.opt("refundConfirmed") == true
     job.raw.optString("error").takeIf(String::isNotBlank)?.let { error ->
         val verified = when (ids[error]) {
             R.string.msg_server_credit_returned -> refundFinal
             R.string.msg_server_not_sent -> ownerFinal
+            R.string.customer_generation_not_sent -> ownerFinal || refundFinal
             R.string.msg_server_attempt_limit -> ownerFinal || refundFinal
             else -> true
         }
-        return if (verified) translateRigMessage(context, error, fallback) else context.getString(fallback)
+        return if (verified) translateRigMessage(context, error, fallback, owner) else context.getString(fallback)
     }
     val payload = job.raw.optString("message")
     if (ids[payload] == R.string.msg_server_provider_closed) return context.getString(R.string.msg_server_provider_closed)
@@ -172,6 +201,34 @@ internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallb
     val prefix = ids[payload.removeSuffix(suffix)] ?: return context.getString(fallback)
     if (prefix != R.string.msg_server_attempt_limit && prefix != R.string.msg_server_price_stale &&
         prefix != R.string.msg_server_prepare_failed && prefix != R.string.msg_server_job_start_failed) return context.getString(fallback)
-    val outcome = if (owner) R.string.msg_server_not_sent else R.string.msg_server_credit_returned
-    return context.getString(prefix) + " " + context.getString(outcome)
+    val outcome = if (ownerFunding) R.string.msg_server_not_sent else R.string.msg_server_credit_returned
+    return messageText(context, prefix, owner) + " " + messageText(context, outcome, owner)
 }
+
+// Stable reason codes are the contract; provider-supplied descriptions, URLs,
+// account costs and branded older failureReason payloads never render directly
+// in a customer or tester result. Preserve the useful reason in all languages.
+private val customerFailureIds = mapOf(
+    "provider_image_unreadable" to R.string.customer_image_unreadable,
+    "provider_image_too_small" to R.string.customer_image_too_small,
+    "provider_image_too_large" to R.string.customer_image_too_large,
+    "provider_face_not_detected" to R.string.customer_face_not_detected,
+    "provider_file_too_large" to R.string.customer_file_too_large,
+    "provider_image_format" to R.string.customer_image_format,
+    "provider_video_format" to R.string.customer_video_format,
+    "provider_video_too_long" to R.string.customer_video_too_long,
+    "provider_video_too_short" to R.string.customer_video_too_short,
+    "provider_content_policy" to R.string.customer_content_policy,
+    "provider_image_rejected" to R.string.customer_image_rejected,
+    "provider_video_rejected" to R.string.customer_video_rejected,
+    "provider_prompt_rejected" to R.string.customer_prompt_rejected,
+    "provider_input_rejected" to R.string.customer_input_rejected,
+    "provider_timeout" to R.string.customer_timeout,
+    "provider_unavailable" to R.string.customer_unavailable,
+    "provider_cancelled" to R.string.customer_cancelled,
+    "provider_no_media" to R.string.customer_no_media,
+    "output_duration_mismatch" to R.string.customer_duration_mismatch,
+    "output_invalid" to R.string.customer_output_invalid,
+    "provider_failed" to R.string.customer_failed,
+    "preparation_failed" to R.string.customer_preparation_failed,
+)

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="customer_failed">La vidéo n’a pas pu être créée. Aucun autre détail n’est disponible.</string>
+    <string name="customer_preparation_failed">RIG n’a pas pu envoyer cette demande vidéo.</string>
+    <string name="customer_play_test_help">Cet achat ajoute du crédit de test à votre compte de test, séparément de votre crédit RIG habituel.</string>
+    <string name="customer_temporary_links">J’accepte les liens temporaires pour mes photos, mon extrait vidéo et le résultat pendant 24 heures. Toute personne détenant un lien peut ouvrir le fichier concerné.</string>
+    <string name="customer_account_unavailable">Les informations de votre compte sont indisponibles pour le moment. Réessayez plus tard.</string>
+    <string name="customer_device_prepare_failed">Votre appareil n’a pas pu préparer cet extrait. Aucune vidéo n’a été lancée. Choisissez une autre vidéo ou un autre recadrage.</string>
+    <string name="customer_temporary_links_confirm">Confirmez les liens temporaires des fichiers pour cette retouche vidéo.</string>
+    <string name="customer_price_links_confirm">Confirmez de nouveau le prix et les liens temporaires des fichiers.</string>
+    <string name="customer_request_record_failed">Votre demande vidéo n’a pas pu être enregistrée de manière sécurisée.</string>
+    <string name="customer_request_check">Votre demande vidéo est indisponible ou votre compte est en cours de vérification.</string>
+    <string name="customer_request_pending">Votre demande vidéo est en cours de vérification. Ne la relancez pas.</string>
+    <string name="customer_generation_not_sent">Aucune génération vidéo n’a été lancée.</string>
+    <string name="customer_input_unavailable">Votre photo ou votre vidéo n’a pas pu être ouverte.</string>
+    <string name="customer_video_limit">Cet extrait dépasse la limite par vidéo. Choisissez un extrait plus court.</string>
+    <string name="customer_price_limit">Le prix est indisponible ou dépasse la limite du test.</string>
+    <string name="customer_image_unreadable">Votre photo n’a pas pu être lue.</string>
+    <string name="customer_image_too_small">Les dimensions de votre photo sont trop petites pour cette modification.</string>
+    <string name="customer_image_too_large">Les dimensions de votre photo sont trop grandes pour cette modification.</string>
+    <string name="customer_face_not_detected">Aucun visage n’a été détecté pour cette modification.</string>
+    <string name="customer_file_too_large">Un des fichiers est trop volumineux pour cette modification.</string>
+    <string name="customer_image_format">Le format de cette photo n’est pas pris en charge.</string>
+    <string name="customer_video_format">Le format de cette vidéo n’est pas pris en charge.</string>
+    <string name="customer_video_too_long">L’extrait est trop long pour cette modification.</string>
+    <string name="customer_video_too_short">L’extrait est trop court pour cette modification.</string>
+    <string name="customer_content_policy">Cette demande a été refusée lors du contrôle du contenu.</string>
+    <string name="customer_image_rejected">La photo a été refusée. Aucun autre détail n’est disponible.</string>
+    <string name="customer_video_rejected">L’extrait vidéo a été refusé. Aucun autre détail n’est disponible.</string>
+    <string name="customer_prompt_rejected">La description a été refusée. Aucun autre détail n’est disponible.</string>
+    <string name="customer_input_rejected">Les données fournies ont été refusées. Aucun autre détail n’est disponible.</string>
+    <string name="customer_timeout">Le traitement a été interrompu car le délai a expiré.</string>
+    <string name="customer_unavailable">Le traitement a été interrompu par un incident technique.</string>
+    <string name="customer_cancelled">La demande a été annulée.</string>
+    <string name="customer_no_media">Aucune vidéo n’a pu être produite.</string>
+    <string name="customer_duration_mismatch">La durée de la vidéo reçue diffère de celle de l’extrait que vous avez confirmé.</string>
+    <string name="customer_output_invalid">RIG n’a pas pu lire le fichier vidéo reçu.</string>
+</resources>

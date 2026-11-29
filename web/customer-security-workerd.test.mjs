@@ -137,7 +137,7 @@ test('temporary-media consent belongs to the exact signed operation and cannot b
  const f=await fixture();try{
   const {a}=await f.enroll(),q=await f.quote(ALICE,{model:'fal-ai/kling-video/o3/standard/video-to-video/edit',input:JSON.stringify({data:{quality:'edit-standard',transferPolicy:'fal-temporary-links-v1'}})}),payload={...payloadFor(q),transferConsent:'fal-temporary-links-v1'};
   assert.equal((await f.call('/api/security/verification/options',{operation:'customer-generation',payload:{quoteId:q.id,idempotencyKey:payload.idempotencyKey}})).status,409);
-  const o=await f.challenge(payload);assert.match(o.summary,/Videobewerking/);assert.match(o.summary,/24 uur/);
+  const o=await f.challenge(payload);assert.match(o.summary,/Videobewerking/);assert.match(o.summary,/Tijdelijke links voor je media \(24 uur\)/);assert.doesNotMatch(o.summary,/fal|US\$/i);
   const verification={challengeId:o.challengeId,credential:a.assertion(o.publicKey)};assert.equal((await prepareCustomerGeneration(f.db,{userId:ALICE,payload,verification,now:NOW})).ok,true);
   assert.equal((await prepareCustomerGeneration(f.db,{userId:ALICE,payload:{...payload,transferConsent:undefined},verification,now:NOW})).ok,false);
   assert.equal((await f.call('/api/security/verification/options',{operation:'owner-generation',payload})).status,400);

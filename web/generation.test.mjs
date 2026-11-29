@@ -146,6 +146,20 @@ test('confirmed edit uses O3 payload, source camera and audio, with idempotent p
  r=await f.handler(get('/api/generations/job1'));const completed=await r.json();assert.equal(completed.state,'completed');assert.equal(completed.videoPath,'/api/generations/job1/video');assert.equal(completed.videoUrl,undefined);
  f.setUser('u2');assert.equal((await f.handler(get(completed.videoPath))).status,404);
 });
+test('a private-test quote exposes wholesale cost only to its authenticated owner',async()=>{
+ for(const testOwnerId of [undefined,'another-user','u1']){
+  const f=editFixture();
+  f.services.testOwnerId=testOwnerId;
+  f.services.trialGuard={permits:async()=>true,estimate:async()=>700000};
+  const response=await quote(f,editBody);
+  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.equal(result.currency,'EUR');
+  assert.equal(result.providerEstimateUsdMicros,testOwnerId==='u1'?700000:undefined);
+  assert.equal(f.qs.get('quote1').input.providerEstimateUsdMicros,700000);
+  assert.equal(f.calls().uploadCalls,0);
+ }
+});
 test('edit budget guard and provider price are checked before upload and again before dispatch',async()=>{
  const f=editFixture();let price=700000,claims=0;f.services.trialGuard={permits:async({priceCents})=>priceCents<=500,estimate:async(quality,duration)=>{assert.equal(quality,'edit-standard');assert.equal(duration,5);return price},claimOnce:async()=>{claims++;return true}};
  assert.equal((await quote(f,editBody)).status,201);assert.equal(f.calls().uploadCalls,0);price++;
@@ -192,12 +206,14 @@ test('large inline validation echoes settle only the configured owner edit and n
  }
 });
 test('public jobs expose only allowlisted terminal failure codes and never imply an unconfirmed refund',async()=>{
- for(const failureCode of ['provider_input_unavailable','provider_subject_not_detected','provider_raw_failure: https://private.invalid/token','constructor',undefined]){
+ const known=['provider_input_unavailable','provider_subject_not_detected','provider_image_unreadable','provider_face_not_detected','provider_image_format','provider_video_format','provider_content_policy','provider_image_rejected','provider_video_rejected','provider_prompt_rejected','provider_input_rejected','provider_timeout','provider_unavailable','provider_cancelled','provider_billing_locked','provider_no_media','output_invalid','output_duration_mismatch','preparation_failed'];
+ for(const failureCode of [...known,'provider_raw_failure: https://private.invalid/token','constructor',undefined]){
   const f=fixture();await quote(f);await submit(f);const job=await f.services.jobs.getOwned('u1','job1');
   Object.assign(job,{state:'failed',failureCode,providerError:'private diagnostic',providerInputUrl:'https://private.invalid/token'});
   f.services.jobs.confirmInputFailureRefund=async()=>false;
   const result=await (await f.handler(get('/api/generations/job1'))).json();
-  if(['provider_input_unavailable','provider_subject_not_detected'].includes(failureCode)){
+  if(known.includes(failureCode)){
+   for(const message of Object.values(result.failureReason))assert.doesNotMatch(message,/\bfal\b|US\$/i);
    assert.equal(result.failureCode,failureCode);assert.equal(result.error,result.failureReason.nl);
    assert.deepEqual(Object.keys(result.failureReason).sort(),['en','fr','nl']);
   }else assert.deepEqual(result,{id:'job1',state:'failed',priceCents:270,currency:'EUR'});

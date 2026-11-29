@@ -180,7 +180,7 @@ export async function handleCustomerSecurity(req,env,{userId,now=Date.now()}={})
     .bind(id,userId,publicKey.challenge,operation.digest,operation.payloadJson,q.id,operation.value.idempotencyKey,q.model,q.input_json,q.price_cents,q.pricing_version,q.duration_seconds,q.expires_at,now,expiresAt,userId,key.credential_id,userId,now).run();
    if(result.meta?.changes!==1)return json({error:'Er staan al bevestigingen klaar. Wacht even en probeer opnieuw.'},429);
    const quality=({standard:'Standaard',pro:'Pro','edit-standard':'Videobewerking','human-recast':'Personen vervangen',[PROMPT_EDIT]:'Videobewerking'})[JSON.parse(q.input_json)?.data?.quality]||'Video';
-   const summary=`Video starten: ${q.duration_seconds} seconden, ${quality}, €${(q.price_cents/100).toFixed(2)} RIG-tegoed. ${operation.value.transferConsent?'Tijdelijke Fal-links voor je media (24 uur). ':''}Opdracht ${q.id}.`;
+   const summary=`Video starten: ${q.duration_seconds} seconden, ${quality}, €${(q.price_cents/100).toFixed(2)} RIG-tegoed. ${operation.value.transferConsent?'Tijdelijke links voor je media (24 uur). ':''}Opdracht ${q.id}.`;
    return json({required:true,challengeId:id,publicKey,expiresAt,summary},201);
   }
   return json({error:'Niet gevonden.'},404);

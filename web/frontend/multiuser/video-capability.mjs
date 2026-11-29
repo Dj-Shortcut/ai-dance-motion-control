@@ -31,7 +31,8 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
   const invitation=config.invitationLimits;
   if(invitation!==undefined&&(config.funding!=='credits'||invitation?.version!=='first-tester-bounded-v1'||invitation.maxDurationSeconds!==10||!Number.isInteger(invitation.remainingAttempts)||invitation.remainingAttempts<0||invitation.remainingAttempts>2||invitation.referenceImages!==1||invitation.orientation!=='image'||qualities.some(q=>!['standard','pro','prompt-edit'].includes(q))||qualities.includes('prompt-edit')&&invitation.promptEditMaxDurationSeconds!==6))return unavailable();
   window.rigVideoInvitationLimits=invitation===undefined?null:Object.freeze({version:invitation.version,maxDurationSeconds:10,remainingAttempts:invitation.remainingAttempts,...(qualities.includes('prompt-edit')?{promptEditMaxDurationSeconds:invitation.promptEditMaxDurationSeconds}:{}),referenceImages:1,orientation:'image'});
-  window.rigVideoFunding=['credits','sponsored','owner-provider'].includes(config.funding)?config.funding:'owner';
+  // Older servers can omit funding. Only an explicit owner response may show the provider estimate.
+  window.rigVideoFunding=['credits','sponsored','owner-provider','owner'].includes(config.funding)?config.funding:null;
   window.rigVideoMode=['credits','owner-provider'].includes(config.funding)?'live':'test';
   window.rigVideoQualities=[...qualities];
   const cleanup=config.cleanup;window.rigVideoCleanup=config.funding==='owner-provider'&&qualities.includes('human-recast')&&cleanup?.enabled===true&&cleanup.version==='owner-cleanup-v1'&&cleanup.quality==='human-recast'&&cleanup.maxDurationSeconds===15?Object.freeze({enabled:true,version:'owner-cleanup-v1',quality:'human-recast',maxDurationSeconds:15}):null;
@@ -40,7 +41,7 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
   if (!binding.isActive()) return unavailable();
   window.rigVideoEnabled=invitation?.remainingAttempts!==0;
   window.rigVideoAvailabilityMessage=invitation?invitation.remainingAttempts===0?'Je 2 videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':`€5 RIG-tegoed · nog ${invitation.remainingAttempts} ${invitation.remainingAttempts===1?'videopoging':'videopogingen'} van maximaal ${qualities.includes('prompt-edit')?invitation.promptEditMaxDurationSeconds:invitation.maxDurationSeconds} seconden. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.`:null;
-  document.getElementById('videoAvailabilityNote').textContent=window.rigVideoAvailabilityMessage??(window.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':window.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':window.rigVideoFunding==='sponsored'?'Je testvideo’s worden betaald uit je gratis testtegoed.':'Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.');
+  document.getElementById('videoAvailabilityNote').textContent=window.rigVideoAvailabilityMessage??(window.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':window.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':window.rigVideoFunding==='sponsored'?'Je testvideo’s worden betaald uit je gratis testtegoed.':window.rigVideoFunding==='owner'?'Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.':'Je ziet de prijs vóór je een video maakt.');
   window.rigRefreshVideoCapabilities=()=>{
    if(!binding.isActive())return Promise.resolve(false);
    if(refreshes.has(binding))return refreshes.get(binding);

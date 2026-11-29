@@ -124,6 +124,8 @@ PYIMAGES
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
     run_group "$selected" reference-tests 4
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
-    run_group "$selected" privacy-and-message-tests 4
+    run_group "$selected" privacy-and-message-tests 6
+    selected="$app_tests.CustomerProviderCopyUiTest,$app_tests.OwnerBalanceUiTest,$app_tests.OwnerPlayLicenseUiTest"
+    run_group "$selected" customer-and-owner-copy 11
     exit "$failed"
 fi

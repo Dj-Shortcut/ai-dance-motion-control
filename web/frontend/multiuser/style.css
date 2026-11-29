@@ -26,6 +26,8 @@
 .brief-camera{font-size:12px;color:#bdc9c3;margin:0 0 14px}
 
 #quoteMessage{white-space:pre-line}
+.quote-privacy{display:inline-block;margin-top:.75rem;color:var(--mint)}
+#confirmGeneration[hidden] + .quote-privacy{display:none}
 
 /* Private owner view; created only after the server authorizes it. */
 .finance-dialog{width:min(1020px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:24px;overflow:auto}

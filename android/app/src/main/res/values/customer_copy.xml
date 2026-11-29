@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="customer_failed">De video is niet gemaakt. Er is geen verdere foutmelding beschikbaar.</string>
+    <string name="customer_preparation_failed">RIG kon deze videoaanvraag niet versturen.</string>
+    <string name="customer_play_test_help">Deze aankoop zet testtegoed op je testaccount. Dit staat los van je gewone RIG-tegoed.</string>
+    <string name="customer_temporary_links">Akkoord met tijdelijke links voor mijn foto’s, videofragment en resultaat (24 uur). Iedereen met zo’n link kan het bestand openen.</string>
+    <string name="customer_account_unavailable">Je accountgegevens zijn nu niet beschikbaar. Probeer later opnieuw.</string>
+    <string name="customer_device_prepare_failed">Je apparaat kon dit fragment niet voorbereiden. Er is geen video gestart. Kies een andere video of uitsnede.</string>
+    <string name="customer_temporary_links_confirm">Bevestig de tijdelijke bestandslinks voor deze videobewerking.</string>
+    <string name="customer_price_links_confirm">Bevestig opnieuw de prijs en de tijdelijke bestandslinks.</string>
+    <string name="customer_request_record_failed">Je videoaanvraag kon niet veilig worden vastgelegd.</string>
+    <string name="customer_request_check">Je videoaanvraag is niet beschikbaar of je account wordt gecontroleerd.</string>
+    <string name="customer_request_pending">Je videoaanvraag wordt gecontroleerd. Start niet opnieuw.</string>
+    <string name="customer_generation_not_sent">Er is geen videogeneratie gestart.</string>
+    <string name="customer_input_unavailable">Je foto of video kon niet worden geopend.</string>
+    <string name="customer_video_limit">Dit fragment valt buiten de limiet per video. Kies een korter fragment.</string>
+    <string name="customer_price_limit">De prijs is niet beschikbaar of valt buiten de testlimiet.</string>
+    <string name="customer_image_unreadable">Je foto kon niet worden gelezen.</string>
+    <string name="customer_image_too_small">De afmetingen van je foto zijn te klein voor deze bewerking.</string>
+    <string name="customer_image_too_large">De afmetingen van je foto zijn te groot voor deze bewerking.</string>
+    <string name="customer_face_not_detected">Er werd geen gezicht herkend voor deze bewerking.</string>
+    <string name="customer_file_too_large">Een van de bestanden is te groot voor deze bewerking.</string>
+    <string name="customer_image_format">Het bestandsformaat van deze foto wordt niet ondersteund.</string>
+    <string name="customer_video_format">Het bestandsformaat van deze video wordt niet ondersteund.</string>
+    <string name="customer_video_too_long">Het fragment is te lang voor deze bewerking.</string>
+    <string name="customer_video_too_short">Het fragment is te kort voor deze bewerking.</string>
+    <string name="customer_content_policy">De opdracht werd geweigerd bij de inhoudscontrole.</string>
+    <string name="customer_image_rejected">De foto werd afgewezen. Er zijn geen verdere details beschikbaar.</string>
+    <string name="customer_video_rejected">Het videofragment werd afgewezen. Er zijn geen verdere details beschikbaar.</string>
+    <string name="customer_prompt_rejected">De beschrijving werd afgewezen. Er zijn geen verdere details beschikbaar.</string>
+    <string name="customer_input_rejected">De invoer werd afgewezen. Er zijn geen verdere details beschikbaar.</string>
+    <string name="customer_timeout">De verwerking werd afgebroken omdat de tijd verstreken was.</string>
+    <string name="customer_unavailable">De verwerking stopte door een technische storing.</string>
+    <string name="customer_cancelled">De opdracht werd geannuleerd.</string>
+    <string name="customer_no_media">Er kon geen video worden gemaakt.</string>
+    <string name="customer_duration_mismatch">De geleverde video heeft een andere duur dan je bevestigde fragment.</string>
+    <string name="customer_output_invalid">RIG kon het ontvangen videobestand niet afspelen.</string>
+    <array name="rig_customer_message_catalog">
+        <item>@string/customer_failed</item>
+        <item>@string/customer_preparation_failed</item>
+        <item>@string/customer_account_unavailable</item>
+        <item>@string/customer_device_prepare_failed</item>
+        <item>@string/customer_temporary_links_confirm</item>
+        <item>@string/customer_price_links_confirm</item>
+        <item>@string/customer_request_record_failed</item>
+        <item>@string/customer_request_check</item>
+        <item>@string/customer_request_pending</item>
+        <item>@string/customer_generation_not_sent</item>
+        <item>@string/customer_input_unavailable</item>
+        <item>@string/customer_video_limit</item>
+        <item>@string/customer_price_limit</item>
+        <item>@string/customer_image_unreadable</item>
+        <item>@string/customer_image_too_small</item>
+        <item>@string/customer_image_too_large</item>
+        <item>@string/customer_face_not_detected</item>
+        <item>@string/customer_file_too_large</item>
+        <item>@string/customer_image_format</item>
+        <item>@string/customer_video_format</item>
+        <item>@string/customer_video_too_long</item>
+        <item>@string/customer_video_too_short</item>
+        <item>@string/customer_content_policy</item>
+        <item>@string/customer_image_rejected</item>
+        <item>@string/customer_video_rejected</item>
+        <item>@string/customer_prompt_rejected</item>
+        <item>@string/customer_input_rejected</item>
+        <item>@string/customer_timeout</item>
+        <item>@string/customer_unavailable</item>
+        <item>@string/customer_cancelled</item>
+        <item>@string/customer_no_media</item>
+        <item>@string/customer_duration_mismatch</item>
+        <item>@string/customer_output_invalid</item>
+    </array>
+</resources>

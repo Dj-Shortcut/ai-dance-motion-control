@@ -242,7 +242,7 @@ test('a native quote without approval or beyond the gift budget cannot be confir
  const f=await quoteFixture({native:false,approval:false});
  try{assert.equal(f.d.getElementById('confirmGeneration').hidden,false);f.d.getElementById('confirmGeneration').click();await waitFor(()=>f.calls.some(([p])=>p==='/api/generations'));const body=JSON.parse(f.calls.find(([p])=>p==='/api/generations')[1].body);assert.equal(Object.hasOwn(body,'approvalToken'),false);assert.match(body.idempotencyKey,/^[a-f0-9-]{36}$/);}finally{f.dom.window.close();}
 });
-test('native credit dialog distinguishes the RIG allowance from a separate Fal balance without provider calls',async()=>{
+test('native credit dialog keeps provider information on the owner account',async()=>{
  for(const funding of ['sponsored','owner',undefined]){
  const {dom,w,d}=page('https://rig.example.chatgpt.site/?payment=return'),calls=[];
  try{
@@ -254,7 +254,7 @@ test('native credit dialog distinguishes the RIG allowance from a separate Fal b
   const explanation=d.getElementById('creditExplanation').textContent;
   if(funding==='sponsored'){assert.match(explanation,/betaalt niets.*maker betaalt/);assert.doesNotMatch(explanation,/je (echte )?fal-tegoed/i);}
   else if(funding==='owner')assert.match(explanation,/fictief RIG-testbudget.*Je echte fal-tegoed staat apart op fal\.ai/);
-  else assert.match(explanation,/RIG-testtegoed.*geen saldo van fal\.ai/);
+  else {assert.match(explanation,/RIG-testtegoed/);assert.doesNotMatch(explanation,/\bfal\b/i);}
   assert.equal(d.getElementById('packageList').children.length,0);assert.equal(d.getElementById('refreshPayment').hidden,true);assert.equal(d.getElementById('resumePayment').hidden,true);assert.equal(calls.every(path=>path==='/api/payments/balance'),true);
  }finally{dom.window.close();}
  }
@@ -280,7 +280,7 @@ async function creditScreen({balance=0,details={mode:'live',currency:'EUR',purch
 test('native live credits show exact euro price and open Mollie only after a package is chosen',async()=>{
  const f=await creditScreen({balance:100}),{d,calls,values,redirects}=f;
  try{
-  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();
+  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();assert.doesNotMatch(d.getElementById('creditExplanation').textContent,/\bfal\b|usd|\$/i);
   await waitFor(()=>d.getElementById('packageList').firstElementChild?.disabled===false);
   assert.match(d.getElementById('packageList').textContent,/5,00.*tegoed.*5,00/);assert.match(d.getElementById('creditsMessage').textContent,/veilig via Mollie/);assert.doesNotMatch(d.getElementById('creditsMessage').textContent,/testmodus/);
   assert.equal(calls.some(([path])=>path==='/api/payments/create'),false);d.getElementById('packageList').firstElementChild.click();await waitFor(()=>redirects.length===1);

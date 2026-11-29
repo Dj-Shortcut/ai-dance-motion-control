@@ -133,7 +133,9 @@ export function createClosedVideoWorker({serviceFactory=createClosedVideoService
     if(current?.provider!=='fal'||current?.currency!=='USD'||current?.unit!=='second'||!Number.isFinite(rate)||rate<=0||rate>1000)return unavailable();
     const rateUsdMicrosPerSecond=Math.ceil(rate*1e6),usdMicros=rateUsdMicrosPerSecond*billedSeconds;
     if(!Number.isSafeInteger(rateUsdMicrosPerSecond)||!Number.isSafeInteger(usdMicros)||usdMicros<=0||usdMicros>Number(env.RIG_CLOSED_VIDEO_MAX_USD_MICROS))return unavailable();
-    return reply({...proposed,customerProposal:{...proposed.customerProposal,testOnly:true},providerEstimate:{currency:'USD',usdMicros,rateUsdMicrosPerSecond,rateCheckedOn:new Date().toISOString().slice(0,10),binding:false}});
+    const estimate={quality,durationSeconds:duration,billedSeconds,customerProposal:{...proposed.customerProposal,testOnly:true}};
+    if(accessMode==='owner')estimate.providerEstimate={currency:'USD',usdMicros,rateUsdMicrosPerSecond,rateCheckedOn:new Date().toISOString().slice(0,10),binding:false};
+    return reply(estimate);
    }catch{return unavailable()}
   }
   try{

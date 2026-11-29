@@ -127,6 +127,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
     BackHandler(s.step > 0 || s.showHistory || s.showCredits || options) {
         when { options -> options = false; s.showHistory -> model.history(false); s.showCredits -> model.credits(false); s.step == 4 -> model.step(0); else -> model.step(s.step - 1) }
     }
+    CompositionLocalProvider(LocalRigOwnerMessages provides (s.session?.funding == "owner-provider")) {
     MaterialTheme(colorScheme = scheme, typography = Typography()) {
         startPhotoEdit?.let { edit ->
             StartPhotoPromptDialog(edit, { startPhotoEdit = null }, openCrop = {
@@ -216,7 +217,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                     }
                 } else if (s.showCredits) {
                     PageTitle(if (billing.licenseTest) rigString(R.string.screen_play_test) else rigString(R.string.rig_wallet), when {
-                        billing.licenseTest -> rigString(R.string.screen_play_test_help)
+                        billing.licenseTest -> rigString(if (s.session?.funding == "owner-provider") R.string.screen_play_test_help else R.string.customer_play_test_help)
                         s.session?.funding == "owner-provider" -> rigString(R.string.screen_wallet_owner_help)
                         else -> rigString(R.string.screen_wallet_price_help)
                     }, { model.credits(false) })
@@ -454,6 +455,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 suggestPortrait = target == "subject" && s.quality == "human-recast",
                 onDismiss = { crop = null }, onApply = { model.crop(target == "subject", it); crop = null })
         }
+    }
     }
 }
 
@@ -848,7 +850,7 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
             Text(rigString(R.string.screen_quote_duration, quote.durationSeconds),modifier=Modifier.padding(vertical=12.dp))
             if(quote.funding=="owner-provider") Text(rigString(R.string.screen_own_fal_charge),fontSize=13.sp,color=Muted)
             else Text(rigString(R.string.screen_credit_charge),fontSize=13.sp,color=Muted)
-            if(quote.transferPolicy!=null) Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(consent,{consent=it},enabled=!busy); Text(rigString(R.string.screen_temporary_links),fontSize=13.sp) }
+            if(quote.transferPolicy!=null) Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(consent,{consent=it},enabled=!busy); Text(rigString(if (quote.funding == "owner-provider") R.string.screen_temporary_links else R.string.customer_temporary_links),fontSize=13.sp) }
             if(registration) Text(rigString(R.string.screen_device_confirmation_help),modifier=Modifier.padding(top=12.dp),fontSize=13.sp)
         }
     },confirmButton={TextButton(onClick=if(registration)register else confirm,enabled=!busy&&(quote.transferPolicy==null||consent)) { Text(if(registration)rigString(R.string.screen_set_up_device) else rigString(R.string.screen_confirm_generate)) }},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text(rigString(R.string.rig_back))}})

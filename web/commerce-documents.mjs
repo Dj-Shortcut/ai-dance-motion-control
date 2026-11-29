@@ -13,7 +13,7 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
  const terms=`
 <p>RIG maakt een video met jouw foto of video en een bewegingsvoorbeeld. De verkoper is ${name}, een Belgische eenmanszaak.</p>
 <h2>Tegoed en prijzen</h2>
-<p>Je koopt RIG-tegoed in euro. Het is alleen te gebruiken bij RIG en staat los van een eigen fal.ai-account. Je ziet de totale videoprijs vóór je bevestigt. De aankoop van tegoed en het gebruik ervan zijn afzonderlijke handelingen: gebruik van gekocht tegoed veroorzaakt geen tweede bankbetaling.</p>
+<p>Je koopt RIG-tegoed in euro. Je kunt het alleen in RIG gebruiken. Je ziet de totale videoprijs vóór je bevestigt. De aankoop van tegoed en het gebruik ervan zijn afzonderlijke handelingen: gebruik van gekocht tegoed veroorzaakt geen tweede bankbetaling.</p>
 <p>Deze versie is beschikbaar voor particuliere klanten in België en Nederland. De pakketprijs en videoprijs zijn totale consumentenprijzen. Betaalmethoden en beschikbaarheid worden op de betaalpagina van Mollie getoond.</p>
 <h2>Je factuur</h2>
 <p>Na een geslaagde betaling maakt RIG automatisch een factuur. Daarvoor vragen we je naam en volledige adres. Je ontvangt de factuur digitaal als download in je RIG-account; daarmee ga je bij aankoop akkoord. Je kunt je factuurgegevens aanpassen voor volgende aankopen. Reeds uitgereikte facturen blijven onveranderd bewaard. De verkoop valt onder de bijzondere vrijstellingsregeling van belasting; er wordt geen btw aangerekend.</p>
@@ -61,7 +61,7 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
 <h2>Betaling niet zichtbaar?</h2>
 <p>Open Tegoed en kies Controleer betaalstatus. Betaal niet nogmaals zolang de eerdere betaling nog wordt onderzocht. Voor een bekende betaling kan RIG de status bij Mollie opnieuw controleren.</p>
 <h2>Video nog niet klaar?</h2>
-<p>Controleer je bestaande opdracht. Een onbekende uitkomst betekent dat de verkoper eerst nagaat of Fal de opdracht ontvangen heeft. Er wordt geen nieuwe betaalde generatie gestart zonder nieuwe bevestiging.</p>
+<p>Controleer je bestaande opdracht. Een onbekende uitkomst betekent dat de verkoper eerst nagaat of de videodienst de opdracht heeft ontvangen. Er wordt geen nieuwe betaalde generatie gestart zonder nieuwe bevestiging.</p>
 <h2>Herroepen of terugbetaling vragen</h2>
 <p>Open Tegoed → Aankopen en hulp, kies de bestelling en dien je verzoek in. Je ontvangt in RIG een downloadbare ontvangstbevestiging. Je kunt ook rechtstreeks contact opnemen via ${contact}.</p>
 <p>Een geregistreerd verzoek verandert niet automatisch je bankbetaling of tegoed. De verkoper onderzoekt het verzoek en handelt een verschuldigde terugbetaling af via de betalingsprovider. Je wettelijke rechten staan in de <a href="/voorwaarden">verkoopvoorwaarden</a>.</p>`;

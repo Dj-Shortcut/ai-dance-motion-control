@@ -15,8 +15,12 @@
   const mayShowPricePreview = () => ['credits','sponsored','owner-provider'].includes(window.rigVideoFunding)||privateTestOwner();
   const failureFinalized = data => ownerProvider(data)?data.finalizationConfirmed===true:data.refundConfirmed===true;
   const falTransferPolicy = 'fal-temporary-links-v1';
-  const falTransferNotice = 'Voor deze bewerking gebruikt Fal tijdelijke links voor je gekozen foto’s, bronvideo en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.';
-  const falRecastNotice = 'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.';
+  function transferNotice({promptEdit,cleanup,recast,ownFal}) {
+    const service=ownFal||privateTestOwner()?'Fal':'de videodienst';
+    if(promptEdit)return `Na je bevestiging ontvangt ${service} je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.`;
+    const files=cleanup?'hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat':recast?'hoofdportret, bronvideo en resultaat':'gekozen foto’s, bronvideo en resultaat';
+    return `Voor deze bewerking gebruikt ${service} tijdelijke links voor je ${files} (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.`;
+  }
   let quote = null, active = false, recentId=null,recentState=null,ownerVerifying=false;
   let workflowIntent=null,cleanupModule=null,disposed=false,suspended=false,resumeRequested=false,confirmation=null,quoteWork=null;
   const loadCleanupModule=()=>cleanupModule??=(typeof window.rigLoadCleanupModule==='function'?window.rigLoadCleanupModule():import('/multiuser/cleanup-client.js')).catch(error=>{cleanupModule=null;throw error;});
@@ -75,7 +79,16 @@
       return 'De videodienst is tijdelijk niet beschikbaar.'+(data.refundConfirmed===true?' Je RIG-tegoed is teruggezet.':' Je RIG-tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.');
     }
     const reported=data.failureReason?.nl;
-    const reason=typeof reported==='string'&&reported.length<=500?reported:data.failureCode==='provider_input_unavailable'?'Fal kon je foto of video niet openen.':data.failureCode==='provider_subject_not_detected'?'Fal herkende geen duidelijk menselijk bovenlichaam op je foto.':null;
+    const processor=ownerProvider(data)?'Fal':'De videodienst';
+    let reason=null;
+    if(typeof reported==='string'&&reported.length<=500){
+      // An older server can still return the previous customer-facing wording.
+      reason=ownerProvider(data)?reported:reported.replace(/^Fal(?:\.ai)?\b/i,'De videodienst').replace(/\bFal(?:\.ai)?\b/gi,'de videodienst');
+    }else if(data.failureCode==='provider_input_unavailable'){
+      reason=processor+' kon je foto of video niet openen.';
+    }else if(data.failureCode==='provider_subject_not_detected'){
+      reason=processor+' herkende geen duidelijk menselijk bovenlichaam op je foto.';
+    }
     if(ownerProvider(data))return (reason||'De video kon niet worden gemaakt.')+(failureFinalized(data)?' De opdracht is afgesloten. De werkelijke Fal-kosten zie je op fal.ai.':' De opdracht wordt nog gecontroleerd. Start niet opnieuw.');
     return reason?reason+(data.refundConfirmed===true?' Je RIG-tegoed is teruggezet.':' Je RIG-tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.'):null;
   }
@@ -193,7 +206,7 @@
         if(cleanup)note(el('quoteMessage').textContent+'\nVoor de volledige versie controleer je het masker opnieuw.');
       }
       if(recast){note(el('quoteMessage').textContent+'\nKwaliteit: '+data.outputResolution.toLowerCase()+'.');showQuotePortrait(media);}
-      if(edit)note(el('quoteMessage').textContent+'\n\n'+(promptEdit?'Na je bevestiging ontvangt Fal je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':cleanup?'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.':recast?falRecastNotice:falTransferNotice));
+      if(edit)note(el('quoteMessage').textContent+'\n\n'+transferNotice({promptEdit,cleanup,recast,ownFal}));
       el('confirmGeneration').hidden=false;
     } catch(error) { if(bindingCurrent(work.binding)&&!disposed){quote=null;clearQuotePortrait();note(work.abort.signal.aborted?'Het voorbereiden is onderbroken. Je video is niet gestart. Bekijk de prijs opnieuw.':error.message || 'De prijs kon niet worden berekend.');} }
     finally { if(quoteWork===work){quoteWork=null;if(!disposed&&bindingCurrent(work.binding)){setActive(false);el('confirmUpload').disabled=false;}else active=false;} }
@@ -393,7 +406,7 @@
       lastEstimateKey=key;lastEstimate=data;
       const checked=/^\d{4}-\d{2}-\d{2}$/.test(data.providerEstimate.rateCheckedOn||'')?` (tarief gecontroleerd op ${data.providerEstimate.rateCheckedOn})`:'';
       target.textContent=`fal.ai-raming: ${usd} · ${data.billedSeconds} s${checked}. De uiteindelijke fal-kost kan afwijken.`;target.hidden=false;
-    }catch(error){if(seq===estimateSequence){target.textContent=window.rigVideoFunding==='owner-provider'&&quality==='human-recast'&&error?.status===400&&error.code==='provider_limit_exceeded'?error.message:error?.status===429?'Te veel prijsaanvragen. Wacht even en probeer opnieuw.':['sponsored','credits'].includes(window.rigVideoFunding)?'De prijsraming is tijdelijk niet beschikbaar.':'De fal.ai-raming is tijdelijk niet beschikbaar.';target.hidden=false;}}
+    }catch(error){if(seq===estimateSequence){target.textContent=window.rigVideoFunding==='owner-provider'&&quality==='human-recast'&&error?.status===400&&error.code==='provider_limit_exceeded'?error.message:error?.status===429?'Te veel prijsaanvragen. Wacht even en probeer opnieuw.':window.rigVideoFunding==='owner-provider'||privateTestOwner()?'De fal.ai-raming is tijdelijk niet beschikbaar.':'De prijsraming is tijdelijk niet beschikbaar.';target.hidden=false;}}
   }
   function scheduleProviderEstimate(){
     const seq=++estimateSequence;
