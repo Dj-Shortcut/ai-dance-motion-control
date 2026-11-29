@@ -154,7 +154,7 @@ class RigNativeUiTest : DutchRigUiTest() {
             compose.onNodeWithText("Verder").performClick()
             compose.onNodeWithText("Waar gebeurt het?").assertIsDisplayed()
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Beeld laden…").fetchSemanticsNodes().isEmpty() }
-            compose.onNodeWithText("In de video").performClick()
+            compose.onNodeWithText("In de video").performScrollTo().assertIsDisplayed().performClick()
             compose.onNodeWithText("In de video").assertIsSelected()
             screenshot("native-04-placement")
             compose.onNodeWithText("Verder").performClick()
