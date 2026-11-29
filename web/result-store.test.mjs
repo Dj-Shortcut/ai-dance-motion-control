@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {ResultDurationMismatchError,expectedResultDuration} from './result-video-duration.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {InvalidResultMp4Error,inspectResultMp4,resultMp4Testing} from './result-mp4-inspect.mjs';
@@ -8,7 +9,7 @@ const url='https://v3b.fal.media/files/b/test/result.mp4';
 const bytes=new Uint8Array(await readFile(new URL('./test/fixtures/input.mp4',import.meta.url)));
 const fragmented=new Uint8Array(await readFile(new URL('./test/fixtures/fragmented.mp4',import.meta.url)));
 const headerOnly=new Uint8Array([0,0,0,20,102,116,121,112,105,115,111,109,1,2,3,4,5,6,7,8]);
-function bucket(){const items=new Map();return {items,async head(k){return items.get(k)||null},async get(k){const x=items.get(k);return x?{...x,body:new Response(x.bytes).body}:null},async put(k,stream,options){assert.equal(options.onlyIf.get('If-None-Match'),'*');const buf=new Uint8Array(await new Response(stream).arrayBuffer());if(items.has(k))return null;const obj={bytes:buf,size:buf.length,httpMetadata:options.httpMetadata,customMetadata:options.customMetadata};items.set(k,obj);return obj}}}
+function bucket(){const items=new Map();return {items,async head(k){return items.get(k)||null},async get(k){const x=items.get(k);return x?{...x,body:new Response(x.bytes).body,arrayBuffer:()=>new Response(x.bytes).arrayBuffer()}:null},async put(k,stream,options){assert.equal(options.onlyIf.get('If-None-Match'),'*');const buf=new Uint8Array(await new Response(stream).arrayBuffer());if(items.has(k))return null;const obj={bytes:buf,size:buf.length,httpMetadata:options.httpMetadata,customMetadata:options.customMetadata};items.set(k,obj);return obj}}}
 const streamFactory=()=>new TransformStream();
 const response=(data=bytes,headers={})=>new Response(data,{headers:{'content-length':String(data.length),...headers}});
 test('private result persists actual MP4 bytes, verifies metadata, and returns a non-cacheable video',async()=>{
@@ -93,4 +94,52 @@ test('many media boxes use logarithmic range lookup and preserve real video offs
  const extras=Buffer.alloc(added);for(let i=0;i<boxCount;i++){extras.writeUInt32BE(mdatSize,i*mdatSize);extras.write('mdat',i*mdatSize+4,'ascii')}
  const input=Buffer.concat([original.subarray(0,ftypSize),extras,original.subarray(ftypSize)]);assert.equal(inspectResultMp4(input).inspectionLevel,'container-only');
  const b=bucket();assert.equal(await createResultStore(b,async()=>response(input)).store(job,url),job.resultKey);
+});
+
+test('checks confirmed duration against timed progressive and fragmented video samples',()=>{
+ for(const file of [bytes,fragmented]){
+  assert.doesNotThrow(()=>inspectResultMp4(file,4));
+  assert.doesNotThrow(()=>inspectResultMp4(file,4.1));
+  assert.throws(()=>inspectResultMp4(file,12),ResultDurationMismatchError);
+ }
+ const shifted=Buffer.from(fragmented);
+ const position=shifted.indexOf('tfdt')+4;
+ assert.ok(position>4);
+ if(shifted[position]===1)shifted.writeBigUInt64BE(153600n,position+4);
+ else shifted.writeUInt32BE(153600,position+4);
+ assert.throws(()=>inspectResultMp4(shifted,4),InvalidResultMp4Error);
+ const edited=Buffer.from(bytes), start=edited.indexOf('elst')+4;
+ assert.ok(start>4);assert.equal(edited[start],0);
+ const oldDuration=edited.readUInt32BE(start+8);
+ edited.writeUInt32BE(Math.floor(oldDuration/2),start+8);
+ assert.throws(()=>inspectResultMp4(edited,4),ResultDurationMismatchError);
+});
+
+test('uses the duration of the confirmed selection, including the v4 whole-second output',()=>{
+ for(const model of ['fal-ai/kling-video/v3/pro/motion-control','minimax/h3-max/recast','fal-ai/kling-video/o3/standard/video-to-video/edit'])
+  assert.equal(expectedResultDuration({durationSeconds:11.94,model}),11.94);
+ assert.equal(expectedResultDuration({durationSeconds:11.94,model:'kling/v4/video-to-video/edit'}),12);
+ assert.throws(()=>expectedResultDuration({model:'missing-duration'}));
+});
+
+test('an owned valid cached object still has to match the quoted clip before settlement',async()=>{
+ const b=bucket(),store=createResultStore(b,async()=>response());
+ assert.equal(await store.store(job,url),job.resultKey);
+ await assert.rejects(store.store(job,url,{expectedSeconds:12}),ResultDurationMismatchError);
+ assert.equal(await store.store(job,url,{expectedSeconds:4}),job.resultKey);
+});
+
+test('a short empty leading edit and millisecond rounding count only real video samples', async () => {
+ const input=await readFile(new URL('./test/fixtures/cloudflare-style-blue-30.mp4',import.meta.url));
+ assert.doesNotThrow(()=>inspectResultMp4(input,30));
+ assert.throws(()=>inspectResultMp4(input,5),ResultDurationMismatchError);
+ const padded=Buffer.from(input),p=padded.indexOf('elst')+4;
+ padded.writeUInt32BE(2000,p+8);
+ assert.throws(()=>inspectResultMp4(padded,30),InvalidResultMp4Error);
+});
+
+test('the last frame of a 30 second quote may cross the boundary by one frame', async () => {
+ const input=await readFile(new URL('./test/fixtures/silent-30-plus-one-frame.mp4',import.meta.url));
+ assert.doesNotThrow(()=>inspectResultMp4(input,30));
+ assert.throws(()=>inspectResultMp4(input,29.7),ResultDurationMismatchError);
 });

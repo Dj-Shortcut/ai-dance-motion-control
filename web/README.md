@@ -109,6 +109,28 @@ failure refunds remain in place. A closed or changed confirmation never grants
 permission for another quote. Default API requests and human-motion videos
 retain the existing private provider path.
 
+### Returned clip duration
+
+For direct generations, the server reads the selected duration from the job’s
+stored quote before accepting a provider MP4. Motion control, O3 editing and
+Recast use the prepared clip length. The Kling v4 edit request explicitly sets
+a whole number of output seconds, rounded up from the prepared clip length.
+A trial uses its own shorter selection and quote.
+
+The result reader checks timed video samples in progressive and fragmented
+MP4s and applies normal-speed video edits. The permitted difference is 125 ms
+(three frames at 24 fps). Audio and blank edit segments contribute no picture
+time. A measured mismatch closes the job with `output_duration_mismatch`;
+unverifiable MP4 timing closes it with `output_invalid`. Failed customer jobs
+release the reservation once. Owner-funded jobs record the failure separately.
+Jobs already completed keep their existing private downloads.
+
+Multi-step cleanup and composition use their own per-step contracts: the
+inpainting step may produce a fixed number of frames before the composition
+stage trims it. These intermediate artifacts use the workflow validator.
+Duration checks establish how much timed picture was delivered. Visual motion
+and similarity to the reference require a separate quality test.
+
 The following owner-only inline path is retained for legacy private quotes;
 it is not selected by the website's opted-in O3 flow:
 

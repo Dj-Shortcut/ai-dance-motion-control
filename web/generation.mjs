@@ -1,3 +1,4 @@
+import {expectedResultDuration, ResultDurationMismatchError} from './result-video-duration.mjs';
 import {failureMessage} from './generation-failure.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_QUEUE,PROMPT_EDIT_CONTRACT,validPromptEditVideo,promptEditInstruction} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
@@ -369,11 +370,12 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if(match[2]) { if(job.state!=='completed') return fail('Video is nog niet beschikbaar.',404); try {return await services.results.read(job);} catch {return fail('Video is tijdelijk niet beschikbaar.',503);} }
       if(job.state==='completed') return respond({...publicJob(job),videoPath:`/api/generations/${job.id}/video`});
       if(job.state!=='queued' || !REQ_ID.test(job.falRequestId??'')) return respond(await publicFailure(job));
-      let allowInlineEcho=false,resultTransferPolicy,requestFamily,model;
+      let allowInlineEcho=false,resultTransferPolicy,requestFamily,model,expectedSeconds;
       try{
         const q=await services.quotes.getOwned(user.id,job.quoteId);
         if(!q||q.userId!==user.id||q.id!==job.quoteId||!Object.values(MODEL).includes(q.model)||!inputData(q.input?.data))return fail('Status is tijdelijk niet beschikbaar.',503);
         model=q.model;
+        expectedSeconds=expectedResultDuration(q);
         requestFamily=model===PROMPT_EDIT_MODEL?PROMPT_EDIT_QUEUE:model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
         if([MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model)&&MODEL[q.input.data.quality]===q.model&&q.input.data.transferPolicy===TEMPORARY_FAL_LINKS)resultTransferPolicy=TEMPORARY_FAL_LINKS;
         allowInlineEcho=resultTransferPolicy===undefined&&services.inlineO3Owner===user.id&&q.model===MODEL['edit-standard']&&inlineFiveSeconds(q.durationSeconds);
@@ -418,14 +420,15 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           throw Error();
         }
         const result=await providerJSON(response,{signal}); if(!isFalMedia(result?.video?.url)) throw Error();
-        const key=await services.results.store(job,result.video.url,{signal,...(resultTransferPolicy?{transferPolicy:resultTransferPolicy}:{})});
+        const key=await services.results.store(job,result.video.url,{signal,expectedSeconds,...(resultTransferPolicy?{transferPolicy:resultTransferPolicy}:{})});
         const completed=await services.jobs.markCompleted(user.id,job.id,job.falRequestId,key,claim.token);
         return respond({...publicJob(completed),videoPath:`/api/generations/${job.id}/video`});
       } catch(error) {
         // A complete provider artifact that deterministically fails the bounded
         // MP4 contract must not be downloaded and parsed again on every poll.
-        if(error instanceof InvalidResultMp4Error){
-          try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,'output_invalid');return respond(await publicFailure(failed));}
+        if(error instanceof InvalidResultMp4Error || error instanceof ResultDurationMismatchError){
+          const reason=error instanceof ResultDurationMismatchError?'output_duration_mismatch':'output_invalid';
+          try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);return respond(await publicFailure(failed));}
           catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
         }
         return fail('Status is tijdelijk niet beschikbaar.',503);

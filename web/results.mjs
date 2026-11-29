@@ -21,12 +21,24 @@ export function createResultStore(bucket,fetchImpl=fetch){
   if(!bucket || typeof bucket.put!=='function' || typeof bucket.get!=='function' || typeof bucket.head!=='function') throw Error('Private result storage required');
   return {
     // The caller must own the durable job and hold its unexpired poll lease.
-    async store(job,url,{signal,transferPolicy}={}){
+    async store(job,url,{signal,transferPolicy,expectedSeconds}={}){
       const key=keyFor(job);
       if(transferPolicy!==undefined&&transferPolicy!==TEMPORARY_LINK_POLICY)throw Error('Unsupported transfer policy');
       if(!isFalMedia(url))throw Error('Untrusted result origin');
       const old=await bounded(bucket.head(key),signal);
-      if(old){if(!matches(old,job)||old.customMetadata?.inspection!=='result-mp4-v1')throw Error('Result conflict or unverified legacy result');return key;}
+      async function verifyStored(object){
+        if(!matches(object,job)||object.customMetadata?.inspection!=='result-mp4-v1')throw Error('Result conflict or unverified legacy result');
+        if(expectedSeconds!==undefined){
+          // A previous process might have written the MP4 before D1 settlement.
+          // Verify its actual bytes, including objects predating this duration check.
+          const stored=await bounded(bucket.get(key),signal);
+          if(!matches(stored,job)||stored.size!==object.size||typeof stored.arrayBuffer!=='function')throw Error('Private result changed');
+          const data=new Uint8Array(await bounded(stored.arrayBuffer(),signal));
+          if(data.length!==stored.size)throw Error('Incomplete stored result');
+          inspectResultMp4(data,expectedSeconds);
+        }
+      }
+      if(old){await verifyStored(old);return key;}
       const response=await bounded(fetchImpl(url,{signal,redirect:'manual',headers:{Accept:'video/mp4'},...(transferPolicy===TEMPORARY_LINK_POLICY?{transferPolicy}:{})}),signal);
       if(!response.ok)throw Error('Result unavailable');
       const length=lengthOf(response),reader=response.body.getReader(),limit=length??maxUnknownBytes;
@@ -44,10 +56,11 @@ export function createResultStore(bucket,fetchImpl=fetch){
         }
         if(signal?.aborted||total<12||length!==null&&total!==length)throw Error('Incomplete result');
         if(!data){data=new Uint8Array(total);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length}chunks=[];}
-        inspectResultMp4(data);
+        inspectResultMp4(data,expectedSeconds);
         const result=await bounded(bucket.put(key,data,{onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:'video/mp4',cacheControl:'private, no-store'},customMetadata:{jobId:job.id,providerRequestId:job.falRequestId,inspection:'result-mp4-v1'}}),signal);
         const saved=result||await bounded(bucket.head(key),signal);
         if(!matches(saved,job)||saved.customMetadata?.inspection!=='result-mp4-v1')throw Error('Result storage verification failed');
+        if(!result)await verifyStored(saved);
         return key;
       }catch(error){abort();throw error;}
       finally{signal?.removeEventListener('abort',abort);try{reader.releaseLock()}catch{}}
