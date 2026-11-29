@@ -344,6 +344,19 @@ function temporaryFixture(){
 }
 const recastSelection={imageId:'image',videoId:'video',quality:RECAST_QUALITY,prompt:'Replace the foreground man with the person in the supplied portrait.',keepSound:true,transferPolicy:temporaryPolicy};
 function recastFixture(){const f=temporaryFixture();f.services.pricing.recast=40;f.assets.video.durationSeconds=5.94;return f;}
+test('Recast and motion quotes remember the verified server image and video dimensions privately', async()=>{
+ for(const [f,selection] of [[recastFixture(),recastSelection],[fixture(),body]]){
+  Object.assign(f.assets.image,{width:575,height:1280});
+  Object.assign(f.assets.video,{width:720,height:960});
+  const response=await quote(f,selection);
+  assert.equal(response.status,201);
+  const receipt=f.qs.get('quote1').input.refs;
+  assert.deepEqual(receipt.map(({kind,width,height})=>[kind,width,height]),[['image',575,1280],['video',720,960]]);
+  assert.ok(receipt.every(ref=>!Object.hasOwn(ref,'url')));
+  assert.equal(Object.hasOwn(await response.json(),'refs'),false);
+  assert.equal(f.calls().providerCalls,0);
+ }
+});
 test('human Recast binds one portrait, verified source and fixed settings, then submits and polls its own namespace after consent only',async()=>{
  const f=recastFixture(),r=await quote(f,recastSelection),price=await r.json();assert.equal(r.status,201);assert.equal(price.billedSeconds,6);assert.equal(price.durationSeconds,5.94);assert.equal(price.priceCents,240);assert.equal(price.outputResolution,'1080P');
  const stored=f.qs.get('quote1');assert.equal(stored.model,RECAST_MODEL);assert.equal(stored.input.providerContract,RECAST_PROVIDER_CONTRACT);assert.deepEqual(stored.input.providerSettings,RECAST_SETTINGS);assert.equal(stored.input.prompt,recastSelection.prompt);assert.equal(stored.input.data.prompt,recastSelection.prompt);assert.deepEqual(stored.input.refs.map(ref=>ref.id),['image','video']);
@@ -463,7 +476,8 @@ test('temporary edit uses the correct source video and all four selected identit
  assert.equal(q.durationSeconds,4.92);
  assert.equal(f.calls().uploadCalls,0);assert.equal(f.calls().reserveCount,0);assert.equal(f.calls().providerCalls,0);
  const ids=['image','video','face','angle','angle2'];
- assert.deepEqual(f.qs.get('quote1').input.refs,ids.map(id=>({id,kind:f.assets[id].kind,sha256:f.assets[id].sha256})));
+ assert.deepEqual(f.qs.get('quote1').input.refs,ids.map(id=>({id,kind:f.assets[id].kind,sha256:f.assets[id].sha256,
+  ...(id==='video'?{width:f.assets.video.width,height:f.assets.video.height}:{})})));
  assert.equal(f.qs.get('quote1').input.providerContract,'o3-identity-only-v1');
  assert.equal((await submit(f)).status,400);assert.equal(f.calls().uploadCalls,0);assert.equal(f.calls().reserveCount,0);
  assert.equal((await submit(f,temporaryConfirmation)).status,202);

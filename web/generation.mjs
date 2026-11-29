@@ -174,7 +174,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       const durationSeconds=pair?data.durationSeconds:video.durationSeconds;
       const refs=assets.map(asset=>({
         id:asset.id,kind:asset.kind,sha256:asset.sha256,
-        ...(pair?{width:asset.width,height:asset.height,mime:asset.mime,size:asset.size}:{}),
+        // Keep the measured framing even after the private media expires. Never persist its URL.
+        ...(Number.isSafeInteger(asset.width)&&Number.isSafeInteger(asset.height)?{width:asset.width,height:asset.height}:{}),
+        ...(pair?{mime:asset.mime,size:asset.size}:{}),
         ...(pair&&asset.kind==='video'?{durationSeconds:asset.durationSeconds,durationVerified:asset.durationVerified,fps:asset.fps}:{})
       }));
       if(['standard','pro'].includes(data.quality)){
