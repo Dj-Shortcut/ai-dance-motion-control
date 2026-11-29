@@ -90,6 +90,7 @@
     <string name="screen_pose_missing">Geen duidelijke lichaamshouding herkend. Kies voor dans liefst een scherp beeld waarop één persoon van hoofd tot voeten zichtbaar is.</string>
     <string name="screen_pose_checking">Je apparaat controleert de houding in dit beeld…</string>
     <string name="screen_pose_unavailable">De fotocheck kon dit beeld niet beoordelen. Je kunt verdergaan.</string>
+    <string name="screen_pose_small">De persoon lijkt klein in deze uitsnede. Je kunt dichter rond de persoon uitsnijden en het hoofd, de handen en de voeten in beeld houden.</string>
     <string name="screen_pose_title">Fotocheck voor dans</string>
     <string name="screen_choose">Kiezen</string>
     <string name="screen_change">Wijzigen</string>

@@ -768,6 +768,7 @@ private fun StartPhotoPromptDialog(edit: Boolean, dismiss: () -> Unit, openCrop:
 @Composable private fun DancePhotoAdvice(result: DancePhotoCheckResult?) {
     val message = when (result?.assessment) {
         DancePhotoAssessment.FULL_BODY -> rigString(R.string.screen_pose_full)
+        DancePhotoAssessment.SMALL_SUBJECT -> rigString(R.string.screen_pose_small)
         DancePhotoAssessment.PARTIAL_BODY -> rigString(R.string.screen_pose_partial)
         DancePhotoAssessment.NO_CLEAR_PERSON -> rigString(R.string.screen_pose_missing)
         null -> if (result == null) rigString(R.string.screen_pose_checking) else rigString(R.string.screen_pose_unavailable)
