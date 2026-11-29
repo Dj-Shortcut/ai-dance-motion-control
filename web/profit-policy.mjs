@@ -31,23 +31,27 @@ export function profitPolicyRow(policy){
  for(const [column,[name]]of Object.entries(fields))row[column]=policy?.[name];
  parseProfitPolicy(row);return row;
 }
+export class RetailPriceLimitError extends Error {}
+
 export function retailPriceCents(policy,{quality,billedSeconds,rateCents,providerEstimateUsdMicros,fundingKind='credits',maxPriceCents=1200}){
  profitPolicyRow(policy);
  const recast=quality===RECAST_QUALITY;
  if(!['standard','pro','edit-standard',PROMPT_EDIT,REFERENCE_PAIR,RECAST_QUALITY].includes(quality)||!whole(billedSeconds,recast?RECAST_MIN_DURATION:3,recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30)||!whole(rateCents,1,250)||recast&&fundingKind!=='owner-provider')throw Error('Invalid retail price');
+ if(!whole(maxPriceCents,1,1200))throw Error('Invalid retail price cap');
+ if(!['credits','owner-provider'].includes(fundingKind)||providerEstimateUsdMicros!==undefined&&!whole(providerEstimateUsdMicros,1,6000000))throw Error('Invalid cost estimate');
+ const room=10000-policy.minMarginBps-policy.paymentFeeBps;
+ if(fundingKind==='credits'&&providerEstimateUsdMicros!==undefined&&room<=0)throw Error('Contribution margin unavailable');
  let price=Math.max(quality==='pro'?policy.minProPriceCents:policy.minPriceCents,rateCents*billedSeconds);
- if(!whole(maxPriceCents,1,1200)||price>maxPriceCents)throw Error('Retail price exceeds cap');
+ if(price>maxPriceCents)throw new RetailPriceLimitError('Retail price exceeds cap');
  if(providerEstimateUsdMicros===undefined)return price;
  const initial=createProfitSnapshot({policy,fundingKind,retailPriceCents:price,providerEstimateUsdMicros});
  if(fundingKind==='owner-provider')return price;
  // Solve the fixed-cost part first, then account for the integer-cent fee
  // ceiling. This is a NEW quote only; persisted confirmations are never raised.
- const room=10000-policy.minMarginBps-policy.paymentFeeBps;
- if(room<=0)throw Error('Contribution margin unavailable');
  const fixed=initial.providerCostCents+initial.failureReserveCents+initial.preparationCents;
  price=Math.max(price,up(BigInt(fixed)*10000n,BigInt(room)));
  for(;price<=maxPriceCents;price++)if(profitable(createProfitSnapshot({policy,fundingKind,retailPriceCents:price,providerEstimateUsdMicros})))return price;
- throw Error('Profitable price exceeds cap');
+ throw new RetailPriceLimitError('Profitable price exceeds cap');
 }
 function up(numerator,denominator){
  const result=(BigInt(numerator)+BigInt(denominator)-1n)/BigInt(denominator);

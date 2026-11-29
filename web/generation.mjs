@@ -1,3 +1,4 @@
+import {RetailPriceLimitError} from './profit-policy.mjs';
 import {expectedResultDuration, ResultDurationMismatchError} from './result-video-duration.mjs';
 import {referenceAdapter,referenceModelAccepts,buildSelectedReferencePayload} from './reference-model-adapters.mjs';
 import {REFERENCE_PAIR,validReferencePairDuration,validReferencePairMedia} from './reference-pair-contract.mjs';
@@ -205,7 +206,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }else cents=Math.ceil(durationSeconds)*configuredRate(services,data.quality);
       }catch(error){
         if(pair&&error?.code==='reference_model_unsupported')return respond({code:error.code,error:'Geen beschikbaar model ondersteunt deze opdracht met deze bestanden en duur.'},400);
-        if((pair||data.quality===PROMPT_EDIT)&&error?.code==='provider_limit_exceeded')return respond({code:error.code,error:'Dit fragment valt buiten de limiet per video. Kies een korter fragment.'},400);
+        if(error instanceof RetailPriceLimitError||((pair||data.quality===PROMPT_EDIT)&&error?.code==='provider_limit_exceeded'))return respond({code:'provider_limit_exceeded',error:'Dit fragment valt buiten de limiet per video. Kies een korter fragment.'},400);
         return fail('Prijs is tijdelijk niet beschikbaar.',503)
       }
       if (!Number.isSafeInteger(cents) || cents<=0) return fail('Prijs is niet beschikbaar.',503);

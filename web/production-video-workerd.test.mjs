@@ -943,6 +943,25 @@ test('a small scene video cannot fall through to the general Kling model, create
  }finally{await f.mf.dispose();}
 });
 
+test('the retail ceiling returns the fragment-limit message while unavailable pricing stays a service error',async()=>{
+ const f=await fixture({windowScene:true,pairInputs:true});
+ try{
+  await seedVerifiedPaidCredit(f.db,ALICE,1200);
+  const limits={RIG_REFERENCE_PAIR_ENABLED:'yes',RIG_PROMPT_EDIT_ENABLED:'yes',RIG_CLOSED_VIDEO_MAX_CENTS:'800'};
+  const handler=await f.service(ALICE,limits);
+  const selection={quality:REFERENCE_PAIR,sources:[{kind:'image',id:f.imageId},{kind:'video',id:f.videoId}],durationSeconds:13,prompt:windowPrompt,transferPolicy:pairConsent};
+  for(const response of [await f.call(handler,'/api/generation-quotes',selection),await f.call(handler,'/api/estimate/fal?quality=prompt-edit&duration=13')]){
+   assert.equal(response.status,400,await response.clone().text());
+   assert.deepEqual(await response.json(),{code:'provider_limit_exceeded',error:'Dit fragment valt buiten de limiet per video. Kies een korter fragment.'});
+  }
+  f.setCatalogRow(KLING_SCENE_EDIT,null);
+  const unavailable=await f.call(handler,'/api/generation-quotes',selection);
+  assert.equal(unavailable.status,503);assert.equal((await unavailable.json()).code,undefined);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_quotes').first()).n,0);
+  assert.equal(f.stats().dispatches,0);assert.equal(f.providerUploads(),0);assert.equal(await f.balance(),1200);
+ }finally{await f.mf.dispose()}
+});
+
 test('a two-source quote for thirteen seconds cannot deliver a five-second result or keep the customer charge',async()=>{
  const f=await fixture({pairInputs:true}); // The mock returns the original five-second fixture.
  try{

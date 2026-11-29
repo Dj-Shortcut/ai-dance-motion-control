@@ -9,7 +9,7 @@ import {createDurableMediaLease} from './durable-media-lease.mjs';
 import {getFalPricePreflight,recastPricePerSecond} from './price-preflight.mjs';
 import {RECAST_QUALITY,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-contract.mjs';
 import {d1Limit} from './router.mjs';
-import {loadProfitPolicy,retailPriceCents,createProfitSnapshot,profitable} from './profit-policy.mjs';
+import {loadProfitPolicy,retailPriceCents,RetailPriceLimitError,createProfitSnapshot,profitable} from './profit-policy.mjs';
 import {createPreparationBudget,consumePreparationReservation,preparationRequestBytes,preparationDeniedResponse} from './preparation-budget.mjs';
 import {createWorkflowRuntime} from './workflow-runtime.mjs';
 import {createWorkflowHttp} from './workflow-http.mjs';
@@ -94,6 +94,9 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
    // Existing dispatched jobs may still be polled and stored after a freeze.
    // Their result cannot trigger a new reserve or another provider submission.
    return await service(req);
-  }catch{return unavailable()}
+  }catch(error){
+   if(error instanceof RetailPriceLimitError)return reply({code:'provider_limit_exceeded',error:'Dit fragment valt buiten de limiet per video. Kies een korter fragment.'},400);
+   return unavailable();
+  }
  };
 }
