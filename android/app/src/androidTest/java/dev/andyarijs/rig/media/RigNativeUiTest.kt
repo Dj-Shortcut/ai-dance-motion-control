@@ -168,7 +168,9 @@ class RigNativeUiTest : DutchRigUiTest() {
             // A native activity recreation must not discard an in-memory draft.
             compose.activityRule.scenario.recreate()
             compose.waitForIdle()
-            compose.onNodeWithText("Maak het van jou.").assertIsDisplayed()
+            assertEquals(3, model.state.value.step)
+            assertTrue(model.state.value.prompt.startsWith("Neem de dansbewegingen"))
+            compose.onNodeWithText("Maak het van jou.").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Aanmelden en prijs bekijken").assertIsEnabled()
         } finally { source.delete() }
     }
