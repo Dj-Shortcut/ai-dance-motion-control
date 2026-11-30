@@ -86,7 +86,7 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
     // The signed ingress normally reserves before its lease and body read.
     // Private direct callers take the same quota here before transformation.
     const reserved=preparationReservation?{state:'reserved',reservation:preparationReservation}:await createPreparationBudget(mapped.DB,{productionContext:context}).reserve({userId:trustedUserId,bytes});
-    if(reserved.state!=='reserved')return preparationDeniedResponse(reserved.state);
+    if(reserved.state!=='reserved')return preparationDeniedResponse(reserved.state,reserved.scope);
     if(!consumePreparationReservation(reserved.reservation,{db:mapped.DB,userId:trustedUserId,bytes:req.headers.has('content-length')?bytes:reserved.reservation.bytes}))return unavailable();
    }
    const workflowResponse=await workflowService(req);
