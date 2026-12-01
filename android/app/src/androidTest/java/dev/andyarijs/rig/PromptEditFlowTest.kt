@@ -76,7 +76,7 @@ class PromptEditFlowTest : DutchRigUiTest() {
             val files = mutableListOf<String>()
             val submissions = AtomicInteger()
             val wallet = AtomicInteger(500)
-            val reason = "The video service rejected the reference image."
+            val reason = "The photo was rejected. No further details are available."
             val funding = if (refused) "credits" else "sponsored"
             val guard = AtomicInteger()
             NativeViewModelFixture(funding = funding, qualities = listOf("pro", PROMPT_EDIT),
@@ -123,6 +123,7 @@ class PromptEditFlowTest : DutchRigUiTest() {
                     "/generations/$jobId" -> if (refused) {
                         wallet.set(500)
                         200 to JSONObject().put("id", jobId).put("state", "failed").put("refundConfirmed", true)
+                            .put("failureCode", "provider_image_rejected")
                             .put("failureReason", JSONObject().put("en", reason).put("nl", "De videodienst wees de foto af."))
                     } else 200 to JSONObject().put("id", jobId).put("state", "completed")
                     "/generations/$jobId/draft" -> 200 to JSONObject().put("available", false)

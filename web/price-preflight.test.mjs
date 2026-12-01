@@ -48,3 +48,36 @@ test('Kling v4 prompt edit checks its own catalog row and prices both input and 
  assert.equal(result.prices['prompt-edit'],.282);
  for(const change of [{unit_price:.141},{unit:'units'},{endpoint_id:'fal-ai/kling-video/v4/video-to-video/edit'},{currency:'EUR'}])await assert.rejects(run({...row,...change}));
 });
+
+test('reference pair preserves source order across Fal lists and prices the actual combination',async()=>{
+ const {REFERENCE_PAIR:quality, REFERENCE_PAIR_MODEL:endpoint, buildReferencePairPayload,
+   referencePairEstimateUsdMicros, validReferencePairMedia} = await import('./reference-pair-contract.mjs');
+ const read = (change={}) => getFalPricePreflight('fixture',async url=>{
+   assert.equal(new URL(url).searchParams.get('endpoint_id'),endpoint);
+   return Response.json({prices:[{endpoint_id:endpoint,unit:'seconds',unit_price:.157,currency:'USD',...change}]});
+ },{quality,includeReferencePair:true});
+ const preflight=await read();
+ const photo=url=>({kind:'image',url});
+ const clip=(url,durationSeconds)=>({kind:'video',url,durationVerified:true,durationSeconds});
+ const prompt='Behoud het licht uit A. Neem de beweging uit B over.';
+ for(const [sources,a,b,expectedMicros] of [
+   [[photo('p1'),photo('p2')],'@Image1','@Image2',1410000],
+   [[photo('p1'),clip('v2',8)],'@Image1','@Video1',1974000],
+   [[clip('v1',3),photo('p2')],'@Video1','@Image1',1692000],
+   [[clip('v1',7),clip('v2',8)],'@Video1','@Video2',2961000],
+ ]){
+   assert.equal(validReferencePairMedia(sources),true);
+   const payload=buildReferencePairPayload({sources,prompt,durationSeconds:6});
+   assert.deepEqual(payload.image_urls??[],sources.filter(s=>s.kind==='image').map(s=>s.url));
+   assert.deepEqual(payload.video_urls??[],sources.filter(s=>s.kind==='video').map(s=>s.url));
+   assert.equal(payload.prompt,'Source A (first) = '+a+'\nSource B (second) = '+b+'\n'+prompt);
+   assert.equal(payload.duration,6);assert.equal(payload.aspect_ratio,'auto');
+   assert.equal(referencePairEstimateUsdMicros(preflight,6,sources),expectedMicros);
+ }
+ await assert.rejects(read({unit_price:.158}));
+ await assert.rejects(read({unit:'tokens'}));
+ assert.throws(()=>referencePairEstimateUsdMicros({...preflight,billingContracts:{}},6,[photo('a'),photo('b')]));
+ assert.equal(validReferencePairMedia([clip('a',16),clip('b',15)]),false);
+ assert.equal(validReferencePairMedia([clip('a',2.99),photo('b')]),false);
+ assert.equal(validReferencePairMedia([{...clip('a',6),durationVerified:false},photo('b')]),false);
+});

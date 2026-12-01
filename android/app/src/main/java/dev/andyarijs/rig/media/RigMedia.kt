@@ -74,7 +74,7 @@ data class PreparedMediaRefs(
     val revision: String get() = sha256((listOf(primary, motion) + listOfNotNull(face) + angles).joinToString("|") { it.revision }.toByteArray())
 }
 
-data class NativeVideoPlan(val startMs: Long, val exportDurationMs: Long, val selectedDurationSeconds: Int, val width: Int, val height: Int)
+data class NativeVideoPlan(val startMs: Long, val exportDurationMs: Long, val selectedDurationSeconds: Int, val width: Int, val height: Int, val heldTailMs: Long = 0)
 
 /** Pure geometry and limits, shared by preview, exporter and tests. */
 object RigMediaLimits {
@@ -108,19 +108,23 @@ object RigMediaLimits {
 
     fun requireMotionLength(durationMs: Long, quality: String?) {
         val recast = quality == "human-recast"
+        if (quality == "reference-pair") {
+            require(durationMs >= 3_000L) { "Kies een videofragment van minstens 3 seconden." }
+            return
+        }
         require(durationMs >= exportLengthMs(if (recast) 6 else 3)) {
             if (recast) "Kies voor deze bewerking een bewegingsvideo van minstens 6 seconden."
             else "Kies een bewegingsvideo van minstens 3,12 seconden."
         }
     }
 
-    fun videoPlan(sourceWidth: Int, sourceHeight: Int, sourceDurationMs: Long, startMs: Long, durationSeconds: Int, crop: NormalizedCrop = NormalizedCrop.FULL, minSide: Int = 0, maxDurationSeconds: Int = 30): NativeVideoPlan {
+    fun videoPlan(sourceWidth: Int, sourceHeight: Int, sourceDurationMs: Long, startMs: Long, durationSeconds: Int, crop: NormalizedCrop = NormalizedCrop.FULL, minSide: Int = 0, maxDurationSeconds: Int = 30, referencePair: Boolean = false): NativeVideoPlan {
         require(maxDurationSeconds in setOf(15, 30) && durationSeconds in 3..maxDurationSeconds) { "Kies een fragment van 3 tot $maxDurationSeconds seconden." }
         require(startMs >= 0 && startMs <= 3_600_000) { "Kies een geldig beginpunt." }
         require(minSide in setOf(0, 700, 720))
         // The server's minimum three-second transform needs 3.08 s of source.
         // Other clips keep the chosen duration. Never silently shorten a user's selection.
-        val length = exportLengthMs(durationSeconds)
+        val length = if (referencePair) durationSeconds * 1_000L else exportLengthMs(durationSeconds)
         require(startMs <= sourceDurationMs && length <= sourceDurationMs - startMs) { "Dit fragment valt buiten de video. Kies een eerder beginpunt of een kortere duur." }
         val rect = pixelCrop(sourceWidth, sourceHeight, crop)
         require(min(rect[2], rect[3]) >= max(MIN_SIDE, minSide)) { "Kies een video of uitsnede van minstens ${max(MIN_SIDE, minSide)} × ${max(MIN_SIDE, minSide)} pixels." }
@@ -130,7 +134,8 @@ object RigMediaLimits {
         // Letterbox instead of cutting the top/bottom off a tall screen recording.
         val width = max(scaledWidth, max(MIN_SIDE, minSide))
         val height = max(scaledHeight, max(MIN_SIDE, minSide))
-        return NativeVideoPlan(startMs, length, durationSeconds, width, height)
+        return NativeVideoPlan(startMs, length, durationSeconds, width, height,
+            heldTailMs = if (referencePair && durationSeconds == 3) 150 else 0)
     }
 }
 

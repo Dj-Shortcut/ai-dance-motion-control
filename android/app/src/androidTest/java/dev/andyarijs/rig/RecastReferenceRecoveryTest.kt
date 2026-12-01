@@ -55,6 +55,7 @@ class RecastReferenceRecoveryTest {
                 fixture.onMain { fixture.model.open(oldJob) }
                 val result = fixture.awaitState { it.canRefineReference }
                 assertEquals(submitted, result.rejectedReference?.uri)
+                assertFalse(result.rejectedReferenceIsUpload)
                 fixture.onMain { fixture.model.refineReference() }
                 val restored = fixture.awaitState { it.step == 1 && !it.busy }
                 assertEquals("Keep the orchestra", restored.prompt)

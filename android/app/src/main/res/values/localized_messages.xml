@@ -359,6 +359,8 @@
     <string name="msg_api_preparation_balance">Koop eerst RIG-tegoed om bestanden voor te bereiden.</string>
     <string name="msg_api_credit_review">Je tegoed wordt gecontroleerd.</string>
     <string name="msg_api_preparation_limit">Je limiet voor bestandsvoorbereiding is bereikt. Probeer later opnieuw of neem contact op via Hulp.</string>
+    <string name="msg_api_preparation_day_limit">De daglimiet voor bestandsvoorbereiding is bereikt. Probeer het morgen opnieuw of neem contact op via Hulp.</string>
+    <string name="msg_api_preparation_lifetime_limit">De ruimte voor bestandsvoorbereiding bij je tegoed is opgebruikt. Wachten helpt niet: neem contact op via Hulp.</string>
     <string name="msg_api_preparation_unavailable">Bestandsvoorbereiding is tijdelijk niet beschikbaar.</string>
     <string name="msg_api_payment_test_denied">Geen toegang tot de RIG-betaaltest.</string>
     <string name="msg_api_payment_test_unavailable">De RIG-betaaltest is tijdelijk niet beschikbaar.</string>
@@ -421,8 +423,17 @@
 
     <!-- Stable messages emitted by the app and the RIG server. Unknown server text is never displayed. -->
     <array name="rig_message_catalog">
+        <item>@string/pair_extra_references_missing</item>
+        <item>@string/pair_previous_photo_rejected</item>
+        <item>@string/pair_model_invalid</item>
         <item>@string/msg_generation_capacity</item>
         <item>@string/msg_status_retrying</item>
+        <item>@string/pair_other_too_long</item>
+        <item>@string/pair_need_both</item>
+        <item>@string/pair_review_files</item>
+        <item>@string/pair_three_seconds</item>
+        <item>@string/pair_format</item>
+        <item>@string/pair_unsupported</item>
         <item>@string/msg_prompt_edit_format</item>
         <item>@string/recast_reference_unchanged</item>
         <item>@string/recast_recovery_expired</item>
@@ -776,6 +787,8 @@
         <item>@string/msg_api_preparation_balance</item>
         <item>@string/msg_api_credit_review</item>
         <item>@string/msg_api_preparation_limit</item>
+        <item>@string/msg_api_preparation_day_limit</item>
+        <item>@string/msg_api_preparation_lifetime_limit</item>
         <item>@string/msg_api_preparation_unavailable</item>
         <item>@string/msg_api_payment_test_denied</item>
         <item>@string/msg_api_payment_test_unavailable</item>

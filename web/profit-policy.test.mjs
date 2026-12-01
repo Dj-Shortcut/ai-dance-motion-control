@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseProfitPolicy,profitPolicyRow,retailPriceCents,createProfitSnapshot,validProfitSnapshot,profitable} from './profit-policy.mjs';
+import {parseProfitPolicy,profitPolicyRow,retailPriceCents,RetailPriceLimitError,createProfitSnapshot,validProfitSnapshot,profitable} from './profit-policy.mjs';
 const row={id:1,version:'rig-margin-2026-11-09-v1',eur_per_usd_micros:1000000,provider_vat_bps:2100,payment_fee_bps:1000,failure_buffer_bps:1000,preparation_cents:5,min_margin_bps:3000,daily_provider_limit_usd_micros:10000000,min_price_cents:100,min_pro_price_cents:125};
 const policy=parseProfitPolicy(row);
 test('approved rates and minima produce consistent affordable customer prices',()=>{
@@ -39,6 +39,20 @@ test('a changed provider rate adjusts only a fresh quote, and impossible margin 
  assert.throws(()=>retailPriceCents(parseProfitPolicy({...row,min_margin_bps:9000}),args));
  assert.equal(retailPriceCents(policy,{...args,providerEstimateUsdMicros:1500000,fundingKind:'owner-provider'}),150);
 });
+test('only a valid price above the configured per-video ceiling is a fragment limit',()=>{
+ const args={quality:'reference-pair',billedSeconds:13,rateCents:20,providerEstimateUsdMicros:3666000,maxPriceCents:800};
+ const price=retailPriceCents(policy,{...args,maxPriceCents:1200});
+ assert.equal(price,826);
+ assert.equal(retailPriceCents(policy,{...args,maxPriceCents:price}),price);
+ assert.throws(()=>retailPriceCents(policy,args),RetailPriceLimitError);
+ assert.throws(()=>retailPriceCents(policy,{...args,maxPriceCents:250}),RetailPriceLimitError);
+ const invalid=error=>error instanceof Error&&!(error instanceof RetailPriceLimitError);
+ for(const patch of [{maxPriceCents:0},{maxPriceCents:2000},{providerEstimateUsdMicros:NaN},{providerEstimateUsdMicros:6000001},{fundingKind:'unknown'}]){
+  assert.throws(()=>retailPriceCents(policy,{...args,maxPriceCents:200,...patch}),invalid);
+ }
+ assert.throws(()=>retailPriceCents({...policy,paymentFeeBps:1000,minMarginBps:9000},{...args,maxPriceCents:200}),invalid);
+});
+
 test('budget components round upward and unprofitable retail cannot pass',()=>{
  const snapshot=createProfitSnapshot({policy,fundingKind:'credits',retailPriceCents:100,providerEstimateUsdMicros:700000});
  assert.equal(snapshot.providerNetCostCents,70);assert.equal(snapshot.providerVatReserveCents,15);assert.equal(snapshot.providerCostCents,85);

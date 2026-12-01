@@ -49,7 +49,7 @@ export function mountStartPhoto({browser,document,binding,selection}){
   const prompt=description.value.trim();
   if(pending||!active()||!dialog.open||!offered(mode)||!prompt||prompt.length>400)return;
   if(/^(?:(?:mijn |de )?foto\s+)?(?:bijsnijden|uitsnijden|crop)[.!]?$/i.test(prompt)){
-   const crop=el('personCropButton');
+   const crop=selection.cropButton?.()??el('personCropButton');
    if(crop.hidden){message('Kies eerst een foto op scherm 1 om die bij te snijden.');return;}
    closeDialog();crop.click();return;
   }

@@ -66,6 +66,57 @@ test('a deterministically invalid provider artifact becomes terminal and is not 
  let response=await f.handler(get('/api/generations/job1'));assert.equal(response.status,200);assert.equal((await response.json()).state,'failed');
  const providerCalls=f.calls().providerCalls;response=await f.handler(get('/api/generations/job1'));assert.equal((await response.json()).state,'failed');assert.equal(f.calls().providerCalls,providerCalls);assert.equal(stores,1);assert.equal(failures,1);
 });
+test('a confirmed result outside private storage policy settles output_invalid once without following its URL',async()=>{
+ const f=fixture();await quote(f);await submit(f);
+ const foreignUrl='https://storage.googleapis.com/example-test/result.mp4';
+ f.setResultResponse(()=>Response.json({request_id:'abc-123',video:{url:foreignUrl}}));
+ let settles=0,stores=0;
+ const markFailed=f.services.jobs.markProviderFailed;
+ f.services.jobs.markProviderFailed=async(...args)=>{
+  assert.deepEqual(args,['u1','job1','abc-123','token1','output_invalid']);
+  settles++;return markFailed(...args);
+ };
+ f.services.results.store=async()=>{stores++;throw Error('Unexpected upload')};
+ assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'failed');
+ const calls=f.calls().providerCalls;
+ assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'failed');
+ assert.equal(f.calls().providerCalls,calls);
+ assert.equal(stores,0);assert.equal(settles,1);
+ assert.equal(f.calls().providerRequests.some(row=>row.url===foreignUrl),false);
+});
+test('ambiguous provider result responses remain retryable and a verified later result completes the same job',async()=>{
+ const f=fixture();await quote(f);await submit(f);
+ const video={url:'https://storage.googleapis.com/example-test/result.mp4'};
+ let settles=0;
+ f.services.jobs.markProviderFailed=async()=>{settles++;throw Error('Unexpected refund')};
+ for(const result of [
+  ()=>Response.json({request_id:'another-job',video}),
+  ()=>Response.json({video},{status:206}),
+  ()=>new Response(JSON.stringify({video}),{headers:{'content-type':'text/html'}}),
+  ()=>Response.json({video:{}}),
+ ]){
+  f.setResultResponse(result);
+  assert.equal((await f.handler(get('/api/generations/job1'))).status,503);
+  assert.equal((await f.services.jobs.getOwned('u1','job1')).state,'queued');
+ }
+ assert.equal(settles,0);f.setResultResponse(null);
+ assert.equal((await (await f.handler(get('/api/generations/job1'))).json()).state,'completed');
+});
+test('a signed result URL follows the stored transfer policy for temporary and private jobs',async()=>{
+ for(const temporary of [true,false]){
+  const f=temporary?temporaryFixture():fixture();
+  await quote(f,temporary?temporarySelection:body);
+  assert.equal((await submit(f,temporary?temporaryConfirmation:undefined)).status,202);
+  const url='https://v3b.fal.media/files/b/fixture/out.mp4?identity=signed-fixture';
+  f.setResultResponse(()=>Response.json({video:{url}}));
+  let stores=0;
+  f.services.results.store=async(_job,actual)=>{
+   stores++;assert.equal(actual,url);return 'private-key';
+  };
+  const result=await (await f.handler(get('/api/generations/job1'))).json();
+  assert.equal(result.state,temporary?'failed':'completed');assert.equal(stores,temporary?0:1);
+ }
+});
 test('concurrent status polling returns processing without duplicate result download',async()=>{
  const f=fixture();await quote(f);await submit(f);
  let held=false,downloads=0,release;let ready;const started=new Promise(r=>ready=r);const gate=new Promise(r=>release=r);
@@ -146,6 +197,20 @@ test('confirmed edit uses O3 payload, source camera and audio, with idempotent p
  r=await f.handler(get('/api/generations/job1'));const completed=await r.json();assert.equal(completed.state,'completed');assert.equal(completed.videoPath,'/api/generations/job1/video');assert.equal(completed.videoUrl,undefined);
  f.setUser('u2');assert.equal((await f.handler(get(completed.videoPath))).status,404);
 });
+test('a private-test quote exposes wholesale cost only to its authenticated owner',async()=>{
+ for(const testOwnerId of [undefined,'another-user','u1']){
+  const f=editFixture();
+  f.services.testOwnerId=testOwnerId;
+  f.services.trialGuard={permits:async()=>true,estimate:async()=>700000};
+  const response=await quote(f,editBody);
+  assert.equal(response.status,201);
+  const result=await response.json();
+  assert.equal(result.currency,'EUR');
+  assert.equal(result.providerEstimateUsdMicros,testOwnerId==='u1'?700000:undefined);
+  assert.equal(f.qs.get('quote1').input.providerEstimateUsdMicros,700000);
+  assert.equal(f.calls().uploadCalls,0);
+ }
+});
 test('edit budget guard and provider price are checked before upload and again before dispatch',async()=>{
  const f=editFixture();let price=700000,claims=0;f.services.trialGuard={permits:async({priceCents})=>priceCents<=500,estimate:async(quality,duration)=>{assert.equal(quality,'edit-standard');assert.equal(duration,5);return price},claimOnce:async()=>{claims++;return true}};
  assert.equal((await quote(f,editBody)).status,201);assert.equal(f.calls().uploadCalls,0);price++;
@@ -192,12 +257,14 @@ test('large inline validation echoes settle only the configured owner edit and n
  }
 });
 test('public jobs expose only allowlisted terminal failure codes and never imply an unconfirmed refund',async()=>{
- for(const failureCode of ['provider_input_unavailable','provider_subject_not_detected','provider_raw_failure: https://private.invalid/token','constructor',undefined]){
+ const known=['provider_input_unavailable','provider_subject_not_detected','provider_image_unreadable','provider_face_not_detected','provider_image_format','provider_video_format','provider_content_policy','provider_image_rejected','provider_video_rejected','provider_prompt_rejected','provider_input_rejected','provider_timeout','provider_unavailable','provider_cancelled','provider_billing_locked','provider_no_media','output_invalid','output_duration_mismatch','preparation_failed'];
+ for(const failureCode of [...known,'provider_raw_failure: https://private.invalid/token','constructor',undefined]){
   const f=fixture();await quote(f);await submit(f);const job=await f.services.jobs.getOwned('u1','job1');
   Object.assign(job,{state:'failed',failureCode,providerError:'private diagnostic',providerInputUrl:'https://private.invalid/token'});
   f.services.jobs.confirmInputFailureRefund=async()=>false;
   const result=await (await f.handler(get('/api/generations/job1'))).json();
-  if(['provider_input_unavailable','provider_subject_not_detected'].includes(failureCode)){
+  if(known.includes(failureCode)){
+   for(const message of Object.values(result.failureReason))assert.doesNotMatch(message,/\bfal\b|US\$/i);
    assert.equal(result.failureCode,failureCode);assert.equal(result.error,result.failureReason.nl);
    assert.deepEqual(Object.keys(result.failureReason).sort(),['en','fr','nl']);
   }else assert.deepEqual(result,{id:'job1',state:'failed',priceCents:270,currency:'EUR'});
@@ -277,6 +344,19 @@ function temporaryFixture(){
 }
 const recastSelection={imageId:'image',videoId:'video',quality:RECAST_QUALITY,prompt:'Replace the foreground man with the person in the supplied portrait.',keepSound:true,transferPolicy:temporaryPolicy};
 function recastFixture(){const f=temporaryFixture();f.services.pricing.recast=40;f.assets.video.durationSeconds=5.94;return f;}
+test('Recast and motion quotes remember the verified server image and video dimensions privately', async()=>{
+ for(const [f,selection] of [[recastFixture(),recastSelection],[fixture(),body]]){
+  Object.assign(f.assets.image,{width:575,height:1280});
+  Object.assign(f.assets.video,{width:720,height:960});
+  const response=await quote(f,selection);
+  assert.equal(response.status,201);
+  const receipt=f.qs.get('quote1').input.refs;
+  assert.deepEqual(receipt.map(({kind,width,height})=>[kind,width,height]),[['image',575,1280],['video',720,960]]);
+  assert.ok(receipt.every(ref=>!Object.hasOwn(ref,'url')));
+  assert.equal(Object.hasOwn(await response.json(),'refs'),false);
+  assert.equal(f.calls().providerCalls,0);
+ }
+});
 test('human Recast binds one portrait, verified source and fixed settings, then submits and polls its own namespace after consent only',async()=>{
  const f=recastFixture(),r=await quote(f,recastSelection),price=await r.json();assert.equal(r.status,201);assert.equal(price.billedSeconds,6);assert.equal(price.durationSeconds,5.94);assert.equal(price.priceCents,240);assert.equal(price.outputResolution,'1080P');
  const stored=f.qs.get('quote1');assert.equal(stored.model,RECAST_MODEL);assert.equal(stored.input.providerContract,RECAST_PROVIDER_CONTRACT);assert.deepEqual(stored.input.providerSettings,RECAST_SETTINGS);assert.equal(stored.input.prompt,recastSelection.prompt);assert.equal(stored.input.data.prompt,recastSelection.prompt);assert.deepEqual(stored.input.refs.map(ref=>ref.id),['image','video']);
@@ -396,7 +476,8 @@ test('temporary edit uses the correct source video and all four selected identit
  assert.equal(q.durationSeconds,4.92);
  assert.equal(f.calls().uploadCalls,0);assert.equal(f.calls().reserveCount,0);assert.equal(f.calls().providerCalls,0);
  const ids=['image','video','face','angle','angle2'];
- assert.deepEqual(f.qs.get('quote1').input.refs,ids.map(id=>({id,kind:f.assets[id].kind,sha256:f.assets[id].sha256})));
+ assert.deepEqual(f.qs.get('quote1').input.refs,ids.map(id=>({id,kind:f.assets[id].kind,sha256:f.assets[id].sha256,
+  ...(id==='video'?{width:f.assets.video.width,height:f.assets.video.height}:{})})));
  assert.equal(f.qs.get('quote1').input.providerContract,'o3-identity-only-v1');
  assert.equal((await submit(f)).status,400);assert.equal(f.calls().uploadCalls,0);assert.equal(f.calls().reserveCount,0);
  assert.equal((await submit(f,temporaryConfirmation)).status,202);

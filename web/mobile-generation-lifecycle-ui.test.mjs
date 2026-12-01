@@ -105,7 +105,7 @@ for(const state of ['failed','completed'])test(`a temporary status outage recove
    await settle(()=>f.events.some(([event])=>event===state));
    assert.deepEqual(delays,[5000]);assert.equal(reads,2);assert.equal(f.posts(),1);
    assert.equal(f.storage.has('rig-generation-job'),false);
-   if(state==='failed')assert.match(f.el('quoteMessage').textContent,/Fal wees de invoer af.*tegoed is teruggezet/);
+   if(state==='failed')assert.match(f.el('quoteMessage').textContent,/^De videodienst wees de invoer af.*tegoed is teruggezet/);
    else assert.equal(f.el('resultVideo').getAttribute('src'),'blob:owned-result');
  }finally{f.close();}
 });

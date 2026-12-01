@@ -90,6 +90,7 @@
     <string name="screen_pose_missing">No clear pose was detected. For a dance video, choose a sharp image of one person from head to toe.</string>
     <string name="screen_pose_checking">Your device is checking the pose in this image…</string>
     <string name="screen_pose_unavailable">RIG couldn’t assess this image. You can continue.</string>
+    <string name="screen_pose_small">The person looks small in this crop. You can crop closer and keep their head, hands and feet in view.</string>
     <string name="screen_pose_title">Dance photo check</string>
     <string name="screen_choose">Choose</string>
     <string name="screen_change">Change</string>

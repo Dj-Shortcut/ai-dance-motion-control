@@ -76,7 +76,7 @@ find("Language")
 find("Make a video")
 capture("04-english-after-cold-start")
 tap("Make a video")
-find("Choose your image.")
+find("Choose your files.")
 print("Passed Dutch to English, cold start persisted English, and the next screen is accessible.")
 PY
 
@@ -92,6 +92,8 @@ if [[ -n ${3:-} ]]; then
             failed=1
         fi
     }
+    run_group "$app_tests.ReferencePairLoginTest" reference-pair-login 8
+    run_group "$app_tests.ReferencePairFlowTest" reference-pair-flows 8
     run_group "$app_tests.PromptEditFlowTest" prompt-edit-flows 3
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
     run_group "$english_tests" english-workflows 18
@@ -122,8 +124,10 @@ PYIMAGES
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
     selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
-    run_group "$selected" reference-tests 4
+    run_group "$selected,$media_tests#pairThreeSecondsKeepsTheLastSelectedFrameAndNeverTheNextFrame" reference-tests 5
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
-    run_group "$selected" privacy-and-message-tests 4
+    run_group "$selected" privacy-and-message-tests 7
+    selected="$app_tests.CustomerProviderCopyUiTest,$app_tests.OwnerBalanceUiTest,$app_tests.OwnerPlayLicenseUiTest"
+    run_group "$selected" customer-and-owner-copy 11
     exit "$failed"
 fi

@@ -5,7 +5,7 @@ import {Miniflare} from 'miniflare';
 import {createD1GenerationStores} from './d1.mjs';
 import {createDurableMediaLease} from './durable-media-lease.mjs';
 async function migrate(db,file){const sql=(await readFile(file,'utf8')).replace(/^\s*--.*$/gm,'');for(const s of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(s).run()}
-const config={LOCAL_FIXTURE:'yes',RIG_MODE:'test',RIG_MOLLIE_MODE:'test',RIG_PUBLIC_ORIGIN:'https://rig.local',RIG_SITES_BRIDGE_ORIGIN:'https://gateway.example',RIG_CLOSED_VIDEO_ENABLED:'yes',RIG_MEDIA_SECRET:'x'.repeat(40),FAL_KEY:'local-fake-not-a-key',RIG_PRICE_STANDARD:'25',RIG_PRICE_PRO:'25',RIG_PRICE_VERSION:'fixture-1',RIG_CLOSED_VIDEO_MAX_CENTS:'300',RIG_CLOSED_VIDEO_MAX_USD_MICROS:'500000'};
+const config={LOCAL_FIXTURE:'yes',RIG_VIDEO_OWNER_USER_ID:'alice',RIG_MODE:'test',RIG_MOLLIE_MODE:'test',RIG_PUBLIC_ORIGIN:'https://rig.local',RIG_SITES_BRIDGE_ORIGIN:'https://gateway.example',RIG_CLOSED_VIDEO_ENABLED:'yes',RIG_MEDIA_SECRET:'x'.repeat(40),FAL_KEY:'local-fake-not-a-key',RIG_PRICE_STANDARD:'25',RIG_PRICE_PRO:'25',RIG_PRICE_VERSION:'fixture-1',RIG_CLOSED_VIDEO_MAX_CENTS:'300',RIG_CLOSED_VIDEO_MAX_USD_MICROS:'500000'};
 const send=(mf,user,path,{method='GET',body,headers={}}={})=>mf.dispatchFetch('https://rig.local'+path,{method,headers:{'x-local-user':user,...(method==='POST'?{origin:'https://rig.local'}:{}),...headers},...(body?{body}:{})});
 const json=(mf,user,path,obj)=>send(mf,user,path,{method:'POST',body:JSON.stringify(obj),headers:{'content-type':'application/json'}});
 test('a Recast flag cannot enable legacy owners, sponsored testers, or a forged production capability',async()=>{

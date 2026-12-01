@@ -11,9 +11,13 @@ class RigContractsTest {
     private fun quote() = JSONObject().put("id", "quote-1").put("priceCents", 150).put("currency", "EUR")
         .put("approvalToken", "a".repeat(43)).put("idempotencyKey", "intent-1").put("durationSeconds", 5.5).put("billedSeconds", 6).put("quality", "pro")
 
-    @Test fun supportedPromptEditsRemainTheDefaultAndOlderServersRequireAnExplicitChoice() {
-        val requested = RigScreenState()
+    @Test fun freePairsAreTheDefaultAndLegacyPromptEditsRequireAnAvailablePlacement() {
+        val pair = RigScreenState()
         val prompt = RigVideoConfig(true, "credits", listOf("pro", PROMPT_EDIT), JSONObject())
+        assertEquals(REFERENCE_PAIR, pair.quality)
+        assertTrue(pair.copy(config = prompt.copy(qualities = listOf(REFERENCE_PAIR))).placementAvailable)
+        assertFalse(pair.copy(config = prompt).placementAvailable)
+        val requested = pair.withQuality(PROMPT_EDIT)
         assertTrue(requested.copy(config = prompt).showPromptClip)
         assertTrue(requested.copy(config = prompt).placementAvailable)
         val legacy = requested.copy(config = prompt.copy(qualities = listOf("standard")))
@@ -65,6 +69,28 @@ class RigContractsTest {
         for (bad in listOf(quote().put("approvalToken", "bad"), quote().put("billedSeconds", 5), quote().put("currency", "USD"), quote().put("quality", "standard"))) {
             assertThrows(Exception::class.java) { RigQuote.fromJson(bad, request) }
         }
+    }
+
+    @Test fun plannedPairRequiresBoundedModelAndKnownReasonBeforeShowingItsOwnCustomerPrice() {
+        val pair = RigQuoteRequest.pair(listOf(RigSourceRef("dog-photo", "image"), RigSourceRef("orchestra", "video")),
+            "Replace every dog with the dog in A and preserve the movement from B.", 5)
+        fun response() = quote().put("quality", REFERENCE_PAIR).put("durationSeconds", 5).put("billedSeconds", 5)
+            .put("transferPolicy", TEMPORARY_TRANSFER).put("modelLabel", "Seedance 2.5").put("selectionReason", "compatible-inputs")
+        val verified = RigQuote.fromJson(response(), pair)
+        assertEquals(RigModelSelection("Seedance 2.5", "compatible-inputs"), verified.modelSelection)
+        assertEquals(150L, verified.priceCents)
+        assertNull(verified.providerEstimateUsdMicros)
+        assertEquals(pair.prompt, pair.toJson().getString("prompt"))
+        for (reason in listOf("specialist-motion", "scene-replacement", "comparative-quality", "price-among-suitable", "compatible-inputs")) {
+            assertEquals(reason, RigQuote.fromJson(response().put("selectionReason", reason), pair).modelSelection?.reason)
+        }
+        for (bad in listOf(response().put("selectionReason", "cheap-fallback"), response().put("modelLabel", "Fal USD 0.70"),
+            response().put("modelLabel", "https://private.example"), response().put("modelLabel", "bad\nlabel"),
+            response().apply { remove("selectionReason") }, response().apply { remove("modelLabel") })) {
+            assertThrows(Exception::class.java) { RigQuote.fromJson(bad, pair) }
+        }
+        // Historical explicit quotes are not silently assigned new metadata/model.
+        assertNull(RigQuote.fromJson(quote(), request).modelSelection)
     }
 
     @Test fun editRequiresTemporaryLinkConsentAndPreservesMotionMode() {

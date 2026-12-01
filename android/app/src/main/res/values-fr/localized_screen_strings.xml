@@ -90,6 +90,7 @@
     <string name="screen_pose_missing">Aucune posture claire n’a été détectée. Pour une vidéo de danse, choisissez une photo nette d’une personne visible de la tête aux pieds.</string>
     <string name="screen_pose_checking">Votre appareil vérifie la posture dans cette image…</string>
     <string name="screen_pose_unavailable">RIG n’a pas pu évaluer cette image. Vous pouvez continuer.</string>
+    <string name="screen_pose_small">La personne semble petite dans ce cadrage. Vous pouvez recadrer plus près en gardant la tête, les mains et les pieds dans le cadre.</string>
     <string name="screen_pose_title">Vérification de la photo pour la danse</string>
     <string name="screen_choose">Choisir</string>
     <string name="screen_change">Modifier</string>

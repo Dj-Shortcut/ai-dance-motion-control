@@ -25,15 +25,20 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return value
     }
 
-    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig {
-        val response = try {
-            api.get("/video-config?promptEdit=1", session)
-        } catch (error: RigApiException) {
-            // An earlier relay serves the same account's capabilities without the query.
-            if (error.status != 404) throw error
-            api.get("/video-config", session)
+    suspend fun videoConfig(session: NativeAuthSession = requireSession(), discoverPairs: Boolean = true): RigVideoConfig {
+        suspend fun legacy(): RigVideoConfig {
+            val response = try { api.get("/video-config?promptEdit=1", session) }
+            catch (error: RigApiException) {
+                // Older relays serve the same account without discovery queries.
+                if (error.status != 404) throw error
+                api.get("/video-config", session)
+            }
+            return RigVideoConfig.fromJson(response)
         }
-        return RigVideoConfig.fromJson(response)
+        if (!discoverPairs) return legacy()
+        val config = try { RigVideoConfig.fromJson(api.get("/video-config?referencePair=1", session)) }
+        catch (error: RigApiException) { if (error.status == 400 || error.status == 404) return legacy() else throw error }
+        return if (REFERENCE_PAIR in config.qualities || PROMPT_EDIT in config.qualities || !config.enabled) config else legacy()
     }
 
     suspend fun startPhotoOffer(session: NativeAuthSession): RigStartPhotoOffer {
@@ -63,8 +68,8 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return RigProviderBalance.fromJson(value)
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): String {
-        val result = api.upload(kind, file, durationSeconds, keepSound, session)
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): String {
+        val result = api.upload(kind, file, durationSeconds, keepSound, session, referencePair)
         val id = result.getString("id")
         require(RIG_ID.matches(id))
         // The current media service normalizes synchronously and exposes no
@@ -76,7 +81,7 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
 
     suspend fun quote(request: RigQuoteRequest, session: NativeAuthSession = requireSession()): RigQuote {
         check(store.pending(session.userId) == null) { "Controleer eerst je bestaande video. Zo betaal je niet per ongeluk twee keer." }
-        val config = videoConfig(session)
+        val config = videoConfig(session, discoverPairs = request.quality == REFERENCE_PAIR)
         check(config.enabled && request.quality in config.qualities) { "Dit videotype is momenteel niet beschikbaar." }
         val result = RigQuote.fromJson(api.post("/generation-quotes", request.toJson(), session), request, config.funding)
         api.checkSession(session)

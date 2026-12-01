@@ -358,6 +358,8 @@
     <string name="msg_api_preparation_balance">Buy RIG credit before preparing files.</string>
     <string name="msg_api_credit_review">Your credit is under review.</string>
     <string name="msg_api_preparation_limit">You’ve reached your file preparation limit. Try again later or contact support through Help.</string>
+    <string name="msg_api_preparation_day_limit">You’ve reached the daily file preparation limit. Try again tomorrow or contact support through Help.</string>
+    <string name="msg_api_preparation_lifetime_limit">The file preparation allowance for your credit is used up. Waiting won’t help: contact support through Help.</string>
     <string name="msg_api_preparation_unavailable">File preparation is temporarily unavailable.</string>
     <string name="msg_api_payment_test_denied">You don’t have access to the RIG payment test.</string>
     <string name="msg_api_payment_test_unavailable">The RIG payment test is temporarily unavailable.</string>
