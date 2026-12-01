@@ -239,3 +239,61 @@ test('unimplemented frame bindings and requests for original sound cannot become
       sources:[photo, photo],durationSeconds:6})).includes(model.klingO3));
   }
 });
+
+test('an account ceiling moves the choice to the best tier that can be sold, never to a refusal while one fits', () => {
+  const source = {...clip, durationSeconds: 13 - 1 / 30, fps: 30};
+  const sceneEditors = {klingEdit: true, recast: true};
+  const costs = {[model.kling4]: 3666000, [model.klingEdit]: 3666000, [model.recast]: 5850000};
+  const swap = {prompt: 'Vervang de persoon in de video door mij.', sources: [photo, source], durationSeconds: 13, prices: costs, sceneEditors};
+  const ranked = Object.fromEntries(referenceModelCandidates(swap).candidates.map(c => [c.model, c.qualityRank]));
+  assert.ok(ranked[model.recast] > ranked[model.klingEdit] && ranked[model.klingEdit] > ranked[model.kling4]);
+  // No ceiling, and a ceiling everything fits under, both keep the best tier.
+  assert.equal(selectReferenceModel(swap).model, model.recast);
+  assert.equal(selectReferenceModel({...swap, sellable: () => true}).model, model.recast);
+  // A ceiling below the best tier's estimate offers the next tier that fits.
+  const seen = [];
+  const under = limit => (id, estimate) => { seen.push([id, estimate]); return estimate <= limit; };
+  const next = selectReferenceModel({...swap, sellable: under(4000000)});
+  assert.equal(next.model, model.klingEdit);
+  assert.equal(next.estimateUsdMicros, 3666000);
+  assert.equal(next.selectionReason, 'scene-replacement');
+  assert.deepEqual(seen, [[model.recast, 5850000], [model.klingEdit, 3666000]], 'lower tiers are not consulted once one fits');
+  // The reason stays one the released apps already know.
+  const known = new Set(['specialist-motion', 'scene-replacement', 'comparative-quality', 'price-among-suitable', 'compatible-inputs']);
+  for (const limit of [1, 3666000, 4000000, 6000000]) assert.ok(known.has(selectReferenceModel({...swap, sellable: under(limit)}).selectionReason));
+  // Only the generic model fits: it is offered, with an honest reason.
+  const generic = selectReferenceModel({...swap, sellable: id => id === model.kling4});
+  assert.equal(generic.model, model.kling4);
+  assert.notEqual(generic.selectionReason, 'scene-replacement');
+  // Nothing fits: the original best choice comes back for the caller's limit check to refuse.
+  assert.deepEqual(selectReferenceModel({...swap, sellable: () => false}), selectReferenceModel(swap));
+  // Anything but an explicit true is not a permission.
+  for (const answer of [undefined, null, 1, 'yes', {}]) {
+    assert.deepEqual(selectReferenceModel({...swap, sellable: () => answer}), selectReferenceModel(swap));
+  }
+  assert.throws(() => selectReferenceModel({...swap, sellable: true}), TypeError);
+});
+
+test('a ceiling never hides a price outage in the best tier and never offers an unpriced lower tier', () => {
+  const source = {...clip, durationSeconds: 13 - 1 / 30, fps: 30};
+  const sceneEditors = {klingEdit: true, recast: true};
+  const swap = {prompt: 'Vervang de persoon in de video door mij.', sources: [photo, source], durationSeconds: 13, sceneEditors};
+  const pricingError = error => error?.code === 'reference_model_pricing_unavailable';
+  // Best tier unpriced: still blocked, with or without a ceiling.
+  for (const sellable of [undefined, () => true, () => false]) {
+    assert.throws(() => selectReferenceModel({...swap, prices: {[model.klingEdit]: 3666000, [model.kling4]: 3666000}, sellable}), pricingError);
+  }
+  // Best tier over the ceiling and the next tier unpriced: skip it, offer the priced tier below.
+  const lower = selectReferenceModel({...swap, prices: {[model.recast]: 5850000, [model.kling4]: 3666000}, sellable: (id, estimate) => estimate <= 4000000});
+  assert.equal(lower.model, model.kling4);
+  // Two models in the chosen tier within the ceiling: the cheaper one, as before.
+  const tied = {prompt: exactText, sources: [photo, clip], durationSeconds: 6, seedanceReviewedHashes};
+  const both = referenceModelCandidates(tied).candidates;
+  if (both.filter(c => c.qualityRank === Math.max(...both.map(x => x.qualityRank))).length === 1) {
+    const top = both.find(c => c.qualityRank === Math.max(...both.map(x => x.qualityRank))).model;
+    const other = both.find(c => c.model !== top).model;
+    const rates = {[top]: 5000000, [other]: 1000000};
+    assert.equal(selectReferenceModel({...tied, prices: rates}).model, top);
+    assert.equal(selectReferenceModel({...tied, prices: rates, sellable: (id, estimate) => estimate <= 2000000}).model, other);
+  }
+});
