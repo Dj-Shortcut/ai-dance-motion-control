@@ -17,6 +17,11 @@ const text = {
     confirm:'Confirmer avec votre appareil',explain:'Ajoutez ce mode de connexion à votre compte RIG actuel.',device:'Utilisez la clé d’accès de votre compte RIG actuel. Si vous n’en avez pas, configurez-la en consultant le prix d’une vidéo dans RIG Studio. La création de la vidéo commence uniquement après votre confirmation.',
     unavailable:'La connexion est temporairement indisponible. Réessayez plus tard.',retry:'La connexion a échoué. Recommencez depuis RIG.',signed:'Vous êtes déjà connecté. Vous pouvez ajouter un autre mode de connexion sous Modes de connexion.'},
 };
+const firstDeviceText = {
+  nl:{confirm:'Gebruik de passkey van je RIG-account. Heb je er nog geen?',title:'Passkey instellen',help:'Bevestig op dit apparaat met je vingerafdruk, gezicht of schermcode. Daarna kun je Google aan je bestaande RIG-account koppelen.',label:'Mijn RIG-passkey',failed:'Instellen is niet gelukt. Probeer opnieuw.',locked:'Voor dit account is al een passkey geregistreerd. Open de aanmeldmethoden of neem contact op met RIG.',back:'Aanmeldmethoden'},
+  en:{confirm:'Use the passkey for your RIG account. Need to create one?',title:'Set up a passkey',help:'Use your fingerprint, face, or screen lock on this device. Then you can link Google to your existing RIG account.',label:'My RIG passkey',failed:'Setup did not finish. Try again.',locked:'A passkey has already been registered for this account. Open sign-in methods or contact RIG.',back:'Sign-in methods'},
+  fr:{confirm:'Utilisez la clé d’accès de votre compte RIG. Vous n’en avez pas encore ?',title:'Créer une clé d’accès',help:'Confirmez avec votre empreinte, votre visage ou le code de cet appareil. Vous pourrez ensuite associer Google à votre compte RIG existant.',label:'Ma clé d’accès RIG',failed:'La configuration a échoué. Réessayez.',locked:'Une clé d’accès a déjà été enregistrée pour ce compte. Ouvrez les modes de connexion ou contactez RIG.',back:'Modes de connexion'}
+};
 const labels = {google:'Google',apple:'Apple'};
 const hashPattern = /^[a-f0-9]{64}$/;
 const userPattern = /^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -153,6 +158,11 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
   if (origin!==productionSite || env.RIG_SITES_PRODUCER_ORIGIN!==origin) return failure(404);
   const choices=enabledSocialProviders(env,{allowPilot:true});
   const {pilotUserId}=socialPolicy(env);
+  const pilotDevice=connectorPolicy(env).mode==='pilot';
+  const deviceCopy=firstDeviceText[lang];
+  const deviceLink='<a href="/auth/device">'+deviceCopy.title+'</a>';
+  const deviceHelp=pilotDevice ? deviceCopy.confirm+' '+deviceLink : t.device;
+  const deviceFailure=()=>page(lang,t.confirm,'<p>'+deviceHelp+'</p>'+backLink,403);
   const cookieHeader=req.headers.get('cookie');
   const cleanupPage=(userId,back)=>page(lang,t.logout,'<a id="rigSignedOut" data-user-id="'+userId+'" href="'+htmlEscape(back)+'">'+t.back+'</a><script src="/auth/signout-cleanup.js" defer></script>');
   if (path==='/auth/signed-out') {
@@ -234,6 +244,25 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (ctx) return signedAccount(ctx) ? redirect(back) : failure(403);
       return socialSignInPage(lang,choices,back);
     }
+    if (path==='/auth/device') {
+      if (req.method!=='GET' || url.search || !pilotDevice) return failure(404);
+      if (!hasHostedLogin(req)) {
+        // The methods page resolves direct sessions and pilot tickets. Only the
+        // original hosted identity may proceed to first-device registration.
+        if (readSocialSessionCookie(cookieHeader) || pilotBrowser) return redirect('/auth/methods');
+        return redirect('/signin-with-chatgpt?return_to='+encodeURIComponent(path));
+      }
+      const ctx=await lookup(()=>context(req,env,{requirePilotAccount:true}));
+      if (!pilotHost(ctx)) return failure(403);
+      const response=await ctx.request('/api/security');
+      if (!response.ok) return failure(503);
+      const status=await response.json();
+      if (status.configured===true && status.activeCredentialCount===1) return redirect('/auth/methods');
+      if (status.configured!==false || status.activeCredentialCount!==0) return failure(503);
+      const copy=firstDeviceText[lang];
+      return page(lang,copy.title,'<p>'+copy.help+'</p><button type="button" id="rigFirstDevice" data-user="'+ctx.userId+'" data-label="'+htmlEscape(copy.label)+'" data-failed="'+htmlEscape(copy.failed)+'" data-locked="'+htmlEscape(copy.locked)+'">'+copy.title+'</button>'+
+        '<p id="rigDeviceStatus" role="status"></p><a href="/auth/methods">'+copy.back+'</a><script src="/auth/link-proof.js" defer></script>');
+    }
     if (path==='/auth/methods' && req.method==='GET' && !url.search) {
       const ctx=await currentAccount();
       if (pilotUserId) {
@@ -245,7 +274,8 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       }
       if (!signedAccount(ctx)) return redirect('/auth/signin?return_to='+encodeURIComponent(path));
       const options=choices.map(p=>form('/auth/link/'+p,t.link+' '+labels[p],path)).join('');
-      return page(lang,t.methods,'<p>'+t.explain+'</p>'+options+form('/auth/signout',t.logout,'/')+backLink);
+      const device=pilotDevice ? '<p>'+deviceLink+'</p>' : '';
+      return page(lang,t.methods,'<p>'+t.explain+'</p>'+device+options+form('/auth/signout',t.logout,'/')+backLink);
     }
     const start=/^\/auth\/(start|link)\/(google|apple)$/.exec(path);
     if (start) {
@@ -295,23 +325,23 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       if (!linking || req.body !== null) return failure(403);
       try {
         const result=await lookup(()=>store('link-options',{provider:tx.provider,state:tx.state},ctx));
-        if (!result || typeof result !== 'object') return failure(403,t.device);
+        if (!result || typeof result !== 'object') return deviceFailure();
         return Response.json(result,{headers:commonHeaders});
-      } catch (error) { return error.status===503 ? failure(503) : failure(403,t.device); }
+      } catch (error) { return error.status===503 ? failure(503) : deviceFailure(); }
     }
     if (linking && req.method==='GET') {
       const proofForm='<form method="post" action="/auth/complete" id="rigLinkProof"><input type="hidden" name="verification"><button type="submit">'+
         t.confirm+'</button></form><script src="/auth/link-proof.js" defer></script>';
-      return page(lang,t.confirm,'<p>'+t.explain+'</p><p>'+t.device+'</p>'+proofForm+backLink);
+      return page(lang,t.confirm,'<p>'+t.explain+'</p><p>'+deviceHelp+'</p>'+proofForm+backLink);
     }
     if (!linking && req.method!=='GET') return failure(403);
     let proof;
     if (linking) {
       const params=await readForm(req,49152);
       const input=params.get('verification');
-      if (!exact(params,['verification']) || !input || new TextEncoder().encode(input).length>16384) return failure(403,t.device);
-      try { proof=JSON.parse(input); } catch { return failure(403,t.device); }
-      if (!proof || typeof proof!=='object' || Array.isArray(proof) || !Object.keys(proof).length) return failure(403,t.device);
+      if (!exact(params,['verification']) || !input || new TextEncoder().encode(input).length>16384) return deviceFailure();
+      try { proof=JSON.parse(input); } catch { return deviceFailure(); }
+      if (!proof || typeof proof!=='object' || Array.isArray(proof) || !Object.keys(proof).length) return deviceFailure();
     }
     const identity=await exchange(tx.provider,env,{code:tx.code,nonce:tx.nonce,verifier:tx.verifier,redirectUri:callback(tx.provider)});
     const payload={provider:tx.provider,issuer:identity.issuer,subject:identity.subject};
