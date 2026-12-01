@@ -54,6 +54,15 @@ export async function providerBillingRejection(response,{signal,userId,jobId}={}
 }
 export function isProviderBillingRejection(proof,{userId,jobId}={}){return Boolean(proof&&billingRejections.has(proof)&&proof.userId===userId&&proof.jobId===jobId);}
 
+const KLING_MOTION_PRO='fal-ai/kling-video/v3/pro/motion-control';
+const subjectMessageByModel=new Map([
+ [RECAST_MODEL,'None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.'],
+ [KLING_MOTION_PRO,'Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.']
+]);
+function reportedMissingSubject(model,message){
+ return typeof message==='string' && subjectMessageByModel.get(model)===message;
+}
+
 // Only trust a structured error on the direct queue submission or the owned
 // completed request's fixed result URL. Never persist Fal's echoed input or text.
 async function validationReason(response, {signal, requestId, allowInlineEcho, model}) {
@@ -62,7 +71,12 @@ async function validationReason(response, {signal, requestId, allowInlineEcho, m
  try {
   const body=await providerText(response,{signal,acceptedStatus:422,limit:allowInlineEcho===true?8*1024*1024:65536});
   const declared=response.headers.get('content-length');
-  if(declared!==null && Number(declared)!==new TextEncoder().encode(body).byteLength)return false;
+  // Fetch decodes these representations before exposing the body. On a polled
+  // result Content-Length still measures the compressed bytes on the wire.
+  // providerText enforces the size limit on both declared and decoded bytes.
+  const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
+  const decodedPoll=requestId!==undefined && ['gzip','br','deflate'].includes(encoding);
+  if(!decodedPoll && declared!==null && Number(declared)!==new TextEncoder().encode(body).byteLength)return false;
   data=JSON.parse(body);
  }catch{return false;}
  if(!data || typeof data!=='object' || Array.isArray(data))return false;
@@ -76,10 +90,10 @@ async function validationReason(response, {signal, requestId, allowInlineEcho, m
    typeof d.type==='string' && /^[a-z][a-z0-9_.]{0,79}$/.test(d.type) && typeof d.msg==='string' && d.msg.trim().length>0);
  if(!valid)return false;
  const reasons=entries.map(d=>{
-  if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && d.msg==='None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.')return 'provider_subject_not_detected';
+  if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
   if(d.type==='input_value_error' && d.loc.length===1){
    if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
-   if(model==='fal-ai/kling-video/v3/pro/motion-control' && d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
+   if(model===KLING_MOTION_PRO && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
   }
   return validationFailureCode(d);
  });
@@ -94,16 +108,18 @@ export async function providerInputValidation(response,options={}) {
 // A matching COMPLETED status establishes finality; a separate result read
 // can still provide the actionable reason. Never return free-form status text.
 export async function completedStatusFailure(status,{fetchResult,signal,requestId,allowInlineEcho,model}){
+ if(!ID.test(requestId||'') || status?.status!=='COMPLETED' || status.request_id!==requestId)return null;
  const typed=statusFailureCode(status.error_type);
  const errorTypePresent=typeof status.error_type==='string' && /^[a-z][a-z0-9_]{0,79}$/.test(status.error_type);
  if(!errorTypePresent && (typeof status.error!=='string' || !status.error.trim()))return null;
  if(typed && typed!=='provider_input_rejected')return typed;
+ const fallback=reportedMissingSubject(model,status.error)?'provider_subject_not_detected':typed || 'provider_failed';
  const deadline=AbortSignal.any([signal,AbortSignal.timeout(5000)]);
  try {
   const response=await fetchResult(deadline);
-  try {return await providerInputValidation(response,{signal:deadline,requestId,allowInlineEcho,model}) || typed || 'provider_failed';}
+  try {return await providerInputValidation(response,{signal:deadline,requestId,allowInlineEcho,model}) || fallback;}
   finally {if(!response.bodyUsed)void response.body?.cancel().catch(()=>{});}
- }catch{return typed || 'provider_failed';}
+ }catch{return fallback;}
 }
 
 const inputRejections=new WeakSet();

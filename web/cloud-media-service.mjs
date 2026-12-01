@@ -36,17 +36,44 @@ async function readBounded(body,signal){
  if(!body)throw Error('missing body');const r=body.getReader(),chunks=[];let size=0;
  try{while(true){if(signal.aborted)throw Error('timeout');const {done,value}=await raceDeadline(r.read(),signal);if(done)break;if(!(value instanceof Uint8Array))throw Error('invalid bytes');size+=value.length;if(size>MAX)throw Error('size limit');chunks.push(value)}if(size<16)throw Error('too small');const out=new Uint8Array(size);let at=0;for(const c of chunks){out.set(c,at);at+=c.length}return out}catch(e){void r.cancel().catch(()=>{});throw e}finally{try{r.releaseLock()}catch{}}
 }
-function imageDimensions(data){
+function cleanJpegFrame(data){
  if(data.length<16||data[0]!==255||data[1]!==216||data.at(-2)!==255||data.at(-1)!==217)throw Error('invalid jpeg');let pos=2,dimensions=null,scan=false,segments=0;
  while(pos+3<data.length){if(++segments>1024)throw Error('too many jpeg markers');if(data[pos++]!==255)throw Error('bad jpeg marker');while(data[pos]===255)pos++;const m=data[pos++];if(m===0xda){scan=true;break;}if(m===0xd9)break;if(m===0xd8||m===0x01||(m>=0xd0&&m<=0xd7))continue;if(pos+2>data.length)throw Error('bad jpeg');const n=data[pos]*256+data[pos+1];if(n<2||pos+n>data.length)throw Error('bad jpeg length');if(m===0xe1)throw Error('metadata not stripped');if([0xc0,0xc1,0xc2].includes(m)){if(dimensions||n<8)throw Error('invalid jpeg dimensions');dimensions={width:data[pos+5]*256+data[pos+6],height:data[pos+3]*256+data[pos+4]}}pos+=n;}
- if(!scan||!dimensions||dimensions.width<340||dimensions.height<340||dimensions.width>1280||dimensions.height>1280||dimensions.width/dimensions.height<0.4||dimensions.width/dimensions.height>2.5)throw Error('unsupported jpeg dimensions');return dimensions;
+ if(!scan||!dimensions||!dimensions.width||!dimensions.height)throw Error('missing jpeg frame');
+ return dimensions;
+}
+function imageDimensions(data){
+ const dimensions=cleanJpegFrame(data);
+ if(dimensions.width<340||dimensions.height<340||dimensions.width>1280||dimensions.height>1280||dimensions.width/dimensions.height<0.4||dimensions.width/dimensions.height>2.5)throw Error('unsupported jpeg dimensions');return dimensions;
 }
 async function normalizeImage(images,bytes,signal){
  if(!images||typeof images.input!=='function')throw Error('image binding missing');
+ // Android and Studio render their chosen frame to a JPEG with orientation
+ // baked into its pixels. A square resize box is unnecessary for those files.
+ // An EXIF-bearing original may rotate during decoding, so its encoded frame
+ // is not a safe source of display geometry.
+ let frame;
+ try { frame=cleanJpegFrame(bytes); } catch { /* Other inputs use the decoder's auto-orientation. */ }
+ let bounds={width:1280,height:1280};
+ if(frame){
+  const side=frame.width>=frame.height?'width':'height';
+  bounds={[side]:Math.min(frame[side],1280)};
+ }
  const stream=new ReadableStream({start(c){c.enqueue(bytes);c.close()}});
- const op=await raceDeadline(images.input(stream).transform({width:1280,height:1280,fit:'scale-down',metadata:'none'}).output({format:'image/jpeg',quality:90,anim:false}),signal);
+ const op=await raceDeadline(images.input(stream).transform({...bounds,fit:'scale-down',metadata:'none'}).output({format:'image/jpeg',quality:90,anim:false}),signal);
  const response=await raceDeadline(op.response(),signal);if(!response.ok||!/^image\/jpeg(?:;|$)/i.test(response.headers.get('content-type')||''))throw Error('image transform failed');
  const output=await readBounded(response.body,signal),dim=imageDimensions(output);
+ if(frame){
+  const longest=Math.max(frame.width,frame.height);
+  // A resampler may floor or ceil a fractional edge. Integral dimensions,
+  // especially an already prepared phone JPEG, must survive exactly.
+  for(const side of ['width','height']){
+   const ideal=longest<=1280?frame[side]:frame[side]*1280/longest;
+   if(dim[side]<Math.floor(ideal)||dim[side]>Math.ceil(ideal)){
+    const error=Error('Image frame changed');error.rigMediaSettled=true;throw error;
+   }
+  }
+ }
  return {bytes:output,mime:'image/jpeg',...dim,sha256:await hash(output)};
 }
 function videoMime(b){if(b.length>=12&&String.fromCharCode(...b.slice(4,8))==='ftyp')return 'video/mp4';if(b[0]===0x1a&&b[1]===0x45&&b[2]===0xdf&&b[3]===0xa3)return 'video/webm';throw Error('unsupported video')}
@@ -116,7 +143,12 @@ export function createCloudMediaService({secret,bucket,images,video,enabled=fals
   const normalize=u.pathname.match(/^\/v1\/normalize\/(image|video)$/);if(req.method!=='POST'||!normalize)return json(404,{error:'Niet gevonden.'});
   if(req.headers.get('content-type')!=='application/octet-stream')return json(415,{error:'Ongeldig bestandstype.'});const declared=req.headers.get('content-length');if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>MAX))return json(413,{error:'Bestand te groot.'});
   let key=null,wrote=false,dispatched=false,storageUncertain=false,phase='input',signal;
-  try{let settings={};if(normalize[1]==='video')settings=parseVideo(u);else if(u.search)throw Error('unexpected query');signal=AbortSignal.timeout(60000);const input=await readBounded(req.body,signal);if(declared!==null&&Number(declared)!==input.length)throw Error('invalid length');
+  try{let settings={};if(normalize[1]==='video')settings=parseVideo(u);else if(u.search)throw Error('unexpected query');
+   if(req.headers.has('X-Rig-Reference-Pair-Boundary')){
+    if(settings.durationSeconds!==27||req.headers.get('X-Rig-Reference-Pair-Boundary')!=='1')throw Error('invalid pair boundary');
+    settings.referencePairBoundary=true;
+   }
+   signal=AbortSignal.timeout(60000);const input=await readBounded(req.body,signal);if(declared!==null&&Number(declared)!==input.length)throw Error('invalid length');
    phase=normalize[1];dispatched=true;const output=normalize[1]==='image'?await normalizeImage(images,input,signal):await prepareVideo({input,mime:videoMime(input),...settings,signal,captureRejected:diagnostic||summary});dispatched=false;
    phase='storage';const id=crypto.randomUUID(),m={id,ownerId:owner,kind:normalize[1],mime:output.mime,sha256:output.sha256,size:output.bytes.length,width:output.width,height:output.height,expiresAt:Date.now()+24*60*60*1000,...(normalize[1]==='video'?{durationSeconds:output.durationSeconds,fps:output.fps}:{})};if(!validMeta(m,id,owner))throw Error('invalid media');key=`rig-inputs/${owner}/${id}`;
    wrote=true;storageUncertain=true;const saved=await raceDeadline(bucket.put(key,output.bytes,{onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:m.mime,cacheControl:'private, no-store'},customMetadata:{manifest:JSON.stringify(m)}}),signal);if(!saved){wrote=false;storageUncertain=false;throw Error('write failed')}storageUncertain=false;

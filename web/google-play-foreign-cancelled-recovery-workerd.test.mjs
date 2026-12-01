@@ -14,7 +14,9 @@ async function fixture({createdAt=OLD,initialError='state'}={}){
  const f=await googlePlayFulfillmentFixture();
  try{
   await f.db.prepare("UPDATE rig_payment_environment SET mode='test'").run();
-  await f.db.prepare('UPDATE rig_google_play_test_policy SET enabled=1,budget_credit_cents=500,allowed_users_json=?,expires_at=? WHERE id=1').bind(JSON.stringify([USER]),NOW+2*86400000).run();
+  // D1 checks the policy against wall time; simulated purchases still use their historical dates.
+  const policyExpiresAt = Math.max(Date.now(), NOW) + 2 * 86400000;
+  await f.db.prepare('UPDATE rig_google_play_test_policy SET enabled=1,budget_credit_cents=500,allowed_users_json=?,expires_at=? WHERE id=1').bind(JSON.stringify([USER]),policyExpiresAt).run();
   const key='fixture-legacy-license-hmac-not-real-secret',siteId='appgprj_fixture_rig';
   const accountId=await googlePlayAccountId({key,userId:USER,siteId,mode:'test'});
   const foreignAccount=await googlePlayAccountId({key,userId:OTHER,siteId,mode:'test'});

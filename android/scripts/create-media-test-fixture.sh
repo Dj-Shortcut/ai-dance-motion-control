@@ -14,3 +14,12 @@ ffmpeg -hide_banner -loglevel error \
   -f lavfi -i 'color=c=0x264337:s=320x480:r=15:d=23' \
   -c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart \
   -y "$(dirname -- "$fixture")/motion-23s.mp4"
+
+# A visible cut at 3 s exposes even one frame leaking beyond the selected end.
+ffmpeg -hide_banner -loglevel error \
+  -f lavfi -i 'color=red:s=480x480:r=30:d=6,drawbox=x=0:y=0:w=iw:h=ih:color=blue:t=fill:enable=gte(t\,3)' \
+  -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=6' \
+  -c:v libx264 -pix_fmt yuv420p -bf 0 -g 30 -preset ultrafast -c:a aac -shortest -movflags +faststart \
+  -y "$(dirname -- "$fixture")/reference-boundary-6s.mp4"
+ffmpeg -hide_banner -loglevel error -i "$(dirname -- "$fixture")/reference-boundary-6s.mp4" \
+  -map 0:v:0 -t 3 -c copy -movflags +faststart -y "$(dirname -- "$fixture")/reference-exact-3s.mp4"

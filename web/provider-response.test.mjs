@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {gzipSync} from 'node:zlib';
 import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection,historyConfirmsValidationFailure,providerSubmissionRejection,isProviderSubmissionRejection,completedStatusFailure} from './provider-response.mjs';
 
 test('provider metadata enforces a streaming byte limit and does not trust content-length',async()=>{
@@ -93,6 +95,7 @@ test('Fal validation fields are localized without storing quoted inputs, message
  const reason=async entries=>providerInputValidation(Response.json({detail:entries},{status:422}),{requestId:'accepted'});
  assert.equal(await reason([detail('content_policy_violation',['body','prompt'])]),'provider_content_policy');
  assert.equal(await reason([detail('new_error',['body','image_urls',0])]),'provider_image_rejected');
+ assert.equal(await reason([detail('new_error',['body','video_urls',1])]),'provider_video_rejected');
  assert.equal(await reason([detail('string_too_long',['body','prompt'])]),'provider_prompt_rejected');
  assert.equal(await reason([detail('input_value_error'),detail('image_too_large')]),'provider_image_too_large');
  assert.equal(await reason([detail('image_too_large'),{}]),false);
@@ -109,7 +112,49 @@ test('only an unaccepted, direct, well-formed Fal 422 provides proof tied to the
 });
 test('a timeout of RIG’s poll stays unresolved; a matching finished request can carry Fal’s own timeout reason',async()=>{
  const options={signal:AbortSignal.timeout(500),requestId:'accepted',fetchResult:async()=>{throw Error('Network timeout')}};
- assert.equal(await completedStatusFailure({error_type:'request_timeout'},options),'provider_timeout');
- assert.equal(await completedStatusFailure({error:'Reported failure'},options),'provider_failed');
- assert.equal(await completedStatusFailure({error_type:{}},options),null);
+ const done={status:'COMPLETED',request_id:options.requestId};
+ assert.equal(await completedStatusFailure({...done,error_type:'request_timeout'},options),'provider_timeout');
+ assert.equal(await completedStatusFailure({...done,error:'Reported failure'},options),'provider_failed');
+ assert.equal(await completedStatusFailure({...done,error_type:{}},options),null);
+});
+
+const klingMotion='fal-ai/kling-video/v3/pro/motion-control';
+const klingSubject='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.';
+const klingDetail={type:'input_value_error',loc:['body'],msg:klingSubject};
+
+test('a fetched gzip result keeps the exact reason, request identity and decompressed size limit',async()=>{
+ const requestId='accepted-kling',model=klingMotion;
+ const server=createServer((req,res)=>{
+  const error=req.url==='/oversize'?{...klingDetail,input:'A'.repeat(70000)}:klingDetail;
+  const direct=req.url==='/submission';
+  const output={...(!direct?{request_id:requestId}:{}),detail:[error]};
+  const bytes=gzipSync(JSON.stringify(output));
+  res.writeHead(422,{'Content-Type':'application/json','Content-Encoding':'gzip','Content-Length':bytes.length});
+  res.end(bytes);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const get=path=>fetch('http://127.0.0.1:'+server.address().port+path);
+ try{
+  const result=await get('/result');
+  assert.notEqual(Number(result.headers.get('content-length')),(await result.clone().arrayBuffer()).byteLength);
+  assert.equal(await providerInputValidation(result,{requestId,model}),'provider_subject_not_detected');
+  assert.equal(await providerInputValidation(await get('/result'),{requestId:'other',model}),false);
+  assert.equal(await providerInputValidation(await get('/oversize'),{requestId,model}),false);
+  assert.equal(await providerSubmissionRejection(await get('/submission'),{userId:'u',jobId:'job',model}),null);
+  const wrongLength=Response.json({detail:[klingDetail]},{status:422,headers:{'content-length':'1','content-encoding':'identity'}});
+  assert.equal(await providerInputValidation(wrongLength,{requestId,model}),false);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('a verified completed status can retain an exact model-specific reason when the result expires',async()=>{
+ const options={requestId:'accepted-kling',model:klingMotion,signal:AbortSignal.timeout(1000),fetchResult:async()=>new Response(null,{status:404})};
+ const status={status:'COMPLETED',request_id:options.requestId,error:klingSubject,error_type:'bad_request'};
+ assert.equal(await completedStatusFailure(status,options),'provider_subject_not_detected');
+ assert.equal(await completedStatusFailure({...status,error:klingSubject+' private details'},options),'provider_input_rejected');
+ assert.equal(await completedStatusFailure(status,{...options,model:'other/model'}),'provider_input_rejected');
+ for(const invalid of [{request_id:'different'},{request_id:undefined},{status:'IN_PROGRESS'}]){
+  assert.equal(await completedStatusFailure({...status,...invalid},options),null);
+ }
+ const structured={detail:[{type:'video_duration_too_short',loc:['body','video_url'],msg:'A more specific result'}]};
+ assert.equal(await completedStatusFailure(status,{...options,fetchResult:async()=>Response.json(structured,{status:422})}),'provider_video_too_short');
 });

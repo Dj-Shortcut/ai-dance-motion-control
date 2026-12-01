@@ -66,7 +66,7 @@ export async function authenticateProductionSites(req,env,options={}){
    const reservedBytes=preparationRequestBytes(req);
    if(reservedBytes===null||req.headers.has('content-length')&&reservedBytes>sitesRequestBodyLimit(path,req.method))return {deniedResponse:Response.json({error:'Ongeldige bestandsgrootte.'},{status:400,headers:{'cache-control':'no-store'}})};
    const budget=await createPreparationBudget(mapped.DB,{productionContext:options.productionContext}).reserve({userId,bytes:reservedBytes});
-   if(budget.state!=='reserved')return {deniedResponse:preparationDeniedResponse(budget.state)};
+   if(budget.state!=='reserved')return {deniedResponse:preparationDeniedResponse(budget.state,budget.scope)};
    preparationReservation=budget.reservation;
    lease=leaseFactory(mapped.DB);claim=await lease.acquire(userId);
    // Identity is already verified. A held/uncertain transformation lock must

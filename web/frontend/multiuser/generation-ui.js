@@ -15,8 +15,26 @@
   const mayShowPricePreview = () => ['credits','sponsored','owner-provider'].includes(window.rigVideoFunding)||privateTestOwner();
   const failureFinalized = data => ownerProvider(data)?data.finalizationConfirmed===true:data.refundConfirmed===true;
   const falTransferPolicy = 'fal-temporary-links-v1';
-  const falTransferNotice = 'Voor deze bewerking gebruikt Fal tijdelijke links voor je gekozen foto’s, bronvideo en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.';
-  const falRecastNotice = 'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.';
+  function transferNotice({pair,promptEdit,cleanup,recast,ownFal}) {
+    const service=ownFal||privateTestOwner()?'Fal':'de videodienst';
+    if(pair)return `Na je bevestiging ontvangt ${service} beide bestanden en je opdracht. Beide bestanden en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.`;
+    if(promptEdit)return `Na je bevestiging ontvangt ${service} je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.`;
+    const files=cleanup?'hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat':recast?'hoofdportret, bronvideo en resultaat':'gekozen foto’s, bronvideo en resultaat';
+    return `Voor deze bewerking gebruikt ${service} tijdelijke links voor je ${files} (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.`;
+  }
+  const selectionReasons = {
+    'specialist-motion': 'Dit model kan de beweging uit je video op het onderwerp van je foto toepassen.',
+    'scene-replacement': 'Dit model kan het onderwerp uit je ene bestand in de scène van je andere bestand plaatsen.',
+    'comparative-quality': 'Dit model scoorde hoger in een gepubliceerde test met een vergelijkbare opdracht.',
+    'price-among-suitable': 'Van de modellen die even geschikt bleken, heeft dit model de laagste geraamde prijs.',
+    'compatible-inputs': 'Dit model ondersteunt je opdracht, je beide bestanden en de gekozen duur.',
+  };
+  function selectionMessage(data) {
+    const label=data.modelLabel;
+    if(typeof label!=='string'||label.length>80||!/^\p{L}[\p{L}\d .()-]*$/u.test(label))throw Error('Het gekozen model kon niet worden bevestigd. Bekijk de prijs opnieuw.');
+    const reason=Object.hasOwn(selectionReasons,data.selectionReason)?selectionReasons[data.selectionReason]:selectionReasons['compatible-inputs'];
+    return 'Gekozen model: '+label+'. '+reason;
+  }
   let quote = null, active = false, recentId=null,recentState=null,ownerVerifying=false;
   let workflowIntent=null,cleanupModule=null,disposed=false,suspended=false,resumeRequested=false,confirmation=null,quoteWork=null;
   const loadCleanupModule=()=>cleanupModule??=(typeof window.rigLoadCleanupModule==='function'?window.rigLoadCleanupModule():import('/multiuser/cleanup-client.js')).catch(error=>{cleanupModule=null;throw error;});
@@ -75,21 +93,36 @@
       return 'De videodienst is tijdelijk niet beschikbaar.'+(data.refundConfirmed===true?' Je RIG-tegoed is teruggezet.':' Je RIG-tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.');
     }
     const reported=data.failureReason?.nl;
-    const reason=typeof reported==='string'&&reported.length<=500?reported:data.failureCode==='provider_input_unavailable'?'Fal kon je foto of video niet openen.':data.failureCode==='provider_subject_not_detected'?'Fal herkende geen duidelijk menselijk bovenlichaam op je foto.':null;
+    const processor=ownerProvider(data)?'Fal':'De videodienst';
+    let reason=null;
+    if(typeof reported==='string'&&reported.length<=500){
+      // An older server can still return the previous customer-facing wording.
+      reason=ownerProvider(data)?reported:reported.replace(/^Fal(?:\.ai)?\b/i,'De videodienst').replace(/\bFal(?:\.ai)?\b/gi,'de videodienst');
+    }else if(data.failureCode==='provider_input_unavailable'){
+      reason=processor+' kon je foto of video niet openen.';
+    }else if(data.failureCode==='provider_subject_not_detected'){
+      reason=processor+' herkende geen duidelijk menselijk bovenlichaam op je foto.';
+    }
     if(ownerProvider(data))return (reason||'De video kon niet worden gemaakt.')+(failureFinalized(data)?' De opdracht is afgesloten. De werkelijke Fal-kosten zie je op fal.ai.':' De opdracht wordt nog gecontroleerd. Start niet opnieuw.');
     return reason?reason+(data.refundConfirmed===true?' Je RIG-tegoed is teruggezet.':' Je RIG-tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.'):null;
   }
-  function showReviewedType(quality){const edit=quality==='edit-standard'||quality==='human-recast';el('quoteTitle').textContent=edit?'In de video':quality==='prompt-edit'?'Jouw opdracht':'Op je foto';el('confirmGeneration').textContent=window.rigVideoFunding==='credits'?'Bevestig video':quality==='prompt-edit'?'Bevestig video':edit?'Bevestig videobewerking':'Bevestig persoonsvideo';if(window.rigVideoFunding==='credits')window.rigCustomerVerification?.mount?.(el('quoteDialog'));else window.rigCustomerVerification?.hide?.();}
+  function showReviewedType(quality){const edit=quality==='edit-standard'||quality==='human-recast';el('quoteTitle').textContent=edit?'In de video':['reference-pair','prompt-edit'].includes(quality)?'Jouw opdracht':'Op je foto';el('confirmGeneration').textContent=window.rigVideoFunding==='credits'?'Bevestig video':['reference-pair','prompt-edit'].includes(quality)?'Bevestig video':edit?'Bevestig videobewerking':'Bevestig persoonsvideo';if(window.rigVideoFunding==='credits')window.rigCustomerVerification?.mount?.(el('quoteDialog'));else window.rigCustomerVerification?.hide?.();}
   async function call(path, options={}) {
     const response=await window.rigRequest(path,{credentials:'same-origin',cache:'no-store',...options});
-    let data; try { data=await response.json(); } catch { throw new Error('De dienst is momenteel niet beschikbaar.'); }
-    if (!response.ok) { const error=new Error(data.error || 'De dienst is momenteel niet beschikbaar.'); error.status=response.status;if([400,409].includes(response.status)&&data.code==='subject_rejected'&&data.generationStarted===false){error.code='subject_rejected';error.generationStarted=false;}if(response.status===428&&['security_setup_required','step_up_required','verification_invalid','verification_expired'].includes(data.code)){error.code=data.code;error.message=data.code==='security_setup_required'?'Stel eerst je passkey in. Bevestig daarna je video opnieuw.':'Je apparaatbevestiging is niet geldig of verlopen. Bevestig je video opnieuw.';}if(response.status===400&&data.code==='provider_limit_exceeded'&&typeof data.error==='string'&&data.error.length>0&&data.error.length<=300)error.code='provider_limit_exceeded';throw error; }
+    let data;
+    try { data=await response.json(); } catch { throw Object.assign(new Error('De dienst is momenteel niet beschikbaar.'),{status:response.status}); }
+    if(response.status===409&&data?.code==='generation_capacity'&&data.generationStarted===false){
+      throw Object.assign(new Error(data.error || 'RIG heeft momenteel onvoldoende capaciteit voor dit fragment.'),{status:409,code:data.code,generationStarted:false});
+    }
+    if (!response.ok) { const error=new Error(data.error || 'De dienst is momenteel niet beschikbaar.'); error.status=response.status;
+      if(response.status===402&&path==='/api/generation-quotes'&&data.code==='insufficient_credits'&&data.currency==='EUR'&&Number.isSafeInteger(data.priceCents)&&data.priceCents>0)error.message='Deze video kost '+currency(data.priceCents)+'. Je hebt onvoldoende RIG-tegoed. Kies een kortere video of voeg tegoed toe.';
+      if([400,409].includes(response.status)&&['subject_rejected','reference_photo_previously_rejected'].includes(data.code)&&data.generationStarted===false){error.code=data.code;error.generationStarted=false;}if(response.status===428&&['security_setup_required','step_up_required','verification_invalid','verification_expired'].includes(data.code)){error.code=data.code;error.message=data.code==='security_setup_required'?'Stel eerst je passkey in. Bevestig daarna je video opnieuw.':'Je apparaatbevestiging is niet geldig of verlopen. Bevestig je video opnieuw.';}if(response.status===400&&data.code==='provider_limit_exceeded'&&typeof data.error==='string'&&data.error.length>0&&data.error.length<=300)error.code='provider_limit_exceeded';throw error; }
     return data;
   }
   const delay = (ms,signal) => new Promise((resolve,reject)=>{let timer;const finish=()=>{signal?.removeEventListener('abort',abort);resolve();},abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(Error('De verwerking is onderbroken.'));};if(signal?.aborted)return abort();timer=setTimeout(finish,ms);signal?.addEventListener('abort',abort,{once:true});});
   async function upload(kind, blob, options={}) {
     if (!(blob instanceof Blob) || blob.size < 1 || blob.size > 16*1024*1024) throw new Error('Een bestand is leeg of groter dan 16 MB.');
-    const headers={'Content-Type':blob.type || 'application/octet-stream','X-Rig-Asset-Kind':kind};
+    const headers={'Content-Type':blob.type || 'application/octet-stream','X-Rig-Asset-Kind':options.referencePair&&kind==='video'&&options.duration===27?'reference-video':kind};
     if(kind==='video'){if(!Number.isInteger(options.duration)||options.duration<3||options.duration>(options.maxDuration??30))throw new Error('Kies een geldig fragment.');headers['X-Rig-Duration-Seconds']=String(options.duration);headers['X-Rig-Keep-Sound']=String(options.keepSound===true);}
     let data = await call('/api/assets',{method:'POST',headers,body:blob,signal:options.signal});
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(data.id || '')) throw new Error('Het bestand kon niet worden gecontroleerd.');
@@ -99,7 +132,7 @@
       if (data.id!==id) throw new Error('Het bestand kon niet worden gecontroleerd.');
     }
     if (data.status!=='ready' || data.kind && data.kind!==kind) throw new Error('Het bestand is nog niet klaar voor gebruik.');
-    return id;
+    return options.referencePair?data:id;
   }
   async function getQuote() {
     if(active||suspended||!lifecycleCurrent())return;clearQuotePortrait();if(window.rigScopedStorage.getItem('rig-generation-pending') || window.rigScopedStorage.getItem('rig-generation-job')){el('uploadDialog').close();el('quoteDialog').showModal();note('Er is al een opdracht gestart. Controleer eerst de status.');el('checkGeneration').hidden=false;return;}const media=window.rigPreparedMedia();if(!media){note('Bereid eerst je beelden voor.');return;}
@@ -110,7 +143,7 @@
     showReviewedType(media.quality);
     try {
       if(window.rigCanPriceSelection?.(media.quality)===false)throw new Error('Deze videobewerking is tijdelijk niet beschikbaar.');
-      const recast=media.quality==='human-recast',promptEdit=media.quality==='prompt-edit',edit=recast||promptEdit||media.quality==='edit-standard',bounded=invitation(),limit=(promptEdit?bounded?.promptEditMaxDurationSeconds:bounded?.maxDurationSeconds)??(edit&&!promptEdit?15:30),min=recast?6:3;
+      const pair=media.quality==='reference-pair',recast=media.quality==='human-recast',promptEdit=media.quality==='prompt-edit',edit=pair||recast||promptEdit||media.quality==='edit-standard',bounded=invitation(),limit=(promptEdit?bounded?.promptEditMaxDurationSeconds:bounded?.maxDurationSeconds)??(edit&&!promptEdit&&!pair?15:30),min=recast?6:3;
       if(bounded&&(bounded.remainingAttempts===0||media.trialToken&&bounded.remainingAttempts<2))throw new Error(bounded.remainingAttempts===0?'Je videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':'Je hebt nog één videopoging. Kies meteen je volledige fragment.');
       if(bounded&&(edit&&!promptEdit||media.face||media.angles.length))throw new Error('Deze uitnodiging gebruikt één foto, zonder close-up of extra hoeken.');
       if(bounded&&media.fullDraft&&media.fullDraft.selectedSeconds>limit)throw new Error('Kies voor deze uitnodiging een korter volledig fragment binnen je uitnodiging.');
@@ -126,18 +159,38 @@
       const cleanup=media.cleanup;
       if(cleanup){const module=await loadCleanupModule();if(!recast||!module.cleanupAllowed(window)||cleanup.version!=='owner-cleanup-v1'||cleanup.reviewed!==true||!/^[A-Za-z0-9_-]{1,100}$/.test(cleanup.sourceId||'')||!/^[A-Za-z0-9_-]{1,100}$/.test(cleanup.maskId||''))throw new Error('Controleer het masker opnieuw voor je de prijs bekijkt.');}
       const refs=media.assetRefs;
-      const imageId=refs?.imageId??await quoteUpload('image',media.image.blob),videoId=cleanup?cleanup.sourceId:refs?.videoId??await quoteUpload('video',media.video.blob,{duration:seconds,keepSound:media.keepSound,maxDuration:limit});
-      const faceId=media.face?(refs?.faceId??await quoteUpload('face',media.face)):null;
-      const angleIds=[];for(let i=0;i<media.angles.length;i++)angleIds.push(refs?.angleIds?.[i]??await quoteUpload('angle',media.angles[i]));
+      let request,imageId,videoId,faceId,angleIds=[];
+      if(pair){
+        if(!Array.isArray(media.sources)||media.sources.length!==2||media.sources.some(source=>!['image','video'].includes(source?.kind)))throw Error('Kies twee bronnen.');
+        const sources=[],videoDurations=[];
+        for(const source of media.sources){
+          const asset=source.id?source:await quoteUpload(source.kind,source.blob,{referencePair:true,duration:source.duration,keepSound:true,maxDuration:30});
+          if(source.kind==='video'){
+            if(!Number.isFinite(asset.durationSeconds)||asset.durationSeconds<3||asset.durationSeconds>30)throw Error('De duur van je voorbereide video kon niet worden gecontroleerd.');
+            videoDurations.push(asset.durationSeconds);
+          }
+          sources.push({id:asset.id,kind:source.kind});
+        }
+        if(videoDurations.length===2&&videoDurations[0]+videoDurations[1]>30){
+          const measured=videoDurations.map(n=>n.toLocaleString('nl-BE',{maximumFractionDigits:6})).join(' en ');
+          throw Error('Je voorbereide videofragmenten duren '+measured+' seconden. Kies een korter fragment zodat ze samen binnen 30 seconden blijven.');
+        }
+        request={quality:media.quality,sources,durationSeconds:seconds,prompt:media.prompt,transferPolicy:falTransferPolicy};
+      }else{
+        imageId=refs?.imageId??await quoteUpload('image',media.image.blob);
+        videoId=cleanup?cleanup.sourceId:refs?.videoId??await quoteUpload('video',media.video.blob,{duration:seconds,keepSound:media.keepSound,maxDuration:limit});
+        faceId=media.face?(refs?.faceId??await quoteUpload('face',media.face)):null;
+        for(let i=0;i<media.angles.length;i++)angleIds.push(refs?.angleIds?.[i]??await quoteUpload('angle',media.angles[i]));
+        request={imageId,videoId,faceId,angleIds,quality:media.quality,keepSound:media.keepSound,prompt:media.prompt,...(edit?{transferPolicy:falTransferPolicy}:{steadyCamera:media.steady}),...(cleanup?{cleanupMaskId:cleanup.maskId}:{})};
+      }
       if(window.rigPreparedMedia()!==media)throw new Error('Je instellingen zijn gewijzigd. Bereid je bestanden opnieuw voor.');
-      const request={imageId,videoId,faceId,angleIds,quality:media.quality,keepSound:media.keepSound,prompt:media.prompt,...(edit?{transferPolicy:falTransferPolicy}:{steadyCamera:media.steady}),...(cleanup?{cleanupMaskId:cleanup.maskId}:{})};
       const data=await quoteCall('/api/generation-quotes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(data.id||'')||!Number.isFinite(data.durationSeconds)||!Number.isInteger(data.billedSeconds)||data.billedSeconds!==Math.ceil(data.durationSeconds))throw new Error('De prijs kon niet worden bevestigd.');
       const ownFal=window.rigVideoFunding==='owner-provider';
       if(ownFal){
         if(window.rigVideoMode!=='live'||!ownerProvider(data)||data.providerCurrency!=='USD'||!Number.isSafeInteger(data.providerEstimateUsdMicros)||data.providerEstimateUsdMicros<1||data.durationSeconds<3||Object.hasOwn(data,'priceCents')||Object.hasOwn(data,'currency'))throw new Error('De Fal-raming kon niet worden bevestigd.');
       }else if(ownerProvider(data)||!Number.isSafeInteger(data.priceCents)||data.priceCents<1||data.currency!=='EUR')throw new Error('De prijs kon niet worden bevestigd.');
-      if((recast||promptEdit?data.quality!==media.quality:data.quality!==undefined&&data.quality!==media.quality)||data.durationSeconds>limit||recast&&data.durationSeconds<5)throw new Error('De prijs hoort niet bij je gekozen videobewerking.');
+      if(pair&&data.durationSeconds!==seconds||(pair||recast||promptEdit?data.quality!==media.quality:data.quality!==undefined&&data.quality!==media.quality)||data.durationSeconds>limit||recast&&data.durationSeconds<5)throw new Error('De prijs hoort niet bij je gekozen videobewerking.');
       if(edit&&data.transferPolicy!==falTransferPolicy||!edit&&data.transferPolicy!==undefined)throw new Error('De bestandsoverdracht kon niet worden bevestigd. Bereid je bestanden opnieuw voor.');
       if(cleanup?data.workflowVersion!=='rig-workflow-v2':data.workflowVersion==='rig-workflow-v2')throw new Error('De volledige verwerkingsprijs kon niet worden bevestigd. Bekijk opnieuw de prijs.');
       if(recast&&data.outputResolution!=='1080P')throw new Error('De 1080p-kwaliteit kon niet worden bevestigd. Vraag opnieuw de prijs op.');
@@ -173,6 +226,12 @@
         }
       }
       if(cleanup)note(el('quoteMessage').textContent+'\nDit is de totale raming voor tekst en overlays bijwerken en je persoon in de video plaatsen. Sluit RIG tijdens de lokale tussenstap niet af; je kunt een onderbroken opdracht later hervatten.');
+      if(pair&&media.trialToken){
+        const full=media.fullDurationSeconds;
+        if(!Number.isInteger(full)||full<=seconds||full>limit)throw Error('De lengte voor het vervolg klopt niet.');
+        const stored=await quoteCall('/api/video-drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trialQuoteId:data.id,quality:media.quality,fullDurationSeconds:full})});
+        if(stored.saved!==true||!Number.isSafeInteger(stored.expiresAt)||stored.expiresAt<=Date.now())throw Error('Je bronnen konden niet worden bewaard voor het vervolg.');
+      }
       if(media.trialToken&&media.fullDraft){
         const full=media.fullDraft;
         const reviewedMessage=el('quoteMessage').textContent;
@@ -188,8 +247,9 @@
         note(el('quoteMessage').textContent+'\nJe volledige gekozen fragment blijft maximaal 24 uur privé beschikbaar voor het vervolg.');
         if(cleanup)note(el('quoteMessage').textContent+'\nVoor de volledige versie controleer je het masker opnieuw.');
       }
+      if(pair)note(el('quoteMessage').textContent+'\n\n'+selectionMessage(data));
       if(recast){note(el('quoteMessage').textContent+'\nKwaliteit: '+data.outputResolution.toLowerCase()+'.');showQuotePortrait(media);}
-      if(edit)note(el('quoteMessage').textContent+'\n\n'+(promptEdit?'Na je bevestiging ontvangt Fal je gekozen foto, fragment en opdracht. De foto, de video en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.':cleanup?'Voor deze bewerking gebruikt Fal tijdelijke links voor je hoofdportret, bronvideo, masker, opgeschoonde clip en resultaat (24 uur). Iedereen met zo’n link kan die bestanden openen. Met ‘Bevestig videobewerking’ ga je daarmee akkoord.':recast?falRecastNotice:falTransferNotice));
+      if(edit)note(el('quoteMessage').textContent+'\n\n'+transferNotice({pair,promptEdit,cleanup,recast,ownFal}));
       el('confirmGeneration').hidden=false;
     } catch(error) { if(bindingCurrent(work.binding)&&!disposed){quote=null;clearQuotePortrait();note(work.abort.signal.aborted?'Het voorbereiden is onderbroken. Je video is niet gestart. Bekijk de prijs opnieuw.':error.message || 'De prijs kon niet worden berekend.');} }
     finally { if(quoteWork===work){quoteWork=null;if(!disposed&&bindingCurrent(work.binding)){setActive(false);el('confirmUpload').disabled=false;}else active=false;} }
@@ -253,18 +313,35 @@
         const reusable=window.rigPreparedMedia()===current.media&&current.funding===window.rigVideoFunding&&(typeof window.rigGenerationQuality!=='function'||window.rigGenerationQuality()===current.media.quality);
         quote=reusable?current:null;note(error.message);el('confirmGeneration').hidden=!reusable;el('checkGeneration').hidden=true;window.rigCustomerVerification?.mount?.(el('quoteDialog'));document.dispatchEvent(new CustomEvent('rig-generation-not-started'));return;
       }
-      if([400,409].includes(error.status)&&error.code==='subject_rejected'&&error.generationStarted===false){
+      if([400,409].includes(error.status)&&['subject_rejected','reference_photo_previously_rejected','generation_capacity'].includes(error.code)&&error.generationStarted===false){
         let pending;try{pending=JSON.parse(window.rigScopedStorage.getItem('rig-generation-pending'));}catch{}
         if(pending?.quoteId===current.id&&pending.idempotencyKey===requestId)window.rigScopedStorage.removeItem('rig-generation-pending');
-        note('Deze video is niet gestart: het gekozen videotype past niet bij je referentie. Kies zelf een passend videotype, bereid je beelden opnieuw voor en controleer de nieuwe prijs.');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;document.dispatchEvent(new CustomEvent('rig-generation-not-started'));
+        note(error.code!=='subject_rejected'?error.message:'Deze video is niet gestart: het gekozen videotype past niet bij je referentie. Kies zelf een passend videotype, bereid je beelden opnieuw voor en controleer de nieuwe prijs.');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;document.dispatchEvent(new CustomEvent('rig-generation-not-started'));
       }else{note(`${error.message || 'De opdrachtstatus is onbekend.'} Start niet opnieuw voordat de status is gecontroleerd.`);el('confirmGeneration').hidden=true;el('checkGeneration').hidden=false;}
     }
     finally{if(confirmation===attempt){confirmation=null;ownerVerifying=false;if(sessionCurrent()){setActive(false);refreshBalance();el('confirmGeneration').disabled=false;}else active=false;}}
   }
   async function follow(id,intent=null,{resumeWorkflow=true,fromHistory=false}={}) {
+    let temporaryFailures=0;
     for(let i=0;i<180;i++) {
       if(intent&&!intent.current())return;
-      const data=await call(`/api/generations/${encodeURIComponent(id)}`,intent?{signal:intent.abort.signal}:{});
+      let data;
+      try {
+        data=await call(`/api/generations/${encodeURIComponent(id)}`,intent?{signal:intent.abort.signal}:{});
+        temporaryFailures=0;
+      } catch(error) {
+        if(!lifecycleCurrent()||suspended||intent&&!intent.current())return;
+        const temporary=error.name==='TypeError'||error.name==='TimeoutError'||[408,500,502,503,504].includes(error.status);
+        if(!temporary)throw error;
+        if(++temporaryFailures>3){
+          el('checkGeneration').hidden=false;
+          note('De status is tijdelijk niet beschikbaar. Je kunt dezelfde opdracht later controleren.');
+          return;
+        }
+        note('De status is tijdelijk niet beschikbaar. RIG controleert je opdracht opnieuw…');
+        await delay(5000*2**(temporaryFailures-1),intent?.abort.signal);
+        continue;
+      }
       if(intent&&!intent.current())return;
       if(id===recentId)recentState=data.state;
       if(data.workflowVersion==='rig-workflow-v2'&&['awaiting_client_processing','ready_to_advance'].includes(data.state)){
@@ -295,6 +372,7 @@
       if(data.state==='failed'){
         document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id}}));
         const providerMessage=providerFailureMessage(data),finalized=failureFinalized(data);
+        if(finalized)refreshBalance();
         if(finalized&&window.rigScopedStorage.getItem('rig-generation-job')===id)window.rigScopedStorage.removeItem('rig-generation-job');
         el('checkGeneration').hidden=finalized&&!window.rigScopedStorage.getItem('rig-generation-job')&&!window.rigScopedStorage.getItem('rig-generation-pending');
         note(providerMessage||(finalized?'De video kon niet worden gemaakt. Je tegoed is teruggezet.':'De video kon niet worden gemaakt. Je tegoed wordt gecontroleerd.'));return;
@@ -371,7 +449,7 @@
       lastEstimateKey=key;lastEstimate=data;
       const checked=/^\d{4}-\d{2}-\d{2}$/.test(data.providerEstimate.rateCheckedOn||'')?` (tarief gecontroleerd op ${data.providerEstimate.rateCheckedOn})`:'';
       target.textContent=`fal.ai-raming: ${usd} · ${data.billedSeconds} s${checked}. De uiteindelijke fal-kost kan afwijken.`;target.hidden=false;
-    }catch(error){if(seq===estimateSequence){target.textContent=window.rigVideoFunding==='owner-provider'&&quality==='human-recast'&&error?.status===400&&error.code==='provider_limit_exceeded'?error.message:error?.status===429?'Te veel prijsaanvragen. Wacht even en probeer opnieuw.':['sponsored','credits'].includes(window.rigVideoFunding)?'De prijsraming is tijdelijk niet beschikbaar.':'De fal.ai-raming is tijdelijk niet beschikbaar.';target.hidden=false;}}
+    }catch(error){if(seq===estimateSequence){target.textContent=window.rigVideoFunding==='owner-provider'&&quality==='human-recast'&&error?.status===400&&error.code==='provider_limit_exceeded'?error.message:error?.status===429?'Te veel prijsaanvragen. Wacht even en probeer opnieuw.':window.rigVideoFunding==='owner-provider'||privateTestOwner()?'De fal.ai-raming is tijdelijk niet beschikbaar.':'De prijsraming is tijdelijk niet beschikbaar.';target.hidden=false;}}
   }
   function scheduleProviderEstimate(){
     const seq=++estimateSequence;

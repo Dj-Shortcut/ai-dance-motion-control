@@ -53,7 +53,7 @@ for(const failure of ['503','unknown409','network','timeout'])test(`a native ses
  const auth=createNativeSiteAuth({browser:w,fetchImpl:async(url,init)=>{
   const path=new URL(url).pathname;
   if(path==='/api/session'){sessionReads++;if(sessionState==='network')throw TypeError('Offline');if(sessionState==='timeout')throw new DOMException('Timed out','TimeoutError');if(sessionState==='503')return Response.json({error:'Temporary failure'},{status:503});if(sessionState==='unknown409')return Response.json({code:'unrelated_conflict'},{status:409});return Response.json({userId:alice});}
-  if(path==='/api/video-config?promptEdit=1')return Response.json({enabled:false});
+  if(path==='/api/video-config?referencePair=1')return Response.json({enabled:false});
   if(init.method==='POST')writes++;return Response.json({id:'owned-response'});
  }});
  const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
@@ -92,7 +92,7 @@ for(const path of ['/api/assets','/api/generations'])test(`an unknown post-write
 test('native boot reuses the studio, keeps native sign-in anchors and mounts the gift invitation',async()=>{
  const code='x'.repeat(43),{dom,w,d}=page('https://rig.example.chatgpt.site/#invite='+code),loaded=[],calls=[];
  let listener,disposed=false,generationDisposed=0;w.rigGenerationDispose=()=>{generationDisposed++;};
- const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:fn=>{listener=fn;return ()=>{};},dispose:()=>{disposed=true;},api:async(path)=>{calls.push(path);if(path==='/api/session')return Response.json({userId:alice});if(path==='/api/video-config?promptEdit=1')return Response.json({enabled:true,funding:'sponsored'});throw Error('unexpected request');}};
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:fn=>{listener=fn;return ()=>{};},dispose:()=>{disposed=true;},api:async(path)=>{calls.push(path);if(path==='/api/session')return Response.json({userId:alice});if(path==='/api/video-config?referencePair=1')return Response.json({enabled:true,funding:'sponsored'});throw Error('unexpected request');}};
  const started=await startNativeSiteApp({window:w,auth,loadScript:async name=>{loaded.push(name);}});
  try{
   assert.deepEqual(loaded,['media.js','app.js','flow.js','owner-security.js','customer-security.js','generation-ui.js','payments.js','owner-administration.js','finance.js']);assert.equal(w.rigNativeSite,true);assert.equal(w.rigVideoFunding,'sponsored');assert.equal(d.getElementById('rigStudio').hidden,false);
@@ -127,7 +127,7 @@ for(const remainingAttempts of [2,0])test(`native boot retains the bounded invit
  const {dom,w,d}=page(),loaded=[];
  const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose(){},api:async path=>{
   if(path==='/api/session')return Response.json({userId:alice});
-  if(path==='/api/video-config?promptEdit=1')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR',qualities:['standard','pro'],invitationLimits:{version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts,referenceImages:1,orientation:'image'}});
+  if(path==='/api/video-config?referencePair=1')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR',qualities:['standard','pro'],invitationLimits:{version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts,referenceImages:1,orientation:'image'}});
   throw Error('Unexpected request');
  }};
  const app=await startNativeSiteApp({window:w,auth,loadScript:async name=>loaded.push(name)});try{
@@ -242,7 +242,7 @@ test('a native quote without approval or beyond the gift budget cannot be confir
  const f=await quoteFixture({native:false,approval:false});
  try{assert.equal(f.d.getElementById('confirmGeneration').hidden,false);f.d.getElementById('confirmGeneration').click();await waitFor(()=>f.calls.some(([p])=>p==='/api/generations'));const body=JSON.parse(f.calls.find(([p])=>p==='/api/generations')[1].body);assert.equal(Object.hasOwn(body,'approvalToken'),false);assert.match(body.idempotencyKey,/^[a-f0-9-]{36}$/);}finally{f.dom.window.close();}
 });
-test('native credit dialog distinguishes the RIG allowance from a separate Fal balance without provider calls',async()=>{
+test('native credit dialog keeps provider information on the owner account',async()=>{
  for(const funding of ['sponsored','owner',undefined]){
  const {dom,w,d}=page('https://rig.example.chatgpt.site/?payment=return'),calls=[];
  try{
@@ -254,7 +254,7 @@ test('native credit dialog distinguishes the RIG allowance from a separate Fal b
   const explanation=d.getElementById('creditExplanation').textContent;
   if(funding==='sponsored'){assert.match(explanation,/betaalt niets.*maker betaalt/);assert.doesNotMatch(explanation,/je (echte )?fal-tegoed/i);}
   else if(funding==='owner')assert.match(explanation,/fictief RIG-testbudget.*Je echte fal-tegoed staat apart op fal\.ai/);
-  else assert.match(explanation,/RIG-testtegoed.*geen saldo van fal\.ai/);
+  else {assert.match(explanation,/RIG-testtegoed/);assert.doesNotMatch(explanation,/\bfal\b/i);}
   assert.equal(d.getElementById('packageList').children.length,0);assert.equal(d.getElementById('refreshPayment').hidden,true);assert.equal(d.getElementById('resumePayment').hidden,true);assert.equal(calls.every(path=>path==='/api/payments/balance'),true);
  }finally{dom.window.close();}
  }
@@ -280,7 +280,7 @@ async function creditScreen({balance=0,details={mode:'live',currency:'EUR',purch
 test('native live credits show exact euro price and open Mollie only after a package is chosen',async()=>{
  const f=await creditScreen({balance:100}),{d,calls,values,redirects}=f;
  try{
-  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();
+  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();assert.doesNotMatch(d.getElementById('creditExplanation').textContent,/\bfal\b|usd|\$/i);
   await waitFor(()=>d.getElementById('packageList').firstElementChild?.disabled===false);
   assert.match(d.getElementById('packageList').textContent,/5,00.*tegoed.*5,00/);assert.match(d.getElementById('creditsMessage').textContent,/veilig via Mollie/);assert.doesNotMatch(d.getElementById('creditsMessage').textContent,/testmodus/);
   assert.equal(calls.some(([path])=>path==='/api/payments/create'),false);d.getElementById('packageList').firstElementChild.click();await waitFor(()=>redirects.length===1);

@@ -45,6 +45,15 @@ test('a five-second selection can never accept an extra billable second from a s
  }
  for(const duration of [5.000001,5.011,5.09,4.899])await assert.rejects(transformAndVerifyVideo({...args(fixture(),async()=>metadata(duration)),durationSeconds:5}),error=>error.message==='Unverified transformed video'&&error.rigMediaSettled===true);
 });
+test('a 27s reference member leaves the three-second member its verified encoder allowance',async()=>{
+ const boundary=(f,duration,scoped=true)=>transformAndVerifyVideo({...args(f,async()=>({...valid,fps:30,frameCount:804,sampleDurationSeconds:26.8,durationSeconds:duration})),durationSeconds:27,referencePairBoundary:scoped});
+ for(const duration of [26.8,26.84,26.9]){
+  const f=fixture();assert.equal((await boundary(f,duration)).durationSeconds,duration);
+  assert.equal(f.trace[2][1].duration,'26.84s');
+ }
+ for(const duration of [26.799,26.901,27])await assert.rejects(boundary(fixture(),duration),/Unverified/);
+ const ordinary=fixture();assert.equal((await boundary(ordinary,26.98,false)).durationSeconds,26.98);assert.equal(ordinary.trace[2][1].duration,'26.94s');
+});
 test('unverified or inconsistent output is never accepted',async()=>{
  for(const bad of [{...valid,durationSeconds:2},{...valid,frameCount:89},{...valid,width:339},{...valid,codec:'vp9'},{...valid,hasAudio:true}])await assert.rejects(transformAndVerifyVideo(args(fixture(),async()=>bad)));
  for(const response of [new Response('oops',{status:500}),new Response('oops',{headers:{'content-type':'text/html'}}),new Response(new Uint8Array(16*1024*1024+1),{headers:{'content-type':'video/mp4','content-length':'1'}})])await assert.rejects(transformAndVerifyVideo(args(fixture(response))));

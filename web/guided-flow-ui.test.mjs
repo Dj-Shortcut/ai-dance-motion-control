@@ -35,7 +35,7 @@ function fixture({withGeneration=false,requirePromptEdit=false,canShare=false,qu
  w.rigRequest=async(path,options={})=>{
   calls.push([path,options]);let data;
   if(path.startsWith('/api/generation-intents/')&&path.endsWith('/reconcile')&&reconcileJob)data=reconcileJob;
-  else if(path==='/api/video-config?promptEdit=1'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
+  else if(path==='/api/video-config?referencePair=1'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
   else if(path==='/api/generations/recent')data={job:recentJob};
   else if(path==='/api/payments/balance')data={mode:'live',currency:'EUR',balance:5000};
   else if(path.startsWith('/api/estimate/fal?')){const query=new URL(path,w.location.origin).searchParams,seconds=Number(query.get('duration'));data={quality:query.get('quality'),durationSeconds:seconds,customerProposal:{currency:'EUR',priceCents:Math.ceil(seconds)*40,binding:false}};}
@@ -653,6 +653,80 @@ test('a prompt-led Site cannot price a new draft on stale capabilities or after 
   assert.equal(f.el('confirmBrief').disabled,true);
   await new Promise(resolve=>setTimeout(resolve,350));
   assert.ok(!f.calls.some(([path])=>path.startsWith('/api/estimate/fal')));
+  assert.deepEqual(writePaths(f),[]);
+ }finally{f.close();}
+});
+
+function choosePairPhoto(f,label,width,height){
+ const image=f.el('pairImage'+label);
+ Object.defineProperties(image,{
+  naturalWidth:{configurable:true,value:width},
+  naturalHeight:{configurable:true,value:height}
+ });
+ f.file('pairFile'+label,label+'.jpg','image/jpeg');
+ image.dispatchEvent(new f.w.Event('load'));
+}
+
+test('a pair photo must fit the prepared JPEG limits on selection and after cropping',()=>{
+ const f=fixture({requirePromptEdit:true,qualities:['reference-pair']});
+ try{
+  const media=f.w.rigMedia;
+  f.w.eval(source('media.js'));
+  const {dimensions,bounds}=f.w.rigMedia;
+  f.w.rigMedia={...media,dimensions,bounds};
+  f.el('prepare').click();
+  choosePairPhoto(f,'A',640,640);choosePairPhoto(f,'B',1800,600);
+  assert.equal(f.el('prepare').disabled,true);
+  assert.match(f.el('pairNameB').textContent,/uitsnede/);
+  assert.equal(f.el('pairNameA').textContent,'A.jpg');
+  f.el('flowAdvanced').open=true;f.el('pairCropB').click();
+  assert.equal(f.el('cropDialog').open,true);
+  assert.equal(f.el('applyCrop').disabled,true);
+  assert.match(f.el('cropError').textContent,/uitsnede/);
+  f.change('cropW',75,'input');
+  assert.equal(f.el('applyCrop').disabled,false);
+  f.el('applyCrop').click();
+  assert.equal(f.el('prepare').disabled,false);
+  assert.equal(f.el('pairNameB').textContent,'B.jpg');
+  f.el('pairCropB').click();f.change('cropW',100,'input');
+  assert.equal(f.el('applyCrop').disabled,true);
+  assert.match(f.el('cropError').textContent,/uitsnede/);
+  f.el('cropDialog').querySelector('.close').click();
+  assert.equal(f.el('prepare').disabled,false,'the last applied crop still fits');
+  choosePairPhoto(f,'A',700,1400);
+  assert.equal(f.el('prepare').disabled,false,'a portrait is a valid source A');
+  choosePairPhoto(f,'A',600,1800);
+  assert.equal(f.el('prepare').disabled,true);
+  assert.match(f.el('pairNameA').textContent,/uitsnede/);
+  choosePairPhoto(f,'B',2000,400);
+  assert.match(f.el('pairNameB').textContent,/340/,'downscaled short edge is smaller than 340');
+  assert.deepEqual(writePaths(f),[]);
+ }finally{f.close();}
+});
+
+for(const edited of [false,true])test('an availability change during a pair trial '+(edited?'preserves the newer user selection':'keeps the full-video offer'),async()=>{
+ const f=fixture({requirePromptEdit:true,qualities:['reference-pair']});
+ try{
+  f.el('prepare').click();
+  choosePairPhoto(f,'A',640,640);choosePairPhoto(f,'B',640,640);
+  f.el('prepare').click();f.el('prepare').click();
+  f.change('editPrompt','Gebruik de kleuren uit bron B.','input');
+  f.el('tryShortVideo').click();f.el('confirmBrief').click();
+  await settle(()=>!!f.w.rigPreparedMedia()?.trialToken);
+  const trialToken=f.w.rigPreparedMedia().trialToken;
+  const event=(name,detail)=>f.d.dispatchEvent(new f.w.CustomEvent(name,{detail}));
+  event('rig-generation-accepted',{id:'pair-job',trialToken,fromCurrent:true});
+  if(edited)f.change('pairOutput',12,'input');
+  const availability=qualities=>{f.w.rigVideoQualities=qualities;f.d.dispatchEvent(new f.w.Event('rig-video-availability'));};
+  availability([]);availability(['reference-pair']);
+  const completion={id:'pair-job',savedDraft:{available:true,quality:'reference-pair'}};
+  event('rig-generation-completed',completion);
+  assert.equal(!!completion.keepDraftView,edited);
+  if(!edited){
+   assert.equal(f.el('prepare').textContent,'Volledige versie maken');
+   availability([]);availability(['reference-pair']);
+   assert.equal(f.el('prepare').textContent,'Volledige versie maken');
+  }else assert.equal(f.el('pairOutput').value,'12');
   assert.deepEqual(writePaths(f),[]);
  }finally{f.close();}
 });

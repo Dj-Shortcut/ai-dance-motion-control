@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="customer_failed">The video could not be made. No further error details are available.</string>
+    <string name="customer_preparation_failed">RIG could not send this video request.</string>
+    <string name="customer_play_test_help">This purchase adds test credit to your test account, separate from your regular RIG credit.</string>
+    <string name="customer_temporary_links">I agree to temporary links for my photos, video clip and result for 24 hours. Anyone with a link can open the file it points to.</string>
+    <string name="customer_account_unavailable">Your account details are unavailable right now. Try again later.</string>
+    <string name="customer_device_prepare_failed">Your device could not prepare this clip. No video was started. Choose another video or crop.</string>
+    <string name="customer_temporary_links_confirm">Confirm the temporary file links for this video edit.</string>
+    <string name="customer_price_links_confirm">Confirm the price and temporary file links again.</string>
+    <string name="customer_request_record_failed">Your video request could not be recorded securely.</string>
+    <string name="customer_request_check">Your video request is unavailable or your account is being checked.</string>
+    <string name="customer_request_pending">Your video request is being checked. Do not start it again.</string>
+    <string name="customer_generation_not_sent">No video generation was started.</string>
+    <string name="customer_input_unavailable">Your photo or video could not be opened.</string>
+    <string name="customer_video_limit">This clip exceeds the limit per video. Choose a shorter clip.</string>
+    <string name="customer_price_limit">The price is unavailable or exceeds the test limit.</string>
+    <string name="customer_image_unreadable">Your photo could not be read.</string>
+    <string name="customer_image_too_small">Your photo’s dimensions are too small for this edit.</string>
+    <string name="customer_image_too_large">Your photo’s dimensions are too large for this edit.</string>
+    <string name="customer_face_not_detected">No face could be detected for this edit.</string>
+    <string name="customer_file_too_large">One of the files is too large for this edit.</string>
+    <string name="customer_image_format">This photo format is not supported.</string>
+    <string name="customer_video_format">This video format is not supported.</string>
+    <string name="customer_video_too_long">The clip is too long for this edit.</string>
+    <string name="customer_video_too_short">The clip is too short for this edit.</string>
+    <string name="customer_content_policy">This request was declined during the content safety check.</string>
+    <string name="customer_image_rejected">The photo was rejected. No further details are available.</string>
+    <string name="customer_video_rejected">The video clip was rejected. No further details are available.</string>
+    <string name="customer_prompt_rejected">The description was rejected. No further details are available.</string>
+    <string name="customer_input_rejected">The input was rejected. No further details are available.</string>
+    <string name="customer_timeout">Processing stopped because it timed out.</string>
+    <string name="customer_unavailable">Processing stopped because of a technical issue.</string>
+    <string name="customer_cancelled">The request was cancelled.</string>
+    <string name="customer_no_media">No video could be produced.</string>
+    <string name="customer_duration_mismatch">The returned video has a different duration from the clip you confirmed.</string>
+    <string name="customer_output_invalid">RIG could not play the returned video file.</string>
+</resources>

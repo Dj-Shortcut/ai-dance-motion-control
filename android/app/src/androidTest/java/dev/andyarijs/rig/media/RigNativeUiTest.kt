@@ -92,7 +92,7 @@ class RigNativeUiTest : DutchRigUiTest() {
             lateinit var model: RigViewModel
             compose.runOnUiThread { model = ViewModelProvider(compose.activity)[RigViewModel::class.java] }
             compose.waitUntil { !model.state.value.busy }
-            compose.runOnUiThread { model.step(1); model.select(Uri.fromFile(clip), "subject") }
+            compose.runOnUiThread { model.quality("pro"); model.step(1); model.select(Uri.fromFile(clip), "subject") }
             compose.waitUntil(30_000) { model.state.value.subject != null && !model.state.value.busy }
             lateinit var player: Player
             compose.waitUntil(30_000) {
@@ -130,9 +130,10 @@ class RigNativeUiTest : DutchRigUiTest() {
             compose.onNodeWithText("Maak een video").assertIsDisplayed()
             screenshot("native-01-start")
             compose.onNodeWithText("Maak een video").performClick()
+            compose.onNodeWithText("Kies je bestanden.").assertIsDisplayed()
+            // Resume a legacy motion draft that explicitly extracts a frame.
+            compose.runOnUiThread { model.quality("pro") }
             compose.onNodeWithText("Kies je beeld.").assertIsDisplayed()
-            // Selection uses the same real pipeline that the system picker invokes.
-            compose.runOnUiThread { model.quality("pro") } // Legacy motion draft.
             compose.runOnUiThread { model.select(Uri.fromFile(source), "subject") }
             compose.waitUntil(30_000) { model.state.value.subject != null && !model.state.value.busy }
             compose.runOnUiThread { model.frame(4000); model.select(Uri.fromFile(source), "motion") }
@@ -154,7 +155,7 @@ class RigNativeUiTest : DutchRigUiTest() {
             compose.onNodeWithText("Verder").performClick()
             compose.onNodeWithText("Waar gebeurt het?").assertIsDisplayed()
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Beeld laden…").fetchSemanticsNodes().isEmpty() }
-            compose.onNodeWithText("In de video").performClick()
+            compose.onNodeWithText("In de video").performScrollTo().assertIsDisplayed().performClick()
             compose.onNodeWithText("In de video").assertIsSelected()
             screenshot("native-04-placement")
             compose.onNodeWithText("Verder").performClick()
@@ -168,7 +169,9 @@ class RigNativeUiTest : DutchRigUiTest() {
             // A native activity recreation must not discard an in-memory draft.
             compose.activityRule.scenario.recreate()
             compose.waitForIdle()
-            compose.onNodeWithText("Maak het van jou.").assertIsDisplayed()
+            assertEquals(3, model.state.value.step)
+            assertTrue(model.state.value.prompt.startsWith("Neem de dansbewegingen"))
+            compose.onNodeWithText("Maak het van jou.").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Aanmelden en prijs bekijken").assertIsEnabled()
         } finally { source.delete() }
     }

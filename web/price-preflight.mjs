@@ -1,8 +1,10 @@
+import {referenceAdapter, referenceBilling, REFERENCE_MODEL_IDS} from './reference-model-adapters.mjs';
+import {REFERENCE_PAIR,REFERENCE_PAIR_MODEL} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_CATALOG_USD,PROMPT_EDIT_USD_MICROS_PER_SECOND} from './prompt-edit-contract.mjs';
 // Read-only provider connection check. Never accepts a caller-supplied URL or
 // model and never submits media or a generation. The calling Worker must first
 // authenticate the owner and apply a durable rate limit.
-import {RECAST_QUALITY,RECAST_MODEL,RECAST_RESOLUTION} from './recast-contract.mjs';
+import {RECAST_QUALITY,RECAST_MODEL,RECAST_BILLING} from './recast-contract.mjs';
 const MODELS = Object.freeze({
   standard: 'fal-ai/kling-video/v3/standard/motion-control',
   pro: 'fal-ai/kling-video/v3/pro/motion-control'
@@ -15,7 +17,7 @@ const PRICING = 'https://api.fal.ai/v1/models/pricing';
 // https://fal.ai/models/minimax/h3-max/recast (reviewed 2026-11-10).
 // Pin both observations as one explicit resolution-specific contract. A
 // changed API unit/rate requires review; never infer another model's billing.
-export const RECAST_BILLING=Object.freeze({id:'minimax-h3-max-recast-1080p-20261110',endpoint:RECAST_MODEL,resolution:RECAST_RESOLUTION,providerUnit:'units',providerUnitPrice:0.05,usdMicrosPerSecond:450000});
+export {RECAST_BILLING};
 export function recastPricePerSecond(value){
   const contract=value?.billingContracts?.[RECAST_QUALITY];
   if(value?.provider!=='fal'||value.currency!=='USD'||value.unit!=='second'||value.prices?.[RECAST_QUALITY]!==RECAST_BILLING.usdMicrosPerSecond/1e6||!contract||typeof contract!=='object'||Array.isArray(contract)||Object.keys(contract).length!==Object.keys(RECAST_BILLING).length||!Object.keys(RECAST_BILLING).every(key=>Object.hasOwn(contract,key)&&Object.is(contract[key],RECAST_BILLING[key])))throw Error('Recast billing unavailable');
@@ -48,11 +50,13 @@ async function smallJson(response) {
   return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
 }
 
-export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=false,includeRecast=false,includePromptEdit=false,quality}={}) {
+export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=false,includeRecast=false,includePromptEdit=false,includeReferencePair=false,quality,referenceModel}={}) {
   if (typeof key !== 'string' || !key || key.length > 1024 || /[\r\n]/.test(key)) throw Error('unavailable');
-  if (typeof includeEdit!=='boolean'||typeof includeRecast!=='boolean'||typeof includePromptEdit!=='boolean') throw Error('unavailable');
+  if (typeof includeEdit!=='boolean'||typeof includeRecast!=='boolean'||typeof includePromptEdit!=='boolean'||typeof includeReferencePair!=='boolean') throw Error('unavailable');
   const prices = {};
-  const allowed={...MODELS,...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includePromptEdit?{[PROMPT_EDIT]:PROMPT_EDIT_MODEL}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
+  const billingContracts = {};
+  if(referenceModel !== undefined && (!includeReferencePair || quality !== REFERENCE_PAIR || !referenceAdapter(referenceModel))) throw Error('unavailable');
+  const allowed={...MODELS,...(includeReferencePair?{[REFERENCE_PAIR]:referenceModel ?? REFERENCE_PAIR_MODEL}:{}),...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includePromptEdit?{[PROMPT_EDIT]:PROMPT_EDIT_MODEL}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
   if(quality!==undefined&&(typeof quality!=='string'||!Object.hasOwn(allowed,quality)))throw Error('unavailable');
   const models=quality===undefined?allowed:{[quality]:allowed[quality]};
   for (const [quality, endpoint] of Object.entries(models)) {
@@ -63,7 +67,10 @@ export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=fa
     const matches = Array.isArray(body?.prices) ? body.prices.filter(x => x?.endpoint_id === endpoint) : [];
     if (matches.length !== 1) throw Error('unavailable');
     const price = matches[0];
-    if(quality===PROMPT_EDIT){
+    if(quality===REFERENCE_PAIR){
+      billingContracts[REFERENCE_PAIR] = referenceBilling(endpoint,price);
+      if (endpoint === REFERENCE_MODEL_IDS.klingMotion || endpoint === REFERENCE_MODEL_IDS.dreamActor) prices[quality] = price.unit_price;
+    }else if(quality===PROMPT_EDIT){
       if(price.currency!=='USD'||!['second','seconds'].includes(price.unit)||price.unit_price!==PROMPT_EDIT_CATALOG_USD)throw Error('Prompt edit billing unavailable');
       prices[quality]=PROMPT_EDIT_USD_MICROS_PER_SECOND/1e6;
     }else if(quality===RECAST_QUALITY){
@@ -74,5 +81,6 @@ export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=fa
       prices[quality] = price.unit_price;
     }
   }
-  return {provider:'fal', currency:'USD', unit:'second', prices, estimateOnly:true,...(Object.hasOwn(prices,RECAST_QUALITY)?{billingContracts:{[RECAST_QUALITY]:{...RECAST_BILLING}}}:{})};
+  if(Object.hasOwn(prices,RECAST_QUALITY))billingContracts[RECAST_QUALITY]={...RECAST_BILLING};
+  return {provider:'fal', currency:'USD', unit:'second', prices, estimateOnly:true,...(Object.keys(billingContracts).length?{billingContracts}:{})};
 }

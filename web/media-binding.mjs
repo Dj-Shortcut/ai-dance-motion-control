@@ -25,7 +25,7 @@ async function boundedBody(response,signal){
   const out=new Uint8Array(size);let offset=0;for(const part of parts){out.set(part,offset);offset+=part.byteLength}expired(signal);return out;
  }catch(e){void reader.cancel().catch(()=>{});throw e}finally{try{reader.releaseLock()}catch{}}
 }
-export async function transformAndVerifyVideo({media,input,mime,durationSeconds,startSeconds=0,keepSound,inspect,signal,captureRejected=false}){
+export async function transformAndVerifyVideo({media,input,mime,durationSeconds,startSeconds=0,keepSound,inspect,signal,captureRejected=false,referencePairBoundary=false}){
  if(!media||typeof media.input!=='function'||typeof inspect!=='function'||!(input instanceof Uint8Array)||input.byteLength<16||input.byteLength>MAX||!supported.has(mime)||!Number.isInteger(durationSeconds)||durationSeconds<3||durationSeconds>30||!Number.isFinite(startSeconds)||startSeconds<0||startSeconds>3600||Math.abs(startSeconds*1000-Math.round(startSeconds*1000))>0.000001||typeof keepSound!=='boolean')throw Error('Invalid transformation dependencies or input');
  expired(signal);
  // Browser uploads default to an already-trimmed clip. Authenticated file
@@ -34,7 +34,12 @@ export async function transformAndVerifyVideo({media,input,mime,durationSeconds,
  // Leave a short encoding margin below an integer billing boundary. Frame
  // timing and an initial empty edit can otherwise turn a selected 5s into
  // 5.01s. Keep the verified measured duration; never round it down for price.
- const requestedDuration=durationSeconds===3?'3.08s':`${(durationSeconds-0.06).toFixed(2)}s`;
+ // In a 30-second pair the minimum clip can verify at up to 3.10s.
+ // Leave that time in the other clip, without changing other upload modes.
+ if(referencePairBoundary&&durationSeconds!==27)throw Error('Invalid pair boundary');
+ const maximum=referencePairBoundary?26.9:durationSeconds===3?3.1:durationSeconds;
+ const minimum=referencePairBoundary?26.8:Math.max(3,durationSeconds-0.1);
+ const requestedDuration=durationSeconds===3?'3.08s':`${(maximum-0.06).toFixed(2)}s`;
  const task=media.input(raw).transform({width:1280,height:1280,fit:'scale-down'}).output({mode:'video',time:`${startSeconds}s`,duration:requestedDuration,audio:keepSound}).response();
  const response=await raceDeadline(task,signal);expired(signal);
  const bytes=await boundedBody(response,signal);
@@ -42,7 +47,7 @@ export async function transformAndVerifyVideo({media,input,mime,durationSeconds,
  // transform has settled. An aborted inspection remains uncertain.
  try {
   const metadata=await raceDeadline(inspect(bytes,{signal}),signal);expired(signal);
-  if(!metadata||metadata.mime!=='video/mp4'||metadata.codec!=='h264'||!Number.isInteger(metadata.width)||!Number.isInteger(metadata.height)||metadata.width<340||metadata.height<340||metadata.width>1280||metadata.height>1280||!Number.isFinite(metadata.fps)||metadata.fps<20||metadata.fps>60||!Number.isInteger(metadata.frameCount)||!Number.isFinite(metadata.sampleDurationSeconds)||!Number.isFinite(metadata.durationSeconds)||Math.abs(metadata.frameCount/metadata.fps-metadata.sampleDurationSeconds)>0.000001||metadata.durationSeconds<metadata.sampleDurationSeconds||metadata.durationSeconds-metadata.sampleDurationSeconds>0.251001||metadata.durationSeconds<3||metadata.durationSeconds>30||Math.abs(metadata.durationSeconds-durationSeconds)>0.1||(durationSeconds>3&&metadata.durationSeconds>durationSeconds)||typeof metadata.hasAudio!=='boolean'||(!keepSound&&metadata.hasAudio))throw Error('Unverified transformed video');
+  if(!metadata||metadata.mime!=='video/mp4'||metadata.codec!=='h264'||!Number.isInteger(metadata.width)||!Number.isInteger(metadata.height)||metadata.width<340||metadata.height<340||metadata.width>1280||metadata.height>1280||!Number.isFinite(metadata.fps)||metadata.fps<20||metadata.fps>60||!Number.isInteger(metadata.frameCount)||!Number.isFinite(metadata.sampleDurationSeconds)||!Number.isFinite(metadata.durationSeconds)||Math.abs(metadata.frameCount/metadata.fps-metadata.sampleDurationSeconds)>0.000001||metadata.durationSeconds<metadata.sampleDurationSeconds||metadata.durationSeconds-metadata.sampleDurationSeconds>0.251001||metadata.durationSeconds<minimum||metadata.durationSeconds>maximum||typeof metadata.hasAudio!=='boolean'||(!keepSound&&metadata.hasAudio))throw Error('Unverified transformed video');
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));expired(signal);
   return {bytes,mime:'video/mp4',sha256:Array.from(hash,x=>x.toString(16).padStart(2,'0')).join(''),width:metadata.width,height:metadata.height,fps:metadata.fps,durationSeconds:metadata.durationSeconds};
  } catch (error) {

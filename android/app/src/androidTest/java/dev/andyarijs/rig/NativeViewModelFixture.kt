@@ -11,6 +11,7 @@ import dev.andyarijs.rig.billing.PlayStoreGateway
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -29,6 +30,7 @@ internal class NativeViewModelFixture(
     funding: String = "credits",
     qualities: List<String> = listOf("pro", "standard"),
     signedIn: Boolean = true,
+    legacyConfigOnly: Boolean = false,
     setupStore: (RigStore) -> Unit = {},
     beforeRead: (String) -> Unit = {},
     download: (Request) -> ByteArray? = { null },
@@ -37,6 +39,7 @@ internal class NativeViewModelFixture(
     startPhotoOffer: JSONObject? = null,
     playConfig: JSONObject = JSONObject().put("enabled", false),
     private val playGateway: PlayStoreGateway? = null,
+    private val credentialAssertion: dev.andyarijs.rig.security.CredentialAssertion? = null,
     balanceCents: () -> Long = { 500L },
     respond: (Request) -> Pair<Int, JSONObject>,
 ) : Closeable {
@@ -66,7 +69,8 @@ internal class NativeViewModelFixture(
         val (status, body) = when (request.url.encodedPath) {
             "/api/native/session" -> 200 to JSONObject().put("userId", store.session()?.userId).put("balanceCents", balanceCents())
                 .put("currency", "EUR").put("mode", "live").put("funding", funding)
-            "/api/native/video-config" -> 200 to JSONObject().put("enabled", true).put("funding", funding)
+            "/api/native/video-config" -> if (legacyConfigOnly && request.url.encodedQuery == "promptEdit=1")
+                404 to JSONObject() else 200 to JSONObject().put("enabled", true).put("funding", funding)
                 .put("qualities", JSONArray(qualities))
             "/api/native/payments/google-play/config" -> 200 to playConfig
             "/api/native/start-photo" -> if (request.method == "GET" && store.session() != null) {
@@ -89,13 +93,17 @@ internal class NativeViewModelFixture(
     fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     fun awaitState(predicate: (RigScreenState) -> Boolean): RigScreenState = runBlocking {
-        withTimeout(30_000) { model.state.first(predicate) }
+        try { withTimeout(30_000) { model.state.first(predicate) } }
+        catch (e: TimeoutCancellationException) {
+            val state = model.state.value
+            throw AssertionError("State wait timed out: step=${state.step}, quality=${state.quality}, busy=${state.busy}, stage=${state.stage}, error=${state.error}, quote=${state.quote != null}, job=${state.job?.state}, result=${state.result != null}", e)
+        }
     }
 
     fun recreate() {
         onMain {
             if (::model.isInitialized) disposeModel()
-            model = RigViewModel(app, repository, assessPhoto, playGateway)
+            model = RigViewModel(app, repository, assessPhoto, playGateway, credentialAssertion)
         }
         val expectedUser = store.session()?.userId
         awaitState { it.session?.userId == expectedUser && !it.busy }

@@ -62,6 +62,17 @@ class RecastRecoveryTest {
         assertNull(store.read("recast-recovery-owner"))
     }
 
+    @Test fun mixedPairRecoversTheSingleImageWithoutProhibitingAnotherModel() {
+        for (reason in listOf("provider_subject_not_detected", "provider_image_rejected", "provider_video_rejected")) {
+            recovery.remember("owner", reason, "source-B", JSONObject().put("quality", REFERENCE_PAIR)
+                .put("referenceSlot", 1), ref, digest)
+            val failed = job(reason, "failed", reason)
+            recovery.record("owner", reason, failed)
+            assertEquals(reason != "provider_video_rejected", recovery.rejectedJob("owner", failed) != null)
+            assertFalse(recovery.rejects("owner", failed.id, digest))
+        }
+    }
+
     @Test fun otherProviderFailuresAndCompletedJobsDoNotBlockTheImage() {
         for ((state, reason) in listOf("failed" to "provider_input_unavailable", "completed" to "")) {
             save()

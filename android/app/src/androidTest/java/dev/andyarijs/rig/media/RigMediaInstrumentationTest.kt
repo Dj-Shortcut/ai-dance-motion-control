@@ -196,6 +196,35 @@ class RigMediaInstrumentationTest {
         } finally { sourceFile.delete() }
     }
 
+    @Test fun pairThreeSecondsKeepsTheLastSelectedFrameAndNeverTheNextFrame(): Unit = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        for ((fixture, start, red) in listOf(
+            Triple("reference-exact-3s.mp4", 0L, true),
+            Triple("reference-boundary-6s.mp4", 0L, true),
+            Triple("reference-boundary-6s.mp4", 3000L, false),
+        )) {
+            val sourceFile = File.createTempFile("pair-boundary", ".mp4", context.cacheDir)
+            try {
+                instrumentation.context.assets.open(fixture).use { input -> sourceFile.outputStream().use { input.copyTo(it) } }
+                val source = preparer.inspect(Uri.fromFile(sourceFile))
+                if (fixture == "reference-exact-3s.mp4") assertEquals(3000L, source.durationMs)
+                RigMediaLimits.requireMotionLength(source.durationMs, "reference-pair")
+                val clip = preparer.prepareMotion(source, start, 3, referencePair = true)
+                val encoded = preparer.inspect(Uri.fromFile(clip.file))
+                assertTrue("Missing private normalization padding: ${encoded.durationMs}", encoded.durationMs in 3080..3230)
+                assertEquals(source.hasAudio, encoded.hasAudio)
+                for (time in listOf(100L, 2930L, 3080L)) {
+                    val frame = preparer.previewBitmap(encoded, time, maxSide = 64)
+                    try {
+                        val pixel = frame.getPixel(frame.width / 2, frame.height / 2)
+                        val difference = android.graphics.Color.red(pixel) - android.graphics.Color.blue(pixel)
+                        assertTrue("Wrong frame at ${time}ms for ${fixture}, offset ${start}ms", if (red) difference > 100 else difference < -100)
+                    } finally { frame.recycle() }
+                }
+            } finally { sourceFile.delete() }
+        }
+    }
+
     @Test fun hugeIkMp4SourceStaysLocalAndOnlyChosenFrameAndSixSecondsArePrepared(): Unit = runBlocking {
         val path = InstrumentationRegistry.getArguments().getString("rigSourceVideoPath")
         assumeTrue("Pass -e rigSourceVideoPath pointing to a device copy of ik.mp4 to run the real large-phone-video check.", path != null)

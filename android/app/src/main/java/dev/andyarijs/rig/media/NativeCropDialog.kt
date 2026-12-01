@@ -3,6 +3,8 @@ package dev.andyarijs.rig.media
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,7 @@ fun NativeCropDialog(
     onApply: (NormalizedCrop) -> Unit
 ) {
     val context = LocalContext.current
+    val maxPreviewHeight = minOf(430.dp, LocalConfiguration.current.screenHeightDp.dp / 2)
     var bitmap by remember(source.uri, framePositionMs) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(source.uri, framePositionMs) { mutableStateOf(false) }
     var crop by remember(source.uri, initialCrop) { mutableStateOf(initialCrop) }
@@ -83,7 +87,7 @@ fun NativeCropDialog(
         onDismissRequest = onDismiss,
         title = { Text(rigString(R.string.screen_crop_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     failed -> Text(rigString(R.string.screen_open_frame_failed), color = MaterialTheme.colorScheme.error)
                     bitmap == null -> CircularProgressIndicator()
@@ -91,7 +95,7 @@ fun NativeCropDialog(
                         Text(rigString(R.string.screen_crop_help), style = MaterialTheme.typography.bodySmall)
                         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val aspect = bitmap!!.width.toFloat() / bitmap!!.height
-                            val height = minOf(maxWidth / aspect, 430.dp)
+                            val height = minOf(maxWidth / aspect, maxPreviewHeight)
                             CropCanvas(bitmap!!, crop, { if (!findingPortrait) { crop = it; noSuggestion = false } }, Modifier.width(height * aspect).height(height))
                         }
                     }
