@@ -56,6 +56,12 @@ test('production commerce accepts signed service logins and links a separately a
   const login = await signed('session',provider);
   assert.equal(login.status,201); assert.equal(login.headers.get('cache-control'),'no-store');
   const first = await login.json();
+  const exchangeState=randomBytes(32).toString('base64url');
+  const consumed=await signed('consume-exchange',{state:exchangeState});
+  assert.equal(consumed.status,201);assert.deepEqual(await consumed.json(),{consumed:true});
+  const replay=await signed('consume-exchange',{state:exchangeState});
+  assert.equal(replay.status,409);assert.equal((await replay.json()).error,'oauth_transaction_used');
+  assert.equal((await signed('consume-exchange',{state:randomBytes(32).toString('base64url')},'signed-in-user')).status,403);
   const {token,...descriptor} = first;
   assert.deepEqual(await (await signed('resolve',{token})).json(),descriptor);
   assert.equal(await db.prepare('SELECT COUNT(*) FROM rig_sites_identities').first('COUNT(*)'),1);

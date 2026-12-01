@@ -17,8 +17,8 @@ const token='rig_social_'+randomSocialToken();
 const submittedCode='code-test-private';
 const native='/native/signin?flow=2&challenge='+randomSocialToken()+'&state='+randomSocialToken();
 const claude='/connect/authorize?'+new URLSearchParams({client_id:'test-client',redirect_uri:'https://claude.ai/api/mcp/auth_callback',state:randomSocialToken(),code_challenge:randomSocialToken()});
-function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=false,contextUnavailable=false,revokeId=null}={}) {
-  const cookies=new Map(),calls=[], issued=new Set();
+function fixture({ctx=null,environment=env,storeUnavailable=false,exchangeRejected=false,conflicting=false,contextUnavailable=false,revokeId=null}={}) {
+  const cookies=new Map(),calls=[], issued=new Set(),consumed=new Set();
   const f={ctx,calls,cookies,environment, lastAuth:null,
     header(){return [...cookies].map(([k,v])=>k+'='+v).join('; ');},
     async api(path,{method='GET',headers={},form,body,apply=true,cookieHeader,originHeader=method==='POST'?origin:null}={}) {
@@ -35,6 +35,10 @@ function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=fa
         if(storeUnavailable)throw Object.assign(Error('Service unavailable.'),{status:503});
         if(action==='link-options')return {publicKey:{challenge:'fixture-challenge'}};
         if(action==='revoke')return {revoked:true,...revokeId&&{userId:revokeId}};
+        if(action==='consume-exchange'){
+          if(consumed.has(data.state))throw Object.assign(Error('Transaction already used.'),{status:409});
+          consumed.add(data.state);return {consumed:true};
+        }
         assert.equal(action,'session');
         if(context && data.verification?.id!=='valid-passkey')throw Error('device rejected');
         return {userId:(context??account).userId,subjectHash:(context??account).subjectHash,...(context?{linked:true}:{token})};
@@ -43,8 +47,10 @@ function fixture({ctx=null,environment=env,storeUnavailable=false,conflicting=fa
       },exchange:async(provider,_,values)=>{
         assert.equal(values.code,submittedCode); assert.equal(values.nonce,f.lastAuth.nonce);
         assert.equal(values.verifier,f.lastAuth.verifier);assert.equal(values.redirectUri,origin+'/auth/callback/'+provider);
+        calls.push({action:'provider-exchange'});
+        if(exchangeRejected)throw Error('invalid provider code');
         if(issued.has(values.code))throw Error('code already used');
-        issued.add(values.code); calls.push({action:'exchange'});
+        issued.add(values.code);
         return {issuer:provider==='google'?'https://accounts.google.com':'https://appleid.apple.com',subject:'provider-subject'};
       }});
       if(!result) return null;
@@ -101,13 +107,24 @@ for (const [provider,back] of [['apple',native],['google',claude]]) {
     const previous=f.header();
     const finish=await f.api('/auth/complete');
     assert.equal(finish.status,303);assert.equal(finish.headers.get('location'),back);assert.equal(readSocialSessionCookie(f.header()),token);
-    assert.deepEqual(f.calls.map(c=>c.action),['exchange','session']);
-    const create=f.calls[1];assert.equal(create.context,null);
+    assert.deepEqual(f.calls.map(c=>c.action),['consume-exchange','provider-exchange','session']);
+    const create=f.calls[2];assert.equal(create.context,null);
     assert.deepEqual(Object.keys(create.data).sort(),['issuer','provider','subject']);
-    assert.equal((await f.api('/auth/complete',{cookieHeader:previous})).status,400);
+    assert.equal((await f.api('/auth/complete',{cookieHeader:previous})).status,409);
+    assert.equal(f.calls.filter(c=>c.action==='provider-exchange').length,1);
     assert.equal(f.calls.filter(c=>c.action==='session').length,1);
   });
 }
+
+test('an invalid provider code consumes its exchange ticket before the outbound request',async()=>{
+  const f=fixture({exchangeRejected:true});
+  await f.start('google');await f.callback('google');
+  const completion=f.header();
+  assert.equal((await f.api('/auth/complete',{cookieHeader:completion})).status,400);
+  assert.equal((await f.api('/auth/complete',{cookieHeader:completion})).status,409);
+  assert.equal(f.calls.filter(c=>c.action==='provider-exchange').length,1);
+  assert.equal(f.calls.filter(c=>c.action==='session').length,0);
+});
 
 test('linking is deliberate, bound to the original signed-in account and requires its fresh device proof',async()=>{
   const f=fixture({ctx:account});
