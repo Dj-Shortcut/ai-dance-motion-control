@@ -296,3 +296,13 @@ test('pilot policy keeps public choices empty, requires one normal RIG id and ig
   assert.equal((await f.callback('google')).status,400);
   assert.deepEqual(f.calls,[]);
 });
+
+test('public sign-in never offers first-device pilot registration, even with a mismatched connector flag',async()=>{
+  for (const connectorMode of ['yes','pilot','no']) {
+    const f=fixture({ctx:account,environment:{...env,RIG_CONNECTOR_ENABLED:connectorMode}});
+    assert.equal((await f.api('/auth/device')).status,404);
+    const methods=await f.api('/auth/methods');
+    assert.equal(methods.status,200);
+    assert.doesNotMatch(await methods.text(),/href="\/auth\/device"/);
+  }
+});

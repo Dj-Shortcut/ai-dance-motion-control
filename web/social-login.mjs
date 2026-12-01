@@ -246,8 +246,12 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
     }
     if (path==='/auth/device') {
       if (req.method!=='GET' || url.search || !pilotDevice) return failure(404);
-      if (!hasHostedLogin(req)) return readSocialSessionCookie(cookieHeader) || pilotBrowser
-        ? failure(403) : redirect('/signin-with-chatgpt?return_to='+encodeURIComponent(path));
+      if (!hasHostedLogin(req)) {
+        // The methods page resolves direct sessions and pilot tickets. Only the
+        // original hosted identity may proceed to first-device registration.
+        if (readSocialSessionCookie(cookieHeader) || pilotBrowser) return redirect('/auth/methods');
+        return redirect('/signin-with-chatgpt?return_to='+encodeURIComponent(path));
+      }
       const ctx=await lookup(()=>context(req,env,{requirePilotAccount:true}));
       if (!pilotHost(ctx)) return failure(403);
       const response=await ctx.request('/api/security');
