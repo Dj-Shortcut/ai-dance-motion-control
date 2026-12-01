@@ -358,6 +358,8 @@
     <string name="msg_api_preparation_balance">Achetez du crédit RIG avant de préparer vos fichiers.</string>
     <string name="msg_api_credit_review">Votre crédit est en cours de vérification.</string>
     <string name="msg_api_preparation_limit">Vous avez atteint votre limite de préparation de fichiers. Réessayez plus tard ou contactez le support depuis la rubrique d’aide.</string>
+    <string name="msg_api_preparation_day_limit">La limite quotidienne de préparation de fichiers est atteinte. Réessayez demain ou contactez le support depuis la rubrique d’aide.</string>
+    <string name="msg_api_preparation_lifetime_limit">L’espace de préparation de fichiers lié à votre crédit est épuisé. Attendre ne sert à rien : contactez le support depuis la rubrique d’aide.</string>
     <string name="msg_api_preparation_unavailable">La préparation des fichiers est temporairement indisponible.</string>
     <string name="msg_api_payment_test_denied">Vous n’avez pas accès au test de paiement RIG.</string>
     <string name="msg_api_payment_test_unavailable">Le test de paiement RIG est temporairement indisponible.</string>

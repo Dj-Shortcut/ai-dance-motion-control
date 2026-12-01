@@ -359,6 +359,8 @@
     <string name="msg_api_preparation_balance">Koop eerst RIG-tegoed om bestanden voor te bereiden.</string>
     <string name="msg_api_credit_review">Je tegoed wordt gecontroleerd.</string>
     <string name="msg_api_preparation_limit">Je limiet voor bestandsvoorbereiding is bereikt. Probeer later opnieuw of neem contact op via Hulp.</string>
+    <string name="msg_api_preparation_day_limit">De daglimiet voor bestandsvoorbereiding is bereikt. Probeer het morgen opnieuw of neem contact op via Hulp.</string>
+    <string name="msg_api_preparation_lifetime_limit">De ruimte voor bestandsvoorbereiding bij je tegoed is opgebruikt. Wachten helpt niet: neem contact op via Hulp.</string>
     <string name="msg_api_preparation_unavailable">Bestandsvoorbereiding is tijdelijk niet beschikbaar.</string>
     <string name="msg_api_payment_test_denied">Geen toegang tot de RIG-betaaltest.</string>
     <string name="msg_api_payment_test_unavailable">De RIG-betaaltest is tijdelijk niet beschikbaar.</string>
@@ -785,6 +787,8 @@
         <item>@string/msg_api_preparation_balance</item>
         <item>@string/msg_api_credit_review</item>
         <item>@string/msg_api_preparation_limit</item>
+        <item>@string/msg_api_preparation_day_limit</item>
+        <item>@string/msg_api_preparation_lifetime_limit</item>
         <item>@string/msg_api_preparation_unavailable</item>
         <item>@string/msg_api_payment_test_denied</item>
         <item>@string/msg_api_payment_test_unavailable</item>
