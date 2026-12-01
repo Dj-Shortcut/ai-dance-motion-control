@@ -107,6 +107,29 @@ test('an ordinary customer submits the selected JPEG to OpenAI and its usage is 
  assert.equal(f.calls.length,6);
 });
 
+test('one customer can try again after three free rejections until the shared stop applies to both customers',async t=>{
+ const f=fixture(t,{legacyCharge:14998});
+ const rejectImage=()=>Response.json({error:{code:'invalid_image_format'}},{status:422});
+ for (let id=1;id<=3;id++) {
+  assert.equal((await f.run(f.request(id),{transport:rejectImage})).status,502);
+ }
+ assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM rig_start_photo_edits WHERE cost_eur_cents=0').get().n,3);
+ assert.equal((await (await f.run(f.status())).json()).remaining,3);
+ assert.equal((await f.run(f.request(4))).status,200);
+ assert.equal((await f.run(f.request(4))).status,409);
+ assert.equal((await f.run(f.request(5))).status,200);
+ assert.equal(f.sqlite.prepare('SELECT accounted_eur_cents FROM rig_start_photo_budget').get().accounted_eur_cents,15000);
+ for (const [id,userId] of [[6,tester],[7,other]]) {
+  const offer=await (await f.run(f.status(),{userId})).json();
+  assert.equal(offer.canEdit,false);
+  assert.equal(offer.remaining,0);
+  const denied=await f.run(f.request(id),{userId});
+  assert.equal(denied.status,429);
+  assert.equal((await denied.json()).error,'Het gesponsorde fotobudget is op.');
+ }
+ assert.equal(f.calls.length,2);
+});
+
 test('a damaged JPEG is rejected before reserving budget for the next customer',async t=>{
  const f=fixture(t);
  const incomplete=jpeg.subarray(0,Math.floor(jpeg.length/2));
