@@ -7,7 +7,6 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const USER = /^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const MODEL = 'gpt-image-2.6-sunburst';
 const EDIT_URL = 'https://api.openai.com/v1/images/edits';
-const MAX_CUSTOMER_EDITS = 3;
 class SponsorshipExhausted extends Error {}
 const headers = {'cache-control':'private, no-store','x-content-type-options':'nosniff'};
 const json = (value,status=200) => Response.json(value,{status,headers});
@@ -122,7 +121,7 @@ async function readPhotoRequest(req) {
 }
 
 async function claimEdit(db,userId,requestId,now,identity) {
- // Database triggers check all clients, the customer limit and the total in the same write.
+ // The database trigger checks all clients and the total in the same write.
  const result=await db.prepare(`INSERT INTO rig_start_photo_edits(request_id,user_id,created_at)
   SELECT ?,?,? WHERE ${activeCustomer} ON CONFLICT(request_id) DO NOTHING`)
   .bind(requestId,userId,now,...identity).run();
@@ -130,11 +129,7 @@ async function claimEdit(db,userId,requestId,now,identity) {
  if (!(await db.prepare(`SELECT 1 WHERE ${activeCustomer}`).bind(...identity).first())) return 'denied';
  const prior=await db.prepare(`SELECT request_id FROM rig_start_photo_edits WHERE request_id=?
   UNION ALL SELECT request_id FROM rig_start_photo_attempts WHERE request_id=?`).bind(requestId,requestId).first();
- if (prior) return 'duplicate';
- const usage=await db.prepare(`SELECT
-  (SELECT COUNT(*) FROM rig_start_photo_attempts WHERE user_id=?) +
-  (SELECT COUNT(*) FROM rig_start_photo_edits WHERE user_id=?) AS edits`).bind(userId,userId).first();
- return Number.isSafeInteger(usage?.edits) && usage.edits>=MAX_CUSTOMER_EDITS?'limit':'unavailable';
+ return prior?'duplicate':'unavailable';
 }
 
 // USD per million tokens equals microdollars per token. Use the published standard
@@ -221,15 +216,11 @@ async function editPhoto(input,env,session,network,db) {
 export async function handleNativeStartPhoto(req,env,{db,session,network,now=Date.now()}) {
  const offer=await campaign(env,db,session,now);
  if (req.method==='GET') {
-  const budget=offer?await db.prepare(`SELECT accounted_eur_cents,unpriced_count,
-   (SELECT COUNT(*) FROM rig_start_photo_attempts WHERE user_id=?) +
-   (SELECT COUNT(*) FROM rig_start_photo_edits WHERE user_id=?) AS customer_edits
-   FROM rig_start_photo_budget`).bind(session.userId,session.userId).first():null;
-  const remaining=Number.isSafeInteger(budget?.customer_edits)?Math.max(0,MAX_CUSTOMER_EDITS-budget.customer_edits):0;
-  const canEdit=Number.isSafeInteger(budget?.accounted_eur_cents) && budget.accounted_eur_cents<15000 && remaining>0;
+  const budget=offer?await db.prepare('SELECT accounted_eur_cents,unpriced_count FROM rig_start_photo_budget').first():null;
+  const canEdit=Number.isSafeInteger(budget?.accounted_eur_cents) && budget.accounted_eur_cents<15000;
   const waiting=canEdit && budget.unpriced_count>0;
   // Existing Android clients require a positive availability sentinel.
-  return json({enabled:canEdit,available:canEdit,remaining:canEdit?remaining:0,canEdit,canCreate:false,waiting});
+  return json({enabled:canEdit,available:canEdit,remaining:canEdit?3:0,canEdit,canCreate:false,waiting});
  }
  if (!offer) return json({error:'De gesponsorde fotobewerking is niet beschikbaar.'},403);
  const input=await readPhotoRequest(req);
@@ -240,7 +231,6 @@ export async function handleNativeStartPhoto(req,env,{db,session,network,now=Dat
  const claim=await claimEdit(db,session.userId,input.requestId,claimTime,offer.identity);
  if (claim==='denied') return json({error:'De gesponsorde fotobewerking is niet beschikbaar.'},403);
  if (claim==='duplicate') return json({error:'Deze aanvraag is al ingediend.'},409);
- if (claim==='limit') return json({error:'Je drie gesponsorde fotobewerkingen zijn gebruikt.'},429);
  if (claim!=='claimed') {
   const budget=await db.prepare('SELECT accounted_eur_cents FROM rig_start_photo_budget').first();
   if (budget?.accounted_eur_cents>=15000) return json({error:'Het gesponsorde fotobudget is op.'},429);

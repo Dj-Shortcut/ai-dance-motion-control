@@ -30,7 +30,6 @@ function fixture(t,{legacyAttempts=0,legacyCharge,beforeReserve}={}) {
  sqlite.exec(readFileSync(new URL('./production-migrations/0022_start_photo_budget.sql',import.meta.url),'utf8'));
  if (legacyCharge!==undefined) sqlite.prepare('INSERT INTO rig_start_photo_attempts VALUES (?,?,?,?)').run('prior-known',tester,0,legacyCharge);
  sqlite.exec(readFileSync(new URL('./production-migrations/0023_serialized_photo_edits.sql',import.meta.url),'utf8'));
- sqlite.exec(readFileSync(new URL('./production-migrations/0031_start_photo_customer_limit.sql',import.meta.url),'utf8'));
  sqlite.exec("INSERT INTO rig_payment_environment VALUES(1,'live')");
  for (const [userId,subjectHash] of subjects) {
   sqlite.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES (?,?,?,1)').run(siteId,subjectHash,userId);
@@ -82,9 +81,9 @@ test('the campaign verifies the current identity, activation policy and expiry',
  assert.equal(f.calls.length,0);
 });
 
-test('each ordinary customer gets three booked edits without being able to drain the shared pool',async t=>{
+test('an ordinary customer submits the selected JPEG to OpenAI and its usage is booked conservatively',async t=>{
  const f=fixture(t),options={userId:other};
- assert.deepEqual(await (await f.run(f.status(),options)).json(),{enabled:true,available:true,remaining:3,canEdit:true,canCreate:false,waiting:false});
+ assert.equal((await (await f.run(f.status(),options)).json()).canEdit,true);
  assert.equal((await f.run(f.request(3,'create'),options)).status,403);
  assert.equal((await f.run(f.request(4,'edit',new Blob(['invalid'],{type:'image/jpeg'})),options)).status,400);
  const oversized=makeStartPhotoJpeg(2049,1);
@@ -103,13 +102,32 @@ test('each ordinary customer gets three booked edits without being able to drain
  assert.equal(row.request_id,init.headers['X-Client-Request-Id']);
  assert.equal(row.provider_request_id,'req_example');
  assert.deepEqual([row.text_input_tokens,row.image_input_tokens,row.output_tokens,row.cost_usd_micros,row.cost_eur_cents],[100,10,300,9580,1]);
- for (let i=4;i<6;i++) assert.equal((await f.run(f.request(i),options)).status,200);
- assert.deepEqual(await (await f.run(f.status(),options)).json(),{enabled:false,available:false,remaining:0,canEdit:false,canCreate:false,waiting:false});
- assert.equal((await f.run(f.request(6),options)).status,429);
+ for (let i=4;i<9;i++) assert.equal((await f.run(f.request(i),options)).status,200);
  assert.equal((await f.run(f.request(3),options)).status,409);
- assert.equal(f.calls.length,3);
- assert.equal((await f.run(f.request(7),{userId:tester})).status,200);
- assert.equal(f.calls.length,4);
+ assert.equal(f.calls.length,6);
+});
+
+test('one customer can try again after three free rejections until the shared stop applies to both customers',async t=>{
+ const f=fixture(t,{legacyCharge:14998});
+ const rejectImage=()=>Response.json({error:{code:'invalid_image_format'}},{status:422});
+ for (let id=1;id<=3;id++) {
+  assert.equal((await f.run(f.request(id),{transport:rejectImage})).status,502);
+ }
+ assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM rig_start_photo_edits WHERE cost_eur_cents=0').get().n,3);
+ assert.equal((await (await f.run(f.status())).json()).remaining,3);
+ assert.equal((await f.run(f.request(4))).status,200);
+ assert.equal((await f.run(f.request(4))).status,409);
+ assert.equal((await f.run(f.request(5))).status,200);
+ assert.equal(f.sqlite.prepare('SELECT accounted_eur_cents FROM rig_start_photo_budget').get().accounted_eur_cents,15000);
+ for (const [id,userId] of [[6,tester],[7,other]]) {
+  const offer=await (await f.run(f.status(),{userId})).json();
+  assert.equal(offer.canEdit,false);
+  assert.equal(offer.remaining,0);
+  const denied=await f.run(f.request(id),{userId});
+  assert.equal(denied.status,429);
+  assert.equal((await denied.json()).error,'Het gesponsorde fotobudget is op.');
+ }
+ assert.equal(f.calls.length,2);
 });
 
 test('a damaged JPEG is rejected before reserving budget for the next customer',async t=>{

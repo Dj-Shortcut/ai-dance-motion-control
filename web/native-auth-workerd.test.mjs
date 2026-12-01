@@ -39,7 +39,7 @@ async function fixture(bindings={},providerResponse){
   }});
  const db=await mf.getD1Database('PRODUCTION_DB');
  for(const file of ['production-schema.sql','production-migrations/0019_native_auth.sql','production-migrations/0021_start_photos.sql']){const sql=(await readFile(new URL(file,import.meta.url),'utf8')).replace(/^\s*--.*$/gm,'');for(const statement of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(statement).run();}
- for (const file of ['0022_start_photo_budget.sql','0023_serialized_photo_edits.sql','0031_start_photo_customer_limit.sql']) {
+ for (const file of ['0022_start_photo_budget.sql','0023_serialized_photo_edits.sql']) {
   const sql=(await readFile(new URL('production-migrations/'+file,import.meta.url),'utf8')).replace(/^\s*--.*$/gm,'');
   // Keep the semicolon inside each SQLite trigger's BEGIN/END body.
   for (const statement of sql.trim().match(/\s*CREATE TRIGGER[\s\S]*?END;|[^;]+;/gi)??[]) {
