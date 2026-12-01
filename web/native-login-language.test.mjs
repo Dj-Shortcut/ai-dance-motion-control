@@ -19,9 +19,9 @@ const post=(path,body,language,cookie)=>new Request(site+path,{
 });
 
 for(const [lang,signin,consent,accountRef,open,failed] of [
- ['en','Sign in with ChatGPT','Continue on your phone','Account reference','Open RIG','Sign-in failed'],
- ['fr','Se connecter avec ChatGPT','Continuer sur votre téléphone','Référence du compte','Ouvrir RIG','La connexion a échoué'],
- ['nl','Inloggen met ChatGPT','Doorgaan op je telefoon','Accountreferentie','Open RIG','Aanmelden is niet gelukt']
+ ['en','Sign in','Continue on your phone','Account reference','Open RIG','Sign-in failed'],
+ ['fr','Se connecter','Continuer sur votre téléphone','Référence du compte','Ouvrir RIG','La connexion a échoué'],
+ ['nl','Aanmelden','Doorgaan op je telefoon','Accountreferentie','Open RIG','Aanmelden is niet gelukt']
 ]){
  test(lang+' stays selected through platform sign-in, consent and Android App Link',async()=>{
   const start=await run(get(path,lang));

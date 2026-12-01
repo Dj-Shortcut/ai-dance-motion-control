@@ -71,7 +71,7 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
 <h2>Zo werkt je verzoek</h2>
 <ol><li>Meld je hieronder aan met hetzelfde ChatGPT-account als bij RIG.</li><li>Bevestig dat je accountverwijdering wilt aanvragen.</li><li>Bewaar de ontvangstbevestiging. De verkoper controleert en behandelt je verzoek.</li></ol>
 <p>Je aanvraag betreft je RIG-account, accountgegevens en bijbehorende bewaarde foto's en video's. Je ChatGPT-account wordt niet verwijderd. Het verzoek voert nog geen verwijdering of terugbetaling uit. Wettelijk noodzakelijke financiële en bewijsgegevens kunnen behouden blijven; de verkoper legt eventuele beperkingen bij de afhandeling uit.</p>
-<a id="deletionLogin" href="/signin-with-chatgpt?return_to=%2Faccount%2Fverwijderen" target="_top">Aanmelden met ChatGPT</a>
+<a id="deletionLogin" href="/signin-with-chatgpt?return_to=%2Faccount%2Fverwijderen" target="_top">Aanmelden</a>
 <p id="deletionStatus" role="status" aria-live="polite">Je kunt aanmelden om een verzoek in te dienen.</p>
 <form id="deletionForm" hidden><label class="deletion-choice"><input id="deletionConfirm" type="checkbox" disabled> Ik wil verwijdering van mijn RIG-account en bijbehorende persoonsgegevens aanvragen.</label><div class="deletion-actions"><button id="deletionSubmit" type="submit" disabled>Verwijdering aanvragen</button><button id="deletionCheck" type="button" disabled>Controleer aanvraag</button></div></form>
 <section id="deletionReceipt" aria-label="Ontvangstbevestiging" aria-live="polite"></section>

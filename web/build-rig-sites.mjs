@@ -44,7 +44,7 @@ notice+='English recognition data: https://tessdata.projectnaptha.com/4.0.0_best
 ocr['NOTICE.txt']=Buffer.from(notice);
 for(const [name,bytes]of Object.entries(ocr))files['/multiuser/ocr/v7/'+name]={kind:'public-cleanup-asset',base64:bytes.toString('base64')};
 files['/multiuser/index.html']=files['/multiuser/index.html']
- .replace(/<button\b(?=[^>]*\bid="authLogin")[^>]*>\s*Inloggen met Google\s*<\/button>/,'<a id="authLogin" class="auth-login" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>Inloggen met ChatGPT</a>')
+ .replace(/<button\b(?=[^>]*\bid="authLogin")[^>]*>\s*Inloggen met Google\s*<\/button>/,'<a id="authLogin" class="auth-login" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>Aanmelden</a>')
  .replace(/<button\b(?=[^>]*\bid="authLogout")[^>]*>\s*Afmelden\s*<\/button>/,'<a id="authLogout" class="account auth-logout" href="/signout-with-chatgpt?return_to=%2F" target="_top" hidden>Afmelden</a>');
 if(files['/multiuser/index.html'].includes('Inloggen met Google'))throw Error('Native sign-in replacement failed.');
 // A distinct server-rendered entry, not a URL/UA-triggered checkout switch.
