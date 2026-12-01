@@ -30,7 +30,7 @@ function fixture(t,{legacyAttempts=0,legacyCharge,beforeReserve}={}) {
  sqlite.exec(readFileSync(new URL('./production-migrations/0022_start_photo_budget.sql',import.meta.url),'utf8'));
  if (legacyCharge!==undefined) sqlite.prepare('INSERT INTO rig_start_photo_attempts VALUES (?,?,?,?)').run('prior-known',tester,0,legacyCharge);
  sqlite.exec(readFileSync(new URL('./production-migrations/0023_serialized_photo_edits.sql',import.meta.url),'utf8'));
- sqlite.exec(readFileSync(new URL('./production-migrations/0024_start_photo_customer_limit.sql',import.meta.url),'utf8'));
+ sqlite.exec(readFileSync(new URL('./production-migrations/0031_start_photo_customer_limit.sql',import.meta.url),'utf8'));
  sqlite.exec("INSERT INTO rig_payment_environment VALUES(1,'live')");
  for (const [userId,subjectHash] of subjects) {
   sqlite.prepare('INSERT INTO rig_sites_identities(site_id,subject_hash,user_id,created_at) VALUES (?,?,?,1)').run(siteId,subjectHash,userId);
