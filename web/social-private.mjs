@@ -5,7 +5,7 @@ import {socialPolicy} from './social-policy.mjs';
 import {playReviewSubject} from './native-play-review.mjs';
 import {isNativeTransport} from './native-passkey.mjs';
 import {linkOptions,verifyLinkProof} from './social-link-proof.mjs';
-import {beginSocialSession, resolveSocialSession, revokeSocialSession} from './social-store.mjs';
+import {beginSocialSession, consumeSocialExchange, resolveSocialSession, revokeSocialSession} from './social-store.mjs';
 
 const userId = /^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const reply = (body,status=200) => Response.json(body,{status,headers:{
@@ -39,9 +39,11 @@ export async function handleSocialStoreRequest(req,env) {
     const serviceHash = await sitesDigest(new TextEncoder().encode(signed.siteId+'\0'+SOCIAL_SERVICE_SUBJECT));
     const service = signed.subjectHash === serviceHash;
     const create = url.pathname === '/api/internal/social/session';
+    const consume = url.pathname === '/api/internal/social/consume-exchange';
     const getOptions = url.pathname === '/api/internal/social/link-options';
     const pilotAccount=url.pathname==='/api/internal/social/pilot-account';
-    if ((pilotAccount && !policy.pilotUserId) || ((getOptions||pilotAccount) && service) || (!create && !getOptions && !pilotAccount && !service)) return reply({error:'not_allowed'},403);
+    if ((pilotAccount && !policy.pilotUserId) || ((getOptions||pilotAccount) && service) || (consume && !service) ||
+        (!create && !consume && !getOptions && !pilotAccount && !service)) return reply({error:'not_allowed'},403);
     // authenticateProductionSites has already checked the HMAC, nonce and the
     // route-specific maximum on the exact bytes supplied in this request.
     if (!/^application\/json(?:\s*;|$)/i.test(signed.request.headers.get('content-type') || '')) {
@@ -61,6 +63,11 @@ export async function handleSocialStoreRequest(req,env) {
     }
     const account = {...options,subjectHash:signed.subjectHash};
     const invalid = () => reply({error:'invalid_request'},400);
+    if(consume) {
+      if(!fields(input,['state']) || !/^[A-Za-z0-9_-]{43}$/.test(input.state)) return invalid();
+      return await consumeSocialExchange(live.DB,{siteId:signed.siteId,state:input.state})
+        ? reply({consumed:true},201) : reply({error:'oauth_transaction_used'},409);
+    }
     if(pilotAccount) {
       if(!fields(input,[])) return reply({error:'not_allowed'},403);
       const existing=await live.DB.prepare('SELECT user_id FROM rig_sites_identities WHERE site_id=? AND subject_hash=? AND user_id=?')

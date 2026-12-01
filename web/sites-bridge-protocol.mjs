@@ -30,7 +30,7 @@ export function sitesRequestBodyLimit(path,method){return method==='GET'?0:sites
 // This path is for a server-derived platform profile. Sites' public browser API
 // must explicitly refuse it even though its server producer can sign it.
 export const SOCIAL_SERVICE_SUBJECT="rig:service:direct-login:v1";
-export const sitesSocialAuthPath=(path,method)=>method==='POST'&&['/api/internal/social/session','/api/internal/social/resolve','/api/internal/social/revoke','/api/internal/social/link-options','/api/internal/social/pilot-account'].includes(path);
+export const sitesSocialAuthPath=(path,method)=>method==='POST'&&['/api/internal/social/session','/api/internal/social/consume-exchange','/api/internal/social/resolve','/api/internal/social/revoke','/api/internal/social/link-options','/api/internal/social/pilot-account'].includes(path);
 export function sitesInternalAccountActivityPath(path,method){return method==='POST'&&path==='/api/internal/account-activity'}
 export function sitesInternalNativeAuthorizationPath(path,method){return method==='POST'&&path==='/api/internal/native-auth/authorize';}
 // Issued only after explicit consent on the Sites-authenticated connect page.

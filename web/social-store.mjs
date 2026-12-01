@@ -2,6 +2,7 @@ import {sitesDigest} from './sites-bridge-protocol.mjs';
 import {playReviewSubject} from './native-play-review.mjs';
 
 export const SOCIAL_SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
+const SOCIAL_EXCHANGE_TTL = 5 * 60 * 1000;
 const issuers = new Map([['google', 'https://accounts.google.com'], ['apple', 'https://appleid.apple.com']]);
 const userIdPattern = /^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const tokenPattern = /^rig_social_[A-Za-z0-9_-]{43}$/;
@@ -15,6 +16,16 @@ function randomToken() {
 function validSiteAndTime(siteId, now) {
   return typeof siteId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(siteId) &&
     Number.isSafeInteger(now) && now >= 0 && Number.isSafeInteger(now + SOCIAL_SESSION_TTL);
+}
+
+export async function consumeSocialExchange(db, {siteId, state, now=Date.now()}={}) {
+  if (!validSiteAndTime(siteId, now) || typeof state !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(state)) return false;
+  // Reuse the signed-bridge nonce ledger with a separate digest domain. Its
+  // atomic uniqueness constraint makes a copied completion cookie one-use.
+  const nonce=(await digest(JSON.stringify(['rig-social-exchange-v1',siteId,state]))).slice(0,32);
+  const inserted=await db.prepare(`INSERT INTO rig_sites_bridge_nonces(site_id,nonce,expires_at) VALUES(?,?,?)
+    ON CONFLICT(site_id,nonce) DO NOTHING RETURNING nonce`).bind(siteId,nonce,now+SOCIAL_EXCHANGE_TTL).first();
+  return inserted?.nonce===nonce;
 }
 
 // The pinned owner and reviewer are deployment settings, never browser input.

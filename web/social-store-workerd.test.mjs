@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare} from 'miniflare';
-import {beginSocialSession,resolveSocialSession,revokeSocialSession,SOCIAL_SESSION_TTL} from './social-store.mjs';
+import {beginSocialSession,consumeSocialExchange,resolveSocialSession,revokeSocialSession,SOCIAL_SESSION_TTL} from './social-store.mjs';
 import {playReviewSubject} from './native-play-review.mjs';
 
 const siteId = 'appgprj_6aeec13b50448191b88da670dac8aa98';
@@ -30,6 +30,20 @@ async function seed(db,subjectHash,user='u-'+crypto.randomUUID()) {
   await db.prepare('INSERT INTO rig_sites_identities VALUES(?,?,?,?)').bind(siteId,subjectHash,user,now).run();
   return user;
 }
+
+test('each OAuth exchange state is consumed once while a fresh state remains available',async t => {
+  const db=await fixture(t), state='s'.repeat(43), fresh='t'.repeat(43);
+  const competing=await Promise.all([
+    consumeSocialExchange(db,{siteId,state,now}),consumeSocialExchange(db,{siteId,state,now})
+  ]);
+  assert.equal(competing.filter(Boolean).length,1);
+  assert.equal(await consumeSocialExchange(db,{siteId,state,now}),false);
+  assert.equal(await consumeSocialExchange(db,{siteId,state:fresh,now}),true);
+  assert.equal(await consumeSocialExchange(db,{siteId,state:'short',now}),false);
+  const rows=(await db.prepare('SELECT nonce,expires_at FROM rig_sites_bridge_nonces ORDER BY nonce').all()).results;
+  assert.equal(rows.length,2);assert.ok(rows.every(row=>row.nonce.length===32 && row.expires_at===now+5*60*1000));
+  assert.ok(rows.every(row=>row.nonce!==state && row.nonce!==fresh));
+});
 
 test('simultaneous first sign-ins share one canonical identity and each gets its own revocable opaque session',async t => {
   const db = await fixture(t);

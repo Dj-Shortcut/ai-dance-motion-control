@@ -343,6 +343,8 @@ export async function handleSocialLogin(req,env,{context,store,hasHostedLogin=()
       try { proof=JSON.parse(input); } catch { return deviceFailure(); }
       if (!proof || typeof proof!=='object' || Array.isArray(proof) || !Object.keys(proof).length) return deviceFailure();
     }
+    const consumed=await lookup(()=>store('consume-exchange',{state:tx.state},null));
+    if (consumed?.consumed!==true) return failure(503);
     const identity=await exchange(tx.provider,env,{code:tx.code,nonce:tx.nonce,verifier:tx.verifier,redirectUri:callback(tx.provider)});
     const payload={provider:tx.provider,issuer:identity.issuer,subject:identity.subject};
     if (linking) {payload.state=tx.state;payload.verification=proof;}
