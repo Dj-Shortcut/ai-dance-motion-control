@@ -66,7 +66,7 @@ for(const review of [false,true])test(`an account-check outage preserves one exp
   assert.equal(actions.length,1);assert.equal(actions[0].textContent,'Opnieuw controleren');assert.equal(actions[0].href,original.url);
   assert.equal(document.querySelector('.review-signin')!==null,review);
   if(review){assert.equal(document.querySelector('.review-signin').open,false);assert.equal(document.querySelector('form').getAttribute('action'),'/native/review-authorize');}
-  assert.doesNotMatch(html,/>Aanmelden<\/a>|signin-with-chatgpt|Doorgaan op je telefoon|http-equiv|<script|native\/callback/);
+  assert.doesNotMatch(html,/>Aanmelden<\/a>|signin-with-chatgpt|Doorgaan op je telefoon|http-equiv|<script|native\/callback/i);
   assert.ok(!html.includes(privateError));assert.equal(document.querySelector('.account-reference'),null);
  }finally{dom.window.close();}
 });
