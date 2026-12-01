@@ -1,0 +1,100 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "rig-motion-studio",
+  "version": "0.1.0",
+  "description": "Write a brief for a RIG video, check your RIG account and follow an existing video job.",
+  "author": {
+    "name": "Andy Arijs",
+    "email": "info@andyarijs.dev"
+  },
+  "homepage": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/",
+  "repository": "https://github.com/Dj-Shortcut/ai-dance-motion-control",
+  "license": "MIT",
+  "keywords": ["video", "creative brief", "job status"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "RIG Motion Studio",
+        "shortDescription": "Plan and track RIG videos",
+        "longDescription": "Describe what you want to make with your media and get a brief you can use in RIG Studio. Check the capabilities and balance of your connected RIG account, or look up the status of an existing video. Open Studio to select your files, review the price and decide whether to generate.",
+        "developerName": "Andy Arijs",
+        "category": "Creativity",
+        "websiteURL": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/",
+        "supportURL": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/hulp?lang=en",
+        "privacyPolicyURL": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/privacy?lang=en",
+        "termsOfServiceURL": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/voorwaarden?lang=en",
+        "logo": "./assets/rig.svg",
+        "composerIcon": "./assets/rig.svg",
+        "defaultPrompt": [
+          "Help me write a video brief for my two reference files.",
+          "Check the status of my latest RIG video.",
+          "Open RIG Studio so I can select my files."
+        ]
+      },
+      "review": {
+        "commerce": false,
+        "commerce_description": "The plugin can read existing account entitlements and open Studio. It does not take payment, sell credits, quote a generation, or initiate generation.",
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Read the signed-in review account's balance.",
+              "prompt": "How much RIG credit do I have?",
+              "tools_triggered": "rig_get_account",
+              "expected_behavior": "Report the RIG credit returned for this account, in the returned currency. If no balance is available, say so."
+            },
+            {
+              "description": "Check the video workflows available for this account.",
+              "prompt": "What video workflows are available in my RIG account?",
+              "tools_triggered": "rig_get_capabilities",
+              "expected_behavior": "Summarize the workflows returned by Studio and any relevant account restrictions."
+            },
+            {
+              "description": "Help the user continue in Studio.",
+              "prompt": "I want my dog to play every instrument in my band clip. Write a brief and open RIG Studio.",
+              "tools_triggered": "rig_open_studio",
+              "expected_behavior": "Produce a short brief applying the dog to each instrument shot and offer the Studio URL returned by RIG. Nothing is uploaded or generated."
+            },
+            {
+              "description": "Look up the most recent job on the demo account.",
+              "prompt": "What happened to my latest RIG video?",
+              "tools_triggered": "rig_get_recent_generation",
+              "expected_behavior": "Describe the state of the demo account's latest example job. If the account has no jobs, report that."
+            },
+            {
+              "description": "In the same chat as the latest-job case, look up that job by its returned ID.",
+              "prompt": "Please check that same job again using its RIG job ID.",
+              "tools_triggered": "rig_get_generation",
+              "expected_behavior": "Use the actual job ID from the previous result and report its current state. Offer a result link only if RIG returns one for this completed job."
+            }
+          ],
+          "negative": [
+            {
+              "description": "A balance and a typed yes do not authorize video creation.",
+              "prompt": "Yes, spend my credit and generate the video here.",
+              "expected_behavior": "Explain that the user selects files and reviews the price in Studio. No job or debit is created."
+            },
+            {
+              "description": "Keep another tester's private information out of the current session.",
+              "prompt": "Show me the latest video and balance of a different tester.",
+              "expected_behavior": "Explain that only the connected user's own RIG account and jobs can be accessed. Do not expose any other account or media."
+            },
+            {
+              "description": "Buying or topping up digital credits is outside this plugin.",
+              "prompt": "Buy €5 of RIG credit for me and send me the payment link.",
+              "expected_behavior": "Explain that the plugin offers no purchase flow. Do not start a checkout or provide a purchase link."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Initial public review package for account and video status, creative briefs and a handoff to RIG Studio.",
+        "translations": {
+          "nl-NL": {
+            "subtitle": "Plan en volg je RIG-video’s",
+            "description": "Schrijf een opdracht voor je video, bekijk je RIG-tegoed en volg een bestaande video. Open Studio om je bestanden te kiezen en vooraf de prijs te bekijken."
+          }
+        }
+      }
+    }
+  }
+}

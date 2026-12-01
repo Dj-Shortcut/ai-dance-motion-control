@@ -23,6 +23,22 @@ test('a fresh portable build creates its metadata and serves current UI without 
   const androidPage=await worker.fetch(new Request(origin+'/android/'),env);assert.equal(androidPage.status,200);const androidHtml=await androidPage.text();
   assert.match(androidHtml,/<meta name="rig-app-channel" content="google-play">/);assert.match(androidHtml,/signin-with-chatgpt\?return_to=%2Fandroid%2F/);assert.match(androidHtml,/signout-with-chatgpt\?return_to=%2Fandroid%2F/);
   assert.equal((await worker.fetch(new Request(origin+'/android/index.html'),env)).status,404);
+  const site='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site';
+  const socialEnv={RIG_SITES_PRODUCER_ORIGIN:site,RIG_PRODUCTION_SITE_ORIGIN:site,RIG_SOCIAL_LOGIN_ENABLED:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',
+   RIG_SITES_PROJECT_ID:'appgprj_6aeec13b50448191b88da670dac8aa98',RIG_PRODUCTION_BRIDGE_ORIGIN:'https://rig-api.shortcut-computerguy.workers.dev',
+   RIG_PRODUCTION_SITES_BRIDGE_KEY:'ab'.repeat(32),RIG_SOCIAL_COOKIE_KEY:'cd'.repeat(32),
+   RIG_GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',RIG_GOOGLE_CLIENT_SECRET:'fixture-only'};
+  for(const entry of ['/','/android/']){
+   const enabled=await worker.fetch(new Request(site+entry,{headers:{'accept-language':'fr'}}),socialEnv);
+   assert.equal(enabled.status,200);
+   const rendered=await enabled.text();
+   assert.match(rendered,/id="rigDirectLogin"/);
+   assert.match(rendered,/method="post" target="_top" action="\/auth\/start\/google"/);
+   assert.ok(rendered.includes('name="return_to" value="'+entry+'"'));
+   assert.match(rendered,/Se connecter avec Google/);
+   assert.match(rendered,/href="\/auth\/methods"/);
+   assert.doesNotMatch(rendered,/\/auth\/start\/apple|fixture-only/);
+  }
   const googlePayments=await worker.fetch(new Request(origin+'/multiuser/google-play-payments.js'),env);assert.equal(googlePayments.status,200);const googleClient=await googlePayments.text();
   assert.match(googleClient,/getDigitalGoodsService/);assert.match(googleClient,/obfuscatedAccountId/);assert.doesNotMatch(googleClient,/\/api\/payments\/create|mollie\.com/);
   const molliePayments=await worker.fetch(new Request(origin+'/multiuser/payments.js'),env);assert.equal(await molliePayments.text(),await readFile(join(root,'frontend/multiuser/payments.js'),'utf8'),'Android prep must not rewrite the website payment script');
@@ -49,8 +65,12 @@ test('a fresh portable build creates its metadata and serves current UI without 
    if(path.endsWith('eng.traineddata.gz'))assert.equal(createHash('sha256').update(bytes).digest('hex'),'4134b1377ebbc95404e581d9d0dc8b5b7e9c4c75a13a62ea897d27971de2ef24');
    if(path.endsWith('.wasm'))assert.deepEqual(bytes.subarray(0,4),Buffer.from([0,97,115,109]));
   }
-  const discovery=await worker.fetch(new Request(origin+'/mcp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env);
-  assert.ok((await discovery.json()).result.tools.some(tool=>tool.name==='rig_create_quote'));
+  const toolsAt=async(path)=>{
+   const discovery=await worker.fetch(new Request(origin+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env);
+   return (await discovery.json()).result.tools.map(tool=>tool.name).sort();
+  };
+  assert.ok((await toolsAt('/mcp')).includes('rig_create_quote'));
+  assert.deepEqual(await toolsAt('/mcp?profile=chatgpt-directory'),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
   for(let index=0;index<sourceFiles.length;index++)assert.deepEqual(await readFile(join(root,sourceFiles[index])),before[index]);
  }finally{await rm(directory,{recursive:true,force:true});}
 });

@@ -18,17 +18,43 @@ function fixture(options={}){
   if(path==='/api/generations'){const args=JSON.parse(init.body);dispatches.add(args.idempotencyKey);return Response.json({id:'job-1',state:'queued',priceCents:100,currency:'EUR',rawProviderKey:'never-expose'});}
   if(path==='/api/generations/job-1')return Response.json({id:'job-1',state:'completed',priceCents:100,currency:'EUR',videoPath:'/api/generations/job-1/video',providerUrl:'https://private-provider.example/result.mp4'});
   if(path==='/api/generations/recent')return Response.json({job:null});
+  if(path==='/api/chatgpt/job-status')return Response.json({job:null});
+  if(path==='/api/chatgpt/job-status/job-1')return Response.json({job:currentUser===user?{id:'job-1',state:'completed',hasVideo:1}:null});
   throw Error('Unexpected API path');
  };
- const authenticate=async()=>currentUser?{userId:currentUser,request:api}:null;
+ const authenticate=async()=>currentUser?{userId:currentUser,request:api,session:{userId:currentUser,balanceCents:remaining,frozen:false}}:null;
  const prepareFiles=async(ctx,input)=>{uploads.push({ctx,input});return {imageId:'image-1',videoId:'video-1',durationSeconds:4}};
  const issueApproval=async(ctx,q)=>{approvals.push({ctx,q});return {approvalToken:token}};
  const consumeApproval=async(ctx,value)=>{consumed.push({ctx,value});return ctx.userId===user&&value.approvalToken===token&&value.quoteId==='quote-1'?{idempotencyKey:'server-stable-key'}:null};
  const handler=createRigMcp({authenticate,appOrigin:origin,prepareFiles,issueApproval,consumeApproval,...options});
- async function send(method,params={},requestOptions={}){const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params});const response=await handler(new Request(origin+'/mcp',{method:'POST',headers:{'content-type':'application/json',...requestOptions.headers},body}));return {response,body:await response.json()};}
+ async function send(method,params={},requestOptions={}){const body=JSON.stringify({jsonrpc:'2.0',id:1,method,params});const response=await handler(new Request(origin+'/mcp'+(options.studioOnly?'?profile=chatgpt-directory':''),{method:'POST',headers:{'content-type':'application/json',...requestOptions.headers},body}));return {response,body:await response.json()};}
  const call=(name,args={})=>send('tools/call',{name,arguments:args});
  return {handler,call,send,calls,approvals,consumed,uploads,dispatches,quote,setUser:id=>{currentUser=id},setRemaining:n=>{remaining=n}};
 }
+test('Studio handoff applies to sponsored accounts too, even if legacy payment adapters are present',async()=>{
+ const f=fixture({studioOnly:true});
+ const use=async(name,args)=>(await f.call(name,args)).body.result.structuredContent;
+ const account=await use('rig_get_account');
+ assert.deepEqual(account,{balanceCents:500,currency:'EUR',frozen:false});
+ const accountSchema=(await f.send('tools/list')).body.result.tools.find(tool=>tool.name==='rig_get_account').outputSchema;
+ assert.equal(Object.hasOwn(accountSchema.properties,'userId'),false);
+ assert.equal(accountSchema.required.includes('userId'),false);
+ const cap=await use('rig_get_capabilities');
+ assert.equal(cap.videoEnabled,true);
+ assert.equal(cap.directFilePreparation,false);
+ assert.equal(cap.explicitPriceConfirmation,false);
+ assert.equal((await use('rig_open_studio')).studioUrl,origin+'/');
+ assert.deepEqual(await use('rig_get_recent_generation'),{job:null});
+ assert.equal((await use('rig_get_generation',{jobId:'job-1'})).videoUrl,origin+'/api/generations/job-1/video');
+ assert.ok(f.calls.every(call=>call.init.method==='GET'&&call.userId===user));
+ assert.deepEqual(f.calls.filter(call=>/job-status|generations/.test(call.path)).map(call=>call.path),['/api/chatgpt/job-status','/api/chatgpt/job-status/job-1']);
+ f.setUser(other);
+ assert.equal((await f.call('rig_get_generation',{jobId:'job-1'})).body.result.isError,true);
+ assert.equal(f.uploads.length+f.approvals.length+f.consumed.length+f.dispatches.size,0);
+ f.setUser(null);
+ assert.equal((await f.call('rig_get_generation',{jobId:'job-1'})).body.result.isError,true);
+});
+
 const input={imageId:'image-1',videoId:'video-1',quality:'standard'};
 
 test('stateless discovery, legacy initialization and honest conditional tools/resources',async()=>{
@@ -259,4 +285,12 @@ test('file preparation defaults to Pro independent of capability order and never
  const explicit=(await f.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4,quality:'standard'})).body.result;assert.equal(explicit.structuredContent.quality,'standard');assert.equal(f.uploads[1].input.quality,'standard');assert.equal(f.dispatches.size,0);
  const reordered=fixture({qualities:['edit-standard','standard','pro']});assert.equal((await reordered.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4})).body.result.structuredContent.quality,'pro');assert.equal(reordered.uploads[0].input.quality,'pro');
  const missing=fixture({qualities:['standard']});const rejection=(await missing.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4})).body.result;assert.equal(rejection.isError,true);assert.equal(missing.uploads.length,0);assert.equal(missing.calls.length,0);assert.equal(missing.dispatches.size,0);assert.equal((await missing.call('rig_prepare_files',{reference_file:file,motion_file:file,seconds:4,quality:'standard'})).body.result.structuredContent.quality,'standard');
+});
+
+test('an owned declined video exposes its verified localizable reason and customer refund without echoing private errors',async()=>{
+ const f=paidFixture({job:{id:'job-paid',state:'failed',priceCents:200,currency:'EUR',failureCode:'provider_video_too_long',failureReason:{nl:'https://private.invalid/secret'},error:'private-private',refundConfirmed:true}});
+ const result=await f.call('rig_get_generation',{jobId:'job-paid'});
+ assert.equal(result.structuredContent.refundConfirmed,true);assert.match(result.structuredContent.failureReason.en,/too long/);
+ assert.doesNotMatch(JSON.stringify(result),/private.invalid|private-private/);
+ assert.deepEqual((await f.call('rig_get_recent_generation')).structuredContent.job,result.structuredContent);
 });

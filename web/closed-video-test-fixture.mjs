@@ -3,8 +3,11 @@ import {handleProviderInput} from './rig-provider-inputs.mjs';
 import {createClosedVideoService} from './closed-video-service.mjs';
 import {createDurableMediaLease} from './durable-media-lease.mjs';
 import encoded from './test/fixtures/silent.mp4';
-const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
+import encodedFiveSeconds from './test/fixtures/silent-5.mp4';
+const decode=value=>Uint8Array.from(atob(value),x=>x.charCodeAt(0));
+const fourSecondVideo=decode(encoded),fiveSecondVideo=decode(encodedFiveSeconds);
 export default {async fetch(req,env){
+ const bytes=env.LOCAL_RESULT_SECONDS===5?fiveSecondVideo:fourSecondVideo;
  if(env.LOCAL_FIXTURE!=='yes')return new Response(null,{status:503});
  const user=({alice:'alice',bob:'bob'})[req.headers.get('x-local-user')];
  const storedInputs=new Map();let pendingInput=null;

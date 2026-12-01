@@ -5,7 +5,7 @@ import {createGooglePlayTokenVault} from './google-play-token-vault.mjs';
 import {createGooglePlayPushAuthenticator} from './google-play-push-auth.mjs';
 import {decodeGooglePlayRtdn,tokenForGooglePlayNotification} from './google-play-rtdn.mjs';
 import {createGooglePlayPublisherClient,orderForGooglePlayProof} from './google-play-publisher.mjs';
-import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,GOOGLE_PLAY_PACKAGE} from './google-play-purchases.mjs';
+import {createGooglePlayPurchaseVerifier,purchaseForGooglePlayProof,notificationPurchaseForGooglePlayProof,testNotificationForGooglePlayProof,cancelledForeignPurchaseForGooglePlayProof,GOOGLE_PLAY_PACKAGE} from './google-play-purchases.mjs';
 import {createGooglePlayFulfillmentStore} from './google-play-fulfillment-store.mjs';
 import {googlePlaySalePolicy,googlePlayFinancialDecision} from './google-play-financial.mjs';
 import {preparePurchaseFundingSnapshot} from './funding-coverage.mjs';
@@ -18,7 +18,8 @@ export const GOOGLE_PLAY_RTND_PATH=BASE+'/rtdn';
 const json=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 const unavailable=()=>json({code:'google_play_not_configured',error:'Aankopen via Google Play zijn nog niet beschikbaar.'},503);
 const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),v=>v.toString(16).padStart(2,'0')).join('');
-const invalidCodes=new Set(['play_input','play_account','play_environment','play_product','play_state','play_rejected']);
+// Preserve only safe categorical failure evidence, never a token/provider body.
+const invalidCodes=new Map([['play_input','invalid_token'],['play_account','account_mismatch'],['play_environment','environment_mismatch'],['play_product','product_mismatch'],['play_state','purchase_invalid'],['play_rejected','invalid_token']]);
 async function readJSON(req,max=8192){
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))throw Error('body');
  const length=req.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))throw Error('body');
@@ -29,8 +30,8 @@ const keys=(o,expected)=>Object.keys(o).sort().join(',')===expected.slice().sort
 
 // Separate processing/sales switches: disabling new sales never disables
 // recovery, consumption, refunds or chargeback reconciliation of old purchases.
-export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=validateProductionTenant,funding=preparePurchaseFundingSnapshot,limiter=d1Limit,adapters,mode='live',financialDecision=googlePlayFinancialDecision}={}){
- if(!['test','live'].includes(mode))throw Error('Invalid Google payment realm');
+export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=validateProductionTenant,funding=preparePurchaseFundingSnapshot,limiter=d1Limit,adapters,mode='live',receiveNotifications=true,financialDecision=googlePlayFinancialDecision,cancelledForeignRecovery=false}={}){
+ if(!['test','live'].includes(mode)||(!receiveNotifications&&mode!=='test')||typeof cancelledForeignRecovery!=='boolean'||cancelledForeignRecovery&&mode!=='test')throw Error('Invalid Google payment realm');
  const cache=new WeakMap();
  async function context(env){
   if(env?.RIG_GOOGLE_PLAY_PROCESSING_ENABLED!=='yes')return null;
@@ -45,11 +46,14 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
    const verifier=adapters?.verifier??createGooglePlayPurchaseVerifier({enabled:true,mode,accountKey:env.RIG_GOOGLE_PLAY_ACCOUNT_HMAC_KEY,siteId:env.RIG_PRODUCTION_SITE_ID,catalog,network,getAccessToken:oauth.getAccessToken,now:clock});
    const vault=adapters?.vault??createGooglePlayTokenVault({enabled:true,currentKeyId:env.RIG_GOOGLE_PLAY_TOKEN_KEY_ID,keys:env.RIG_GOOGLE_PLAY_TOKEN_KEYS_JSON});
    const publisher=adapters?.publisher??createGooglePlayPublisherClient({enabled:true,mode,network,getAccessToken:oauth.getAccessToken,now:clock});
-   const audience=env.RIG_PRODUCTION_BRIDGE_ORIGIN+GOOGLE_PLAY_RTND_PATH;
-   if(env.RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE!==audience||!/^projects\/[A-Za-z0-9._:-]+\/subscriptions\/[A-Za-z0-9._~-]+$/.test(env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION||''))throw Error('setup');
-   const push=adapters?.push??createGooglePlayPushAuthenticator({enabled:true,audience,email:env.RIG_GOOGLE_PLAY_PUBSUB_EMAIL,network,now:clock});
+   let push;
+   if(receiveNotifications){
+    const audience=env.RIG_PRODUCTION_BRIDGE_ORIGIN+GOOGLE_PLAY_RTND_PATH;
+    if(env.RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE!==audience||!/^projects\/[A-Za-z0-9._:-]+\/subscriptions\/[A-Za-z0-9._~-]+$/.test(env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION||''))throw Error('setup');
+    push=adapters?.push??createGooglePlayPushAuthenticator({enabled:true,audience,email:env.RIG_GOOGLE_PLAY_PUBSUB_EMAIL,network,now:clock});
+   }
    const store=adapters?.store??createGooglePlayFulfillmentStore(mapped.DB,{mode,clock});
-   saved={signature,db:mapped.DB,verifier,vault,publisher,push,store};cache.set(env,saved);
+   saved={signature,db:mapped.DB,verifier,vault,publisher,push,store,...(cancelledForeignRecovery?{foreignPublisher:()=>createGooglePlayPublisherClient({enabled:true,mode:'live',network,getAccessToken:oauth.getAccessToken,now:clock})}:{})};cache.set(env,saved);
   }
   if(!await saved.store.schemaReady())return null;
   return {...saved,env,mapped,policy,mode};
@@ -59,9 +63,12 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   const workId='token:'+tokenHash,leaseToken=await c.store.acquireLease({workId,now:clock(),ttlMs:120000});
   if(!leaseToken)return status(false);
   try{
+   const settled=await c.store.getReceipt(tokenHash);
+   if(settled&&(settled.user_id!==userId||settled.intent_id!==intentId||settled.product_id!==productId))throw Error('purchase_binding_changed');
+   if(settled?.consumed===1&&await c.store.getEntitlement(tokenHash))return await inspectSettled(c,settled,{leaseHeld:true});
    let proof;
    try{const owned=await c.store.getIntent(intentId,userId);if(!owned||owned.product_id!==productId)throw Error('intent');proof=await c.verifier.inspectOwned({userId,productId,purchaseToken},{accountId:owned.account_id});}
-   catch(error){await c.store.verificationFailed({intentId,tokenHash,definitive:invalidCodes.has(error?.code),code:invalidCodes.has(error?.code)?'purchase_invalid':'provider_unavailable',now:clock()});return status(false);}
+   catch(error){await c.store.verificationFailed({intentId,tokenHash,definitive:invalidCodes.has(error?.code),code:invalidCodes.get(error?.code)??'provider_unavailable',now:clock()});return status(false);}
    const p=purchaseForGooglePlayProof(proof);
    // Persist the Google-proven binding before any further remote call. Failed
    // Orders reads retain a recoverable receipt and its conservative backing hold.
@@ -106,14 +113,50 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
      }
     }
    }
-   await c.store.schedule({tokenHash,nextCheckAt:clock()+60000,now:clock()});
+   const complete=await c.store.getReceipt(tokenHash);
+   await c.store.schedule({tokenHash,nextCheckAt:clock()+(complete?.state==='credited'&&complete.consumed===1?86400000:60000),now:clock()});
    return status(true);
   }finally{await c.store.releaseLease({workId,leaseToken});}
  }
  const envForFunding=c=>({...c.env,PRODUCTION_DB:c.mapped.DB});
+ async function inspectSettled(c,row,{leaseHeld=false}={}){
+  const workId='token:'+row.token_hash,leaseToken=leaseHeld?null:await c.store.acquireLease({workId,now:clock(),ttlMs:120000});
+  const status=async providerChecked=>({...await c.store.ownedStatus({userId:row.user_id,intentId:row.intent_id}),providerChecked});
+  if(!leaseHeld&&!leaseToken)return status(false);
+  try{
+   const current=await c.store.getReceipt(row.token_hash);
+   if(['reversed','refunded','cancelled'].includes(current?.state))return status(true);
+   try{
+    const proof=await c.publisher.getOrder({orderId:current?.google_order_id});
+    const result=await c.store.reconcileSettledOrder({tokenHash:row.token_hash,proof,now:clock()});
+    return status(result.providerChecked);
+   }catch{
+    await c.store.schedule({tokenHash:row.token_hash,nextCheckAt:clock()+300000,now:clock()});
+    return status(false);
+   }
+  }finally{if(!leaseHeld)await c.store.releaseLease({workId,leaseToken});}
+ }
  async function recoverRow(c,row){
+  if(row.consumed===1&&await c.store.getEntitlement(row.token_hash))return inspectSettled(c,row);
   const purchaseToken=await c.vault.open({sealedToken:row.sealed_token,tokenHash:row.token_hash,mode:c.mode});
   return finishReceipt(c,{intentId:row.intent_id,userId:row.user_id,productId:row.product_id,purchaseToken,sealedToken:row.sealed_token,tokenHash:row.token_hash});
+ }
+ async function recoverForeignCancellation(c,{userId,intent,purchaseToken,tokenHash}){
+  const workId='token:'+tokenHash,leaseToken=await c.store.acquireLease({workId,now:clock(),ttlMs:120000});if(!leaseToken)throw Error('purchase_busy');
+  try{
+   const known=await c.store.ownedStatus({userId,intentId:intent.id});
+   if(known.ignoredCancelledPurchases?.some(p=>p.tokenHash===tokenHash&&p.productId===intent.product_id&&p.accountId===intent.account_id))return known;
+   const inspection=await c.store.reserveForeignCancellationInspection({userId,intentId:intent.id,productId:intent.product_id,tokenHash,now:clock()});if(!inspection)throw Error('cancellation_unavailable');
+   try{
+    const purchaseProof=await c.verifier.inspectCancelledForeignOwned({userId,productId:intent.product_id,purchaseToken},{accountId:intent.account_id});
+    const p=cancelledForeignPurchaseForGooglePlayProof(purchaseProof),orderProof=await c.foreignPublisher().getOrder({orderId:p.orderId});
+    await c.store.recordForeignCancellation({inspection,purchaseProof,orderProof,now:clock()});
+   }catch(error){
+    const code=invalidCodes.get(error?.code)??(error?.code==='play_foreign_cancellation'?'state_mismatch':'provider_unavailable');
+    await c.store.foreignCancellationInspectionFailed({inspection,code:code==='purchase_invalid'?'state_mismatch':code,now:clock()});throw Error('cancellation_unavailable');
+   }
+   return c.store.ownedStatus({userId,intentId:intent.id});
+  }finally{await c.store.releaseLease({workId,leaseToken});}
  }
  async function handleUser(req,env,{userId}={}){
   const u=new URL(req.url),path=u.pathname+u.search;
@@ -143,7 +186,9 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
    const intent=await c.store.getIntent(body.intentId,userId);
    if(!intent||intent.product_id!==body.productId)return json({error:'Deze aankoop hoort niet bij je account.'},404);
    const tokenHash=await sha(body.purchaseToken),sealedToken=await c.vault.seal({purchaseToken:body.purchaseToken,tokenHash,mode:c.mode});
-   try{await c.store.queueVerification({userId,intentId:body.intentId,productId:body.productId,tokenHash,sealedToken,now:clock()});
+   try{
+    try{await c.store.queueVerification({userId,intentId:body.intentId,productId:body.productId,tokenHash,sealedToken,now:clock()});}
+    catch(error){if(!cancelledForeignRecovery||c.mode!=='test')throw error;const recovered=await recoverForeignCancellation(c,{userId,intent,purchaseToken:body.purchaseToken,tokenHash});return json(recovered.intent,200);}
     const result=await finishReceipt(c,{intentId:body.intentId,userId,productId:body.productId,purchaseToken:body.purchaseToken,tokenHash,sealedToken});return json(result.intent??{state:'review'},result.intent?.state==='credited'?200:202);
    }catch{return json({code:'play_verification_pending',error:'Je aankoop wordt gecontroleerd. Koop niet opnieuw; je bestaande aankoop wordt automatisch hersteld.'},503);}
   }
@@ -153,7 +198,11 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   const raw=await c.vault.open({sealedToken:row.sealed_token,tokenHash:row.token_hash,mode:c.mode});
   const known=await c.store.getReceipt(row.token_hash);
   if(known){const result=await recoverRow(c,known);if(!result.providerChecked)throw Error('provider_unavailable');await c.store.finishNotification({messageId:row.message_id,now:clock()});return;}
-  const proof=await c.verifier.inspectForNotification({purchaseToken:raw,...(row.product_id?{productId:row.product_id}:{})}),p=notificationPurchaseForGooglePlayProof(proof);
+  const proof=await c.verifier.inspectForNotification({purchaseToken:raw,...(row.product_id?{productId:row.product_id}:{})});
+  if(testNotificationForGooglePlayProof(proof)){
+   await c.store.completeTestNotification({messageId:row.message_id,proof,now:clock()});return;
+  }
+  const p=notificationPurchaseForGooglePlayProof(proof);
   const intent=await c.store.findIntentForProvider({accountId:p.accountId,productId:p.productId,purchasedAt:p.purchasedAt??null,tokenHash:row.token_hash});
   if(!intent){await refundOrphan(c,row,raw);return;}
   await c.store.queueVerification({userId:intent.user_id,intentId:intent.id,productId:p.productId,tokenHash:row.token_hash,sealedToken:row.sealed_token,notificationProof:proof,now:clock()});
@@ -185,7 +234,7 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   }finally{await c.store.releaseLease({workId,leaseToken});}
  }
  async function handleNotification(req,env){
-  if(req.method!=='POST'||new URL(req.url).pathname+new URL(req.url).search!==GOOGLE_PLAY_RTND_PATH)return json({error:'Niet gevonden.'},404);
+  if(!receiveNotifications||req.method!=='POST'||new URL(req.url).pathname+new URL(req.url).search!==GOOGLE_PLAY_RTND_PATH)return json({error:'Niet gevonden.'},404);
   let c;try{c=await context(env)}catch{}if(!c)return unavailable();
   try{await c.push.verifyAuthorization(req.headers.get('authorization'))}catch{return json({error:'Aanvraag geweigerd.'},401)}
   let descriptor;try{descriptor=await decodeGooglePlayRtdn(await readJSON(req,49152),{subscription:env.RIG_GOOGLE_PLAY_PUBSUB_SUBSCRIPTION,now:clock})}catch{return json({error:'Ongeldige betaalmelding.'},400)}
@@ -208,8 +257,11 @@ export function createGooglePlayCommerce({network=fetch,clock=Date.now,tenant=va
   // reversal in the page was committed, retaining recovery across restarts.
   const workId='voided',leaseToken=await c.store.acquireLease({workId,now:clock()});
   if(leaseToken){try{
-   const at=clock(),cursor=await c.store.getVoidedCursor(),end=cursor?.pageToken?cursor.windowEndMs:at,start=cursor?.pageToken?cursor.windowStartMs:Math.max(at-30*86400000,(cursor?.completedUntilMs??at-30*86400000)-300000);
-   const page=await c.publisher.listVoided({startTime:start,endTime:end,pageToken:cursor?.pageToken??null});
+   const cursor=await c.store.getVoidedCursor(),at=clock(),oldest=Math.max(0,at-30*86400000);
+   const end=cursor?.pageToken?cursor.windowEndMs:at,start=cursor?.pageToken?cursor.windowStartMs:Math.max(oldest,(cursor?.completedUntilMs??oldest)-300000);
+   // Google defaults to its own 30-day boundary. An explicit client timestamp
+   // at that boundary is already too old when the first page reaches Google.
+   const page=await c.publisher.listVoided({startTime:!cursor?.pageToken&&start===oldest?null:start,endTime:end,pageToken:cursor?.pageToken??null});
    for(const proof of page.proofs){await c.store.applyVerifiedReversal({proof,now:clock()});stats.voids++;}
    await c.store.saveVoidedCursor({completedUntilMs:page.nextPageToken?cursor?.completedUntilMs??null:end,windowStartMs:start,windowEndMs:end,pageToken:page.nextPageToken,now:clock()});
   }catch{stats.unavailable++;}finally{await c.store.releaseLease({workId,leaseToken});}}

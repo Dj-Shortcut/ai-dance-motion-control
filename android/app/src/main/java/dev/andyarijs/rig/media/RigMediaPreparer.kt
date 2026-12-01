@@ -157,23 +157,29 @@ class RigMediaPreparer(context: Context) {
         keepSound: Boolean = true,
         minSide: Int = 0,
         maxDurationSeconds: Int = 30,
+        minimumFps: Double = 19.9,
+        referencePair: Boolean = false,
         onProgress: (Int?) -> Unit = {}
     ): PreparedAsset {
         require(source.isVideo) { "Kies een bewegingsvideo." }
-        val plan = RigMediaLimits.videoPlan(source.width, source.height, source.durationMs, startMs, durationSeconds, crop, minSide, maxDurationSeconds)
+        val plan = RigMediaLimits.videoPlan(source.width, source.height, source.durationMs, startMs, durationSeconds, crop, minSide, maxDurationSeconds, referencePair)
         require(source.frameRate == null || source.frameRate >= 20) { "Deze video heeft te weinig beelden per seconde. Kies een video van minstens 20 fps." }
         val output = File(directory, "${UUID.randomUUID()}.mp4")
+        val tail = if (plan.heldTailMs > 0) File(directory, "${UUID.randomUUID()}-last.jpg") else null
         try {
             withTimeout(10 * 60_000L) {
-                withContext(Dispatchers.Main.immediate) { export(source, plan, crop, keepSound, output, onProgress) }
+                if (tail != null) withContext(Dispatchers.IO) {
+                    writeSelectedLastFrame(source, plan.startMs, plan.exportDurationMs, tail)
+                }
+                withContext(Dispatchers.Main.immediate) { export(source, plan, crop, keepSound, output, tail, onProgress) }
             }
             return withContext(Dispatchers.IO) {
                 coroutineContext.ensureActive()
                 normalizeBoundedMp4(output)
-                val verified = verifyVideo(output, plan, keepSound && source.hasAudio)
+                val verified = verifyVideo(output, plan, keepSound && source.hasAudio, minimumFps)
                 seal(output, "video/mp4", verified.first, verified.second, durationSeconds, keepSound && source.hasAudio)
             }
-        } finally { if (output.exists()) output.delete() }
+        } finally { tail?.delete(); if (output.exists()) output.delete() }
     }
 
     /** Delete abandoned derivatives, never original selected photos/videos. */
@@ -182,7 +188,32 @@ class RigMediaPreparer(context: Context) {
         directory.listFiles()?.filter { it.isFile && it.lastModified() < deadline && it !in keep }?.forEach { it.delete() }
     }
 
-    private suspend fun export(source: NativeMediaSource, plan: NativeVideoPlan, crop: NormalizedCrop, keepSound: Boolean, output: File, onProgress: (Int?) -> Unit) = suspendCancellableCoroutine<Unit> { continuation ->
+    // Get the actual presentation timestamp, including variable-frame-rate clips. A
+    // nearest-frame lookup at the end time itself could pick the first excluded frame.
+    private fun writeSelectedLastFrame(source: NativeMediaSource, startMs: Long, lengthMs: Long, file: File) {
+        val extractor = MediaExtractor()
+        val endUs = (startMs + lengthMs) * 1000L
+        var lastUs = -1L
+        try {
+            extractor.setDataSource(app, source.uri, null)
+            val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+            extractor.selectTrack(track)
+            extractor.seekTo(endUs - 1, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            while (extractor.sampleTime >= 0) {
+                val pts = extractor.sampleTime
+                if (pts in startMs * 1000L until endUs) lastUs = maxOf(lastUs, pts)
+                if (pts >= endUs && extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) break
+                if (!extractor.advance()) break
+            }
+        } finally { extractor.release() }
+        require(lastUs >= 0) { "Kies een videofragment van minstens 3 seconden." }
+        val bitmap = readFrameBitmap(source, lastUs / 1000, positionUs = lastUs)
+        try {
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+        } finally { bitmap.recycle() }
+    }
+
+    private suspend fun export(source: NativeMediaSource, plan: NativeVideoPlan, crop: NormalizedCrop, keepSound: Boolean, output: File, tail: File?, onProgress: (Int?) -> Unit) = suspendCancellableCoroutine<Unit> { continuation ->
         val handler = Handler(Looper.getMainLooper())
         val item = MediaItem.Builder().setUri(source.uri).setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(plan.startMs).setEndPositionMs(plan.startMs + plan.exportDurationMs).build()).build()
@@ -192,7 +223,13 @@ class RigMediaPreparer(context: Context) {
         val edited = EditedMediaItem.Builder(item).setFrameRate(30).setRemoveAudio(!keepSound)
             .setEffects(Effects(emptyList(), effects)).build()
         val trackTypes = if (keepSound && source.hasAudio) setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO) else setOf(C.TRACK_TYPE_VIDEO)
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(trackTypes).addItem(edited).build())
+        val sequence = EditedMediaItemSequence.Builder(trackTypes).addItem(edited)
+        if (tail != null) {
+            val still = MediaItem.Builder().setUri(Uri.fromFile(tail)).setImageDurationMs(plan.heldTailMs).build()
+            sequence.addItem(EditedMediaItem.Builder(still).setFrameRate(30).setRemoveAudio(true)
+                .setEffects(Effects(emptyList(), effects)).build())
+        }
+        val composition = Composition.Builder(sequence.build())
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
         val codecs = DefaultEncoderFactory.Builder(app)
             .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(3_000_000).build())
@@ -239,7 +276,7 @@ class RigMediaPreparer(context: Context) {
         }
     }
 
-    private fun verifyVideo(file: File, plan: NativeVideoPlan, requireAudio: Boolean): Pair<Int, Int> {
+    private fun verifyVideo(file: File, plan: NativeVideoPlan, requireAudio: Boolean, minimumFps: Double): Pair<Int, Int> {
         require(file.length() in 1..RigMediaLimits.MAX_ASSET_BYTES) { "Het gekozen fragment is te groot na voorbereiding. Kies een korter fragment." }
         val extractor = MediaExtractor()
         try {
@@ -255,7 +292,7 @@ class RigMediaPreparer(context: Context) {
             var height = format.getInteger(MediaFormat.KEY_HEIGHT)
             require(width in 340..1280 && height in 340..1280) { "Je apparaat heeft een ongeschikt videoformaat gemaakt." }
             val durationMs = format.getLong(MediaFormat.KEY_DURATION) / 1000
-            require(abs(durationMs - plan.exportDurationMs) <= 250 && durationMs >= 3_080) { "De duur van het voorbereide fragment klopt niet. Er is geen video gestart." }
+            require(abs(durationMs - (plan.exportDurationMs + plan.heldTailMs)) <= 250 && durationMs >= 3_080) { "De duur van het voorbereide fragment klopt niet. Er is geen video gestart." }
             val videoIndex = formats.indexOf(format)
             extractor.selectTrack(videoIndex)
             var samples = 0
@@ -265,7 +302,7 @@ class RigMediaPreparer(context: Context) {
                 if (!extractor.advance()) break
             }
             val fps = samples * 1000.0 / durationMs
-            require(fps in 19.9..30.2) { "Het fragment heeft geen geschikte beeldsnelheid." }
+            require(fps in minimumFps..30.2) { "Het fragment heeft geen geschikte beeldsnelheid." }
             // Media3 may encode portrait frames as landscape with an MP4
             // rotation matrix to match the device encoder's capabilities.
             val rotation = if (format.containsKey(MediaFormat.KEY_ROTATION)) format.getInteger(MediaFormat.KEY_ROTATION) else 0
@@ -290,15 +327,15 @@ class RigMediaPreparer(context: Context) {
         } finally { retriever.release() }
     }
 
-    private fun readFrameBitmap(source: NativeMediaSource, positionMs: Long, crop: NormalizedCrop = NormalizedCrop.FULL): Bitmap {
+    private fun readFrameBitmap(source: NativeMediaSource, positionMs: Long, crop: NormalizedCrop = NormalizedCrop.FULL, positionUs: Long = positionMs * 1000): Bitmap {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(app, source.uri)
             val selected = RigMediaLimits.pixelCrop(source.width, source.height, crop)
             val scale = min(1.0, RigMediaLimits.MAX_IMAGE_SIDE.toDouble() / max(selected[2], selected[3]))
             val frame = if (Build.VERSION.SDK_INT >= 27) {
-                retriever.getScaledFrameAtTime(positionMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, max(1, (source.width * scale).roundToInt()), max(1, (source.height * scale).roundToInt()))
-            } else retriever.getFrameAtTime(positionMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
+                retriever.getScaledFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST, max(1, (source.width * scale).roundToInt()), max(1, (source.height * scale).roundToInt()))
+            } else retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
             return frame ?: throw IOException("Dit videomoment kon niet worden geopend. Kies een ander moment.")
         } finally { retriever.release() }
     }

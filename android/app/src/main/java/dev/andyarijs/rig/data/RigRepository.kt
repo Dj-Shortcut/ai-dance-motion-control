@@ -11,6 +11,7 @@ import java.util.UUID
 /** All balances, prices and job states come from RIG. Sending and recovery are
  * separate operations: a lost response must never start another paid video. */
 class RigRepository internal constructor(private val filesDirectory: File, private val cacheDirectory: File, val store: RigStore, val api: RigApi = RigApi(store)) {
+    internal val recastRecovery = RecastRecovery(store)
     constructor(context: Context) : this(context.applicationContext.filesDir, context.applicationContext.cacheDir, RigSecureStore(context.applicationContext))
     val login = RigLoginManager(store, api)
     private val submitLock = Mutex()
@@ -24,7 +25,21 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return value
     }
 
-    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig = RigVideoConfig.fromJson(api.get("/video-config", session))
+    suspend fun videoConfig(session: NativeAuthSession = requireSession(), discoverPairs: Boolean = true): RigVideoConfig {
+        suspend fun legacy(): RigVideoConfig {
+            val response = try { api.get("/video-config?promptEdit=1", session) }
+            catch (error: RigApiException) {
+                // Older relays serve the same account without discovery queries.
+                if (error.status != 404) throw error
+                api.get("/video-config", session)
+            }
+            return RigVideoConfig.fromJson(response)
+        }
+        if (!discoverPairs) return legacy()
+        val config = try { RigVideoConfig.fromJson(api.get("/video-config?referencePair=1", session)) }
+        catch (error: RigApiException) { if (error.status == 400 || error.status == 404) return legacy() else throw error }
+        return if (REFERENCE_PAIR in config.qualities || PROMPT_EDIT in config.qualities || !config.enabled) config else legacy()
+    }
 
     suspend fun startPhotoOffer(session: NativeAuthSession): RigStartPhotoOffer {
         val value = api.get("/start-photo", session)
@@ -53,8 +68,8 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return RigProviderBalance.fromJson(value)
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): String {
-        val result = api.upload(kind, file, durationSeconds, keepSound, session)
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): String {
+        val result = api.upload(kind, file, durationSeconds, keepSound, session, referencePair)
         val id = result.getString("id")
         require(RIG_ID.matches(id))
         // The current media service normalizes synchronously and exposes no
@@ -66,7 +81,7 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
 
     suspend fun quote(request: RigQuoteRequest, session: NativeAuthSession = requireSession()): RigQuote {
         check(store.pending(session.userId) == null) { "Controleer eerst je bestaande video. Zo betaal je niet per ongeluk twee keer." }
-        val config = videoConfig(session)
+        val config = videoConfig(session, discoverPairs = request.quality == REFERENCE_PAIR)
         check(config.enabled && request.quality in config.qualities) { "Dit videotype is momenteel niet beschikbaar." }
         val result = RigQuote.fromJson(api.post("/generation-quotes", request.toJson(), session), request, config.funding)
         api.checkSession(session)
@@ -89,10 +104,14 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
             .apply { if (verification != null) put("verification", verification) }
         // Commit synchronously before transmission. A screen lock/process death
         // retains this exact intent and always resumes by reconciliation.
-        store.savePending(PendingGeneration(user, quote.id, quote.idempotencyKey))
-        val result = try { RigJob.fromJson(api.post("/generations", payload)) } catch (error: Exception) {
-            // Keep the marker even for an HTTP error: the server may already
-            // have accepted the job or consumed the approval.
+        val pending = PendingGeneration(user, quote.id, quote.idempotencyKey)
+        store.savePending(pending)
+        val result = try { RigJob.fromJson(api.post("/generations", payload)) } catch (error: RigApiException) {
+            // Only this explicit refusal proves that no video was started.
+            // Keep uncertain submissions until their original intent is reconciled.
+            if (error.capacityRefusedBeforeStart) synchronized(store.transactionLock) {
+                if (store.pending(user) == pending) store.clearPending(user)
+            }
             throw error
         }
         checkUser(user)
@@ -168,6 +187,19 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         }
     }
 
+    suspend fun redeemTesterCredit(code: String, session: NativeAuthSession): RigTesterCreditReceipt {
+        val response = api.post("/tester-credit-codes/redeem", JSONObject().put("code", normalizedTesterCode(code)), session)
+        api.checkSession(session)
+        return RigTesterCreditReceipt.fromJson(response)
+    }
+
+    suspend fun testerCreditBalance(session: NativeAuthSession): RigSession {
+        val balance = RigSession.fromJson(api.get("/session", session))
+        api.checkSession(session)
+        check(balance.userId == session.userId) { "Je account is gewijzigd. Open je tegoed opnieuw." }
+        return balance
+    }
+
     suspend fun requestAccountDeletion(requestId: String, session: NativeAuthSession = requireSession()): RigAccountRequestReceipt {
         val body = deletionRequestBody(requestId)
         val response = api.post("/account-deletion-requests", body, session)
@@ -195,6 +227,7 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
     }
 
     private fun recordJob(user: String, quote: String, intent: String, job: RigJob) {
+        recastRecovery.record(user, quote, job)
         if (job.terminal) store.clearPending(user) else store.savePending(PendingGeneration(user, quote, intent, job.id))
     }
 

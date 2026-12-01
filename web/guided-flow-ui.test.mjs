@@ -16,9 +16,9 @@ function draftDto(store,quoteId){
  const request={imageId:row.imageId,videoId:row.fullVideoId,faceId:row.faceId,angleIds:row.angleIds,quality:row.quality,keepSound:row.keepSound,steadyCamera:row.steadyCamera??false,prompt:row.prompt,...(row.transferPolicy?{transferPolicy:row.transferPolicy}:{})};
  return {available:true,expiresAt:row.expiresAt,request,durationSeconds:store.assets.get(row.fullVideoId).meta.durationSeconds,selectedSeconds:row.selectedSeconds,originalStartSeconds:row.originalStartSeconds,cleanup:row.cleanup,assets:{image:descriptor(row.imageId),video:descriptor(row.fullVideoId),face:row.faceId?descriptor(row.faceId):null,angles:row.angleIds.map(descriptor)}};
 }
-function fixture({withGeneration=false,canShare=false,qualities=['standard','pro','edit-standard'],funding='credits',invitationLimits=null,videoConfigRead,statusResponse,shareRead,recentJob=null,reconcileJob=null,storage:savedStorage=new Map(),draftStorage:savedDraftStorage=null,persistDrafts=false,serverStore=privateDraftStore(),savedDraftResponse,legacyDraftServer=false,saveDraftResponse,assetRead,restoredDurationOffset=0}={}){
+function fixture({withGeneration=false,requirePromptEdit=false,canShare=false,qualities=['standard','pro','edit-standard'],funding='credits',invitationLimits=null,videoConfigRead,statusResponse,shareRead,recentJob=null,reconcileJob=null,storage:savedStorage=new Map(),draftStorage:savedDraftStorage=null,persistDrafts=false,serverStore=privateDraftStore(),savedDraftResponse,legacyDraftServer=false,saveDraftResponse,assetRead,restoredDurationOffset=0}={}){
  const dom=new JSDOM(source('index.html'),{url:'https://rig.example.chatgpt.site/',runScripts:'outside-only'}),w=dom.window,d=w.document,el=id=>d.getElementById(id),calls=[],prepared=[],shared=[],storage=savedStorage,restoredUrls=new Map();
- w.Blob=Blob;Object.defineProperty(w,'crypto',{configurable:true,value:webcrypto});w.rigNativeSite=true;w.rigVideoEnabled=true;w.rigVideoFunding=funding;w.rigVideoMode='live';w.rigVideoQualities=qualities;w.rigSessionActive=()=>true;
+ w.Blob=Blob;Object.defineProperty(w,'crypto',{configurable:true,value:webcrypto});w.rigNativeSite=true;w.rigRequirePromptEdit=requirePromptEdit;w.rigVideoEnabled=true;w.rigVideoFunding=funding;w.rigVideoMode='live';w.rigVideoQualities=qualities;w.rigSessionActive=()=>true;
  installCustomerVerificationStub(w);
  if(invitationLimits){w.rigVideoInvitationLimits={...invitationLimits};w.rigVideoEnabled=invitationLimits.remainingAttempts>0;}
  w.rigScopedStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
@@ -28,14 +28,14 @@ function fixture({withGeneration=false,canShare=false,qualities=['standard','pro
  for(const dialog of d.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){if(!this.open)return;this.open=false;this.dispatchEvent(new w.Event('close'));};}
  for(const video of d.querySelectorAll('video')){for(const [key,value] of Object.entries({duration:60,currentTime:0,paused:true,readyState:2,videoWidth:1280,videoHeight:720}))Object.defineProperty(video,key,{configurable:true,writable:true,value});video.pause=()=>{};video.play=async()=>{};const src=Object.getOwnPropertyDescriptor(w.HTMLMediaElement.prototype,'src');Object.defineProperty(video,'src',{configurable:true,get(){return src.get.call(this);},set(value){src.set.call(this,value);if(restoredUrls.has(value))queueMicrotask(()=>{video.duration=restoredUrls.get(value);for(const event of ['loadedmetadata','loadeddata','seeked'])video.dispatchEvent(new w.Event(event));});}});}
  w.Image=class{constructor(){this.naturalWidth=1280;this.naturalHeight=720;}set src(value){this.onload?.();}};
- w.rigMedia={preparationCapability:()=>({supported:true}),bounds:crop=>crop,dimensions:()=>({width:1280,height:720}),paint(){},prepareImage:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareImageFile:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareVideo:async(video,crop,start,duration,keepSound)=>{const output={blob:new Blob(['prepared-clip'],{type:'video/mp4'}),duration,width:1280,height:720};prepared.push({start,duration,keepSound,crop:{...crop},output});return output;}};
+ w.rigMedia={preparationCapability:()=>({supported:true}),bounds:crop=>crop,dimensions:()=>({width:1280,height:720}),paint(){},prepareImage:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareImageFile:async()=>({blob:new Blob(['prepared-image'],{type:'image/jpeg'}),width:1280,height:720}),prepareVideo:async(video,crop,start,duration,keepSound,progress,options)=>{const output={blob:new Blob(['prepared-clip'],{type:'video/mp4'}),duration,width:1280,height:720};prepared.push({start,duration,keepSound,crop:{...crop},options,output});return output;}};
  w.rigOpenVideo=async path=>`blob:rig-private-${path.split('/').at(-2)}`;
  if(canShare){Object.defineProperty(w.navigator,'canShare',{configurable:true,value:()=>true});Object.defineProperty(w.navigator,'share',{configurable:true,value:async value=>{shared.push(value);}});w.fetch=async url=>{assert.match(String(url),/^blob:/);return shareRead?shareRead(url):new Response(new Blob(['owned-private-video'],{type:'video/mp4'}));};}
  let assets=0,quotes=0,generations=0;const durations=new Map();
  w.rigRequest=async(path,options={})=>{
   calls.push([path,options]);let data;
   if(path.startsWith('/api/generation-intents/')&&path.endsWith('/reconcile')&&reconcileJob)data=reconcileJob;
-  else if(path==='/api/video-config'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
+  else if(path==='/api/video-config?referencePair=1'){await videoConfigRead?.();data={enabled:true,funding,mode:'live',currency:'EUR',qualities,...(invitationLimits?{invitationLimits:{...invitationLimits,remainingAttempts:Math.max(0,invitationLimits.remainingAttempts-generations)}}:{})};}
   else if(path==='/api/generations/recent')data={job:recentJob};
   else if(path==='/api/payments/balance')data={mode:'live',currency:'EUR',balance:5000};
   else if(path.startsWith('/api/estimate/fal?')){const query=new URL(path,w.location.origin).searchParams,seconds=Number(query.get('duration'));data={quality:query.get('quality'),durationSeconds:seconds,customerProposal:{currency:'EUR',priceCents:Math.ceil(seconds)*40,binding:false}};}
@@ -459,7 +459,8 @@ test('a server-backed trial opened after reload restores the full prepared asset
   first.file('faceInput','closeup.jpg','image/jpeg');await settle(()=>!first.el('faceReference').hidden);first.file('anglesInput','angle.jpg','image/jpeg');await settle(()=>!first.el('angleReference0').hidden);
   first.el('tryShortVideo').click();first.el('confirmBrief').click();await settle(()=>first.el('uploadDialog').open);first.el('confirmUpload').click();await quoteReady(first);first.el('confirmGeneration').click();await settle(()=>first.showing('result')&&!first.w.rigGenerationBusy());saved=draftDto(server,server.jobs.get('job-1'));
  }finally{first.close();}
- const f=fixture({withGeneration:true,persistDrafts:true,serverStore:server,recentJob:{id:'job-1',state:'completed'}});try{
+ const f=fixture({withGeneration:true,requirePromptEdit:true,persistDrafts:true,serverStore:server,recentJob:{id:'job-1',state:'completed'}});try{
+  assert.equal(f.el('prepare').disabled,true,'fresh projects require the new capability');
   assert.equal(f.storage.size,0);await settle(()=>!f.el('recentVideo').hidden);f.el('recentVideo').click();await settle(()=>f.showing('result')&&!f.w.rigGenerationBusy());assert.equal(f.el('prepare').textContent,'Volledige versie maken');
   f.el('prepare').click();await settle(()=>f.el('briefDialog').open).catch(error=>{error.message+=`: ${f.el('status').textContent}; paths=${f.calls.map(([path])=>path).join(',')}`;throw error;});
   assert.equal(f.showing('files'),false);assert.equal(f.el('personInput').files.length,0);assert.equal(f.el('motionInput').files.length,0);assert.equal(f.prepared.length,0,'restoration does not encode another copy of the clip');assert.equal(f.el('editPrompt').value,saved.request.prompt);assert.equal(f.el('duration').value,'18');assert.equal(f.el('start').value,'0','the stored clip already contains the original 3.5-second offset');assert.equal(f.el('sound').checked,false);assert.equal(f.el('steady').checked,true);assert.equal(f.el('faceReference').hidden,false);assert.equal(f.el('angleReference0').hidden,false);assert.equal(f.el('tryShortVideo').hidden,true);
@@ -557,5 +558,175 @@ for(const edited of [false,true])test(`automatic startup checks ${edited?'preser
   if(edited){assert.match(f.el('status').textContent,/nieuwe selectie.*behouden/);assert.notEqual(f.el('prepare').textContent,'Volledige versie maken');assert.equal(f.showing('files'),true);assert.equal(f.el('editPrompt').value,'Mijn echte nieuwe keuze blijft behouden.');assert.equal(f.calls.some(([path])=>path.startsWith('/api/video-drafts/')),false);}
   else {assert.equal(f.showing('result'),true);assert.equal(f.el('prepare').textContent,'Volledige versie maken');assert.equal(f.el('prepare').disabled,false);f.el('prepare').click();await settle(()=>f.el('briefDialog').open);assert.equal(f.el('duration').value,'18');assert.equal(f.w.rigGenerationQuality(),'pro');}
   assert.equal(f.prepared.length,0);assert.deepEqual(writePaths(f),[]);
+ }finally{f.close();}
+});
+
+
+test('a local recording failure keeps the PC make step and allows retry with the same media and choices',async()=>{
+ const f=fixture({withGeneration:true});try{
+  const files=f.make();f.change('duration',3);f.change('start',2);f.change('editPrompt','Behoud mijn eigen foto en volg de beweging.','input');
+  const original=f.w.rigMedia.prepareVideo;let attempts=0;
+  f.w.rigMedia.prepareVideo=async(...args)=>{if(++attempts===1)throw Error('De browser kon je fragment niet opnemen (EncodingError). Je keuzes zijn bewaard. Probeer opnieuw.');return original(...args);};
+  f.el('chooseFullVideo').click();f.el('confirmBrief').click();
+  await settle(()=>f.el('briefDialog').getAttribute('aria-busy')==='false');
+  assert.equal(f.el('briefDialog').open,true);assert.equal(f.d.body.dataset.flowView,'make');
+  assert.equal(f.el('confirmBrief').hidden,false);assert.equal(f.el('confirmBrief').disabled,false);
+  assert.equal(f.el('confirmBrief').textContent,'Opnieuw voorbereiden');
+  assert.match(f.el('briefError').textContent,/EncodingError.*keuzes zijn bewaard/);assert.equal(f.el('briefError').hidden,false);
+  assert.equal(f.el('personInput').files[0],files.person);assert.equal(f.el('motionInput').files[0],files.motion);
+  assert.equal(f.el('duration').value,'3');assert.equal(f.el('start').value,'2');assert.equal(f.el('editPrompt').value,'Behoud mijn eigen foto en volg de beweging.');
+  assert.deepEqual(writePaths(f),[]);
+  f.el('confirmBrief').click();await settle(()=>f.el('uploadDialog').open);
+  assert.equal(attempts,2);assert.equal(f.w.rigPreparedMedia().selectedSeconds,3);
+  assert.equal(f.prepared[0].start,2);assert.equal(f.prepared[0].keepSound,true);
+  assert.equal(f.w.rigPreparedMedia().prompt,'Behoud mijn eigen foto en volg de beweging.');
+  assert.deepEqual(writePaths(f),[],'retry reaches the existing price consent, without uploads or a paid generation');
+ }finally{f.close();}
+});
+
+test('one photo, one clip and the written instruction reach the reviewed quote; terminal refusal restores the credit message',async()=>{
+ const f=fixture({withGeneration:true,requirePromptEdit:true,qualities:['standard','pro','prompt-edit'],statusResponse:id=>({id,state:'failed',failureCode:'provider_video_rejected',failureReason:{nl:'Fal weigerde je bronvideo.',en:'Fal rejected the source video.'},refundConfirmed:true})});
+ try{
+  f.el('prepare').click();f.load();f.el('prepare').click();
+  assert.ok(f.showing('where'));
+  assert.equal(f.el('videoModeTabs').hidden,true);
+  assert.equal(f.el('flowClip').parentElement.id,'clipReview');
+  f.el('prepare').click();
+  assert.equal(f.el('editPrompt').value,'');
+  assert.equal(f.el('confirmBrief').disabled,true);
+  const prompt='Zet de appel op de tafel en laat hem zachtjes rollen.';
+  f.change('editPrompt',prompt,'input');
+  f.el('chooseFullVideo').click();f.el('confirmBrief').click();
+  await settle(()=>f.el('uploadDialog').open);
+  f.el('confirmUpload').click();await quoteReady(f);
+  const input=[...f.serverStore.quotes.values()][0];
+  assert.equal(input.quality,'prompt-edit');assert.equal(input.prompt,prompt);
+  assert.equal(input.faceId,null);assert.deepEqual(input.angleIds,[]);
+  assert.equal(writePaths(f).filter(p=>p==='/api/assets').length,2);
+  assert.equal(writePaths(f).includes('/api/generations'),false);
+  assert.match(f.el('quoteMessage').textContent,/tijdelijke links/);
+  f.el('confirmGeneration').click();
+  await settle(()=>f.el('quoteMessage').textContent.includes('bronvideo')&&f.el('quoteMessage').textContent.includes('teruggezet'));
+  assert.equal(f.el('checkGeneration').hidden,true);
+ }finally{f.close();}
+});
+
+test('an invitation prompt-edit prepares the six-second selection and quotes the chosen five- or six-second clip',async()=>{
+ for(const trial of [true,false]){
+  const f=fixture({withGeneration:true,requirePromptEdit:true,qualities:['standard','pro','prompt-edit'],
+   invitationLimits:{...boundedInvitation,promptEditMaxDurationSeconds:6}});
+  try{
+   await enableInvitation(f);f.make();f.change('duration',6);
+   f.change('editPrompt','Laat de appel uit mijn foto in de video rollen.','input');
+   f.el(trial?'tryShortVideo':'chooseFullVideo').click();f.el('confirmBrief').click();
+   await settle(()=>f.el('uploadDialog').open);
+   assert.deepEqual(f.prepared.map(clip=>[clip.duration,clip.options.maxDuration]),trial?[[6,6],[5,6]]:[[6,6]]);
+   f.el('confirmUpload').click();await quoteReady(f);
+   const quote=[...f.serverStore.quotes.values()][0];
+   assert.equal(quote.quality,'prompt-edit');assert.equal(f.w.rigPreparedMedia().selectedSeconds,trial?5:6);
+   assert.ok(!writePaths(f).includes('/api/generations'));
+  }finally{f.close();}
+ }
+});
+
+test('a prompt-led Site cannot price a new draft on stale capabilities or after prompt editing is withdrawn',async()=>{
+ const f=fixture({withGeneration:true,requirePromptEdit:true,qualities:['standard','pro','edit-standard']});
+ try{
+  assert.equal(f.el('prepare').disabled,true);
+  assert.equal(f.w.rigGenerationQuality(),'prompt-edit');
+  f.el('prepare').click();assert.ok(f.showing('start'));
+  f.load();await f.w.rigPrepareChoice(false);
+  assert.equal(f.w.rigPreparedMedia(),null);
+  assert.equal(f.w.rigNewDraft(),false);
+  assert.ok(!f.calls.some(([path])=>path.startsWith('/api/estimate/fal')));
+  assert.deepEqual(writePaths(f),[]);
+
+  f.w.rigVideoQualities=['standard','pro','prompt-edit'];
+  f.d.dispatchEvent(new f.w.Event('rig-video-availability'));
+  assert.doesNotMatch(f.el('status').textContent,/tijdelijk niet beschikbaar/);
+  f.make();f.change('editPrompt','Plaats de appel op de tafel.','input');
+  assert.equal(f.el('confirmBrief').disabled,false);
+  f.w.rigVideoQualities=['standard','pro'];
+  f.d.dispatchEvent(new f.w.Event('rig-video-availability'));
+  f.el('motionModeButton').click();
+  assert.equal(f.w.rigGenerationQuality(),'prompt-edit');
+  assert.equal(f.el('confirmBrief').disabled,true);
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.ok(!f.calls.some(([path])=>path.startsWith('/api/estimate/fal')));
+  assert.deepEqual(writePaths(f),[]);
+ }finally{f.close();}
+});
+
+function choosePairPhoto(f,label,width,height){
+ const image=f.el('pairImage'+label);
+ Object.defineProperties(image,{
+  naturalWidth:{configurable:true,value:width},
+  naturalHeight:{configurable:true,value:height}
+ });
+ f.file('pairFile'+label,label+'.jpg','image/jpeg');
+ image.dispatchEvent(new f.w.Event('load'));
+}
+
+test('a pair photo must fit the prepared JPEG limits on selection and after cropping',()=>{
+ const f=fixture({requirePromptEdit:true,qualities:['reference-pair']});
+ try{
+  const media=f.w.rigMedia;
+  f.w.eval(source('media.js'));
+  const {dimensions,bounds}=f.w.rigMedia;
+  f.w.rigMedia={...media,dimensions,bounds};
+  f.el('prepare').click();
+  choosePairPhoto(f,'A',640,640);choosePairPhoto(f,'B',1800,600);
+  assert.equal(f.el('prepare').disabled,true);
+  assert.match(f.el('pairNameB').textContent,/uitsnede/);
+  assert.equal(f.el('pairNameA').textContent,'A.jpg');
+  f.el('flowAdvanced').open=true;f.el('pairCropB').click();
+  assert.equal(f.el('cropDialog').open,true);
+  assert.equal(f.el('applyCrop').disabled,true);
+  assert.match(f.el('cropError').textContent,/uitsnede/);
+  f.change('cropW',75,'input');
+  assert.equal(f.el('applyCrop').disabled,false);
+  f.el('applyCrop').click();
+  assert.equal(f.el('prepare').disabled,false);
+  assert.equal(f.el('pairNameB').textContent,'B.jpg');
+  f.el('pairCropB').click();f.change('cropW',100,'input');
+  assert.equal(f.el('applyCrop').disabled,true);
+  assert.match(f.el('cropError').textContent,/uitsnede/);
+  f.el('cropDialog').querySelector('.close').click();
+  assert.equal(f.el('prepare').disabled,false,'the last applied crop still fits');
+  choosePairPhoto(f,'A',700,1400);
+  assert.equal(f.el('prepare').disabled,false,'a portrait is a valid source A');
+  choosePairPhoto(f,'A',600,1800);
+  assert.equal(f.el('prepare').disabled,true);
+  assert.match(f.el('pairNameA').textContent,/uitsnede/);
+  choosePairPhoto(f,'B',2000,400);
+  assert.match(f.el('pairNameB').textContent,/340/,'downscaled short edge is smaller than 340');
+  assert.deepEqual(writePaths(f),[]);
+ }finally{f.close();}
+});
+
+for(const edited of [false,true])test('an availability change during a pair trial '+(edited?'preserves the newer user selection':'keeps the full-video offer'),async()=>{
+ const f=fixture({requirePromptEdit:true,qualities:['reference-pair']});
+ try{
+  f.el('prepare').click();
+  choosePairPhoto(f,'A',640,640);choosePairPhoto(f,'B',640,640);
+  f.el('prepare').click();f.el('prepare').click();
+  f.change('editPrompt','Gebruik de kleuren uit bron B.','input');
+  f.el('tryShortVideo').click();f.el('confirmBrief').click();
+  await settle(()=>!!f.w.rigPreparedMedia()?.trialToken);
+  const trialToken=f.w.rigPreparedMedia().trialToken;
+  const event=(name,detail)=>f.d.dispatchEvent(new f.w.CustomEvent(name,{detail}));
+  event('rig-generation-accepted',{id:'pair-job',trialToken,fromCurrent:true});
+  if(edited)f.change('pairOutput',12,'input');
+  const availability=qualities=>{f.w.rigVideoQualities=qualities;f.d.dispatchEvent(new f.w.Event('rig-video-availability'));};
+  availability([]);availability(['reference-pair']);
+  const completion={id:'pair-job',savedDraft:{available:true,quality:'reference-pair'}};
+  event('rig-generation-completed',completion);
+  assert.equal(!!completion.keepDraftView,edited);
+  if(!edited){
+   assert.equal(f.el('prepare').textContent,'Volledige versie maken');
+   availability([]);availability(['reference-pair']);
+   assert.equal(f.el('prepare').textContent,'Volledige versie maken');
+  }else assert.equal(f.el('pairOutput').value,'12');
+  assert.deepEqual(writePaths(f),[]);
  }finally{f.close();}
 });

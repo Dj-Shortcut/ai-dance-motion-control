@@ -1,3 +1,5 @@
+import {REFERENCE_PAIR,REFERENCE_PAIR_CONFIG_PATH,referencePairEnabled} from './reference-pair-contract.mjs';
+import {PROMPT_EDIT,PROMPT_EDIT_CONFIG_PATH,promptEditEnabled} from './prompt-edit-contract.mjs';
 // Private composition only. The caller must authenticate the signed production
 // Sites subject once and pass its production-owned UUID and reconstructed request.
 import {createProductionGenerationContext,isProductionGenerationContext,productionFundingKind} from './production-generation-context.mjs';
@@ -7,11 +9,11 @@ import {createDurableMediaLease} from './durable-media-lease.mjs';
 import {getFalPricePreflight,recastPricePerSecond} from './price-preflight.mjs';
 import {RECAST_QUALITY,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-contract.mjs';
 import {d1Limit} from './router.mjs';
-import {loadProfitPolicy,retailPriceCents,createProfitSnapshot,profitable} from './profit-policy.mjs';
+import {loadProfitPolicy,retailPriceCents,RetailPriceLimitError,createProfitSnapshot,profitable} from './profit-policy.mjs';
 import {createPreparationBudget,consumePreparationReservation,preparationRequestBytes,preparationDeniedResponse} from './preparation-budget.mjs';
 import {createWorkflowRuntime} from './workflow-runtime.mjs';
 import {createWorkflowHttp} from './workflow-http.mjs';
-import {invitationRenderLimits,invitationPolicyPermitted} from './invitation-render-budget.mjs';
+import {invitationRenderLimits,invitationPolicyPermitted,validInvitationEstimate} from './invitation-render-budget.mjs';
 
 const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const reply=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
@@ -30,14 +32,14 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
  const ownerEditValidation=funding==='owner-provider'&&trustedUserId===env.RIG_PRODUCTION_OWNER_USER_ID&&env.RIG_OWNER_EDIT_VALIDATION_ENABLED==='yes'&&context.env.RIG_OWNER_EDIT_VALIDATION_ENABLED==='yes';
  const ownerRecastValidation=funding==='owner-provider'&&trustedUserId===env.RIG_PRODUCTION_OWNER_USER_ID&&env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes'&&context.env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes';
  const publicEditEnabled=env.RIG_EDIT_ENABLED==='yes'&&context.env.RIG_EDIT_ENABLED==='yes';
- const mapped={...context.env,RIG_EDIT_ENABLED:publicEditEnabled||ownerEditValidation?'yes':'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:ownerRecastValidation?'yes':'no',RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_R2_INPUTS_ENABLED:'no',RIG_O3_INLINE_INPUTS_ENABLED:'no'};
+ const mapped={...context.env,RIG_REFERENCE_PAIR_ENABLED:env.RIG_REFERENCE_PAIR_ENABLED==='yes'&&context.env.RIG_REFERENCE_PAIR_ENABLED==='yes'?'yes':'no',RIG_PROMPT_EDIT_ENABLED:env.RIG_PROMPT_EDIT_ENABLED==='yes'&&context.env.RIG_PROMPT_EDIT_ENABLED==='yes'?'yes':'no',RIG_EDIT_ENABLED:publicEditEnabled||ownerEditValidation?'yes':'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:ownerRecastValidation?'yes':'no',RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_R2_INPUTS_ENABLED:'no',RIG_O3_INLINE_INPUTS_ENABLED:'no'};
  const verifyTenant=async()=>{
   const current=await validateProductionTenant(env);
   return env.RIG_PRODUCTION_VIDEO_ENABLED==='yes'&&current?.DB===mapped.DB&&current.RIG_PUBLIC_ORIGIN===mapped.RIG_PUBLIC_ORIGIN;
  };
  if(!closedVideoTesting.valid(mapped,{productionContext:context}))return unavailable;
  const sharedLease=lease??createDurableMediaLease(mapped.DB,{mode:'live',productionContext:context});
- const currentPrice=priceFetch??((key,quality)=>getFalPricePreflight(key,closedVideoTesting.providerTransport(providerFetch),{includeEdit:editEnabled(mapped),includeRecast:recastEnabled(mapped),quality}));
+ const currentPrice=priceFetch??((key,quality,referenceModel)=>getFalPricePreflight(key,closedVideoTesting.providerTransport(providerFetch),{includeEdit:editEnabled(mapped),includePromptEdit:promptEditEnabled(mapped),includeReferencePair:referencePairEnabled(mapped),includeRecast:recastEnabled(mapped),quality,referenceModel}));
  const service=await createClosedVideoService(mapped,{trustedUserId,lease:sharedLease,verifyTenant,providerFetch,gatewayFetch,priceFetch:currentPrice,accessMode:'paid',productionContext:context});
  const workflowRuntime=createWorkflowRuntime(env,{productionContext:context,trustedUserId,providerFetch,priceFetch:currentPrice,cleanupPriceFetch,preparationReservation,...(workflowAdapterFactory?{adapterFactory:workflowAdapterFactory}:{})});
  const workflowService=createWorkflowHttp({runtime:workflowRuntime,lease:sharedLease});
@@ -47,26 +49,28 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
   try{
    if(!await verifyTenant())return unavailable();
    if(url.pathname==='/api/video-config'){
-    if(req.method!=='GET'||url.search)return reply({error:'Aanvraag geweigerd.'},400);
+    const pairClient=url.pathname+url.search===REFERENCE_PAIR_CONFIG_PATH;
+    const promptClient=pairClient||url.pathname+url.search===PROMPT_EDIT_CONFIG_PATH;
+    if(req.method!=='GET'||(url.search&&!promptClient))return reply({error:'Aanvraag geweigerd.'},400);
     const invitationLimits=await invitationRenderLimits(mapped.DB,trustedUserId);
-    return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:invitationLimits?['standard','pro']:['standard','pro',...(editEnabled(mapped)?['edit-standard']:[]),...(recastEnabled(mapped)?[RECAST_QUALITY]:[])],...(invitationLimits?{invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
+    return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(pairClient&&!invitationLimits&&referencePairEnabled(mapped)?[REFERENCE_PAIR]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[])],...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
    }
    if(url.pathname==='/api/estimate/fal'){
     if(req.method!=='GET')return reply({error:'Methode niet toegestaan.'},405);
     const p=url.searchParams,quality=p.get('quality'),raw=p.get('duration');
-    if([...p.keys()].some(k=>!['quality','duration'].includes(k))||p.getAll('quality').length!==1||p.getAll('duration').length!==1||!(['standard','pro'].includes(quality)||quality==='edit-standard'&&editEnabled(mapped)||quality===RECAST_QUALITY&&recastEnabled(mapped))||!/^(?:[0-9]{1,2})(?:\.[0-9]{1,6})?$/.test(raw||''))return reply({error:'Kies een geldig fragment.'},400);
-    const recast=quality===RECAST_QUALITY,duration=Number(raw),billedSeconds=Math.ceil(duration),rate=Number(recast?mapped.RIG_PRICE_RECAST:quality==='edit-standard'?mapped.RIG_PRICE_EDIT:quality==='pro'?mapped.RIG_PRICE_PRO:mapped.RIG_PRICE_STANDARD);
+    if([...p.keys()].some(k=>!['quality','duration'].includes(k))||p.getAll('quality').length!==1||p.getAll('duration').length!==1||!(['standard','pro'].includes(quality)||quality==='edit-standard'&&editEnabled(mapped)||quality===PROMPT_EDIT&&promptEditEnabled(mapped)||quality===RECAST_QUALITY&&recastEnabled(mapped))||!/^(?:[0-9]{1,2})(?:\.[0-9]{1,6})?$/.test(raw||''))return reply({error:'Kies een geldig fragment.'},400);
+    const recast=quality===RECAST_QUALITY,duration=Number(raw),billedSeconds=Math.ceil(duration),rate=Number(recast?mapped.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT)?mapped.RIG_PRICE_EDIT:quality==='pro'?mapped.RIG_PRICE_PRO:mapped.RIG_PRICE_STANDARD);
     if(!Number.isFinite(duration)||duration<(recast?RECAST_MIN_DURATION:3)||duration>(recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30))return reply({error:'Kies een geldig fragment binnen de videolimiet.'},400);
     const policy=await loadProfitPolicy(mapped.DB);
     const invitation=await invitationRenderLimits(mapped.DB,trustedUserId);
-    if(invitation&&(!['standard','pro'].includes(quality)||duration>10||invitation.remainingAttempts<1||!invitationPolicyPermitted(policy)))return reply({error:'Je gratis test biedt maximaal twee videopogingen van 3 tot 10 seconden.'},400);
+    if(invitation&&(!validInvitationEstimate(quality,duration,0)||invitation.remainingAttempts<1||!invitationPolicyPermitted(policy)))return reply({error:'Je gratis test biedt maximaal twee videopogingen van 3 tot 10 seconden.'},400);
     if(await d1Limit({env:mapped,category:'generation',userId:trustedUserId,method:'GET'})!==true)return reply({error:'Te veel aanvragen.'},429);
     const prices=await currentPrice(mapped.FAL_KEY,quality),providerRate=recast?recastPricePerSecond(prices):prices?.prices?.[quality];
     if(prices?.currency!=='USD'||prices?.unit!=='second'||!Number.isFinite(providerRate)||providerRate<=0||providerRate>1000)return unavailable();
     const rateUsdMicrosPerSecond=Math.ceil(providerRate*1e6),usdMicros=rateUsdMicrosPerSecond*billedSeconds;
-    if(invitation&&rateUsdMicrosPerSecond>(quality==='standard'?126000:168000))return unavailable();
+    if(invitation&&!validInvitationEstimate(quality,duration,rateUsdMicrosPerSecond))return unavailable();
     if(!Number.isSafeInteger(usdMicros)||usdMicros<=0)return unavailable();
-    if(usdMicros>+mapped.RIG_CLOSED_VIDEO_MAX_USD_MICROS)return recast&&funding==='owner-provider'?reply({error:'Dit fragment valt buiten de ingestelde Fal-limiet per video. Kies een korter fragment.',code:'provider_limit_exceeded'},400):unavailable();
+    if(usdMicros>+mapped.RIG_CLOSED_VIDEO_MAX_USD_MICROS)return (recast&&funding==='owner-provider'||quality===PROMPT_EDIT)?reply({error:funding==='owner-provider'?'Dit fragment valt buiten de ingestelde Fal-limiet per video. Kies een korter fragment.':'Dit fragment valt buiten de limiet per video. Kies een korter fragment.',code:'provider_limit_exceeded'},400):unavailable();
     const cents=retailPriceCents(policy,{quality,billedSeconds,rateCents:rate,providerEstimateUsdMicros:usdMicros,fundingKind:funding,maxPriceCents:+mapped.RIG_CLOSED_VIDEO_MAX_CENTS});
     if(!profitable(createProfitSnapshot({policy,fundingKind:funding,retailPriceCents:cents,providerEstimateUsdMicros:usdMicros})))return unavailable();
     // Provider costs are private business information. Customers receive only
@@ -82,7 +86,7 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
     // The signed ingress normally reserves before its lease and body read.
     // Private direct callers take the same quota here before transformation.
     const reserved=preparationReservation?{state:'reserved',reservation:preparationReservation}:await createPreparationBudget(mapped.DB,{productionContext:context}).reserve({userId:trustedUserId,bytes});
-    if(reserved.state!=='reserved')return preparationDeniedResponse(reserved.state);
+    if(reserved.state!=='reserved')return preparationDeniedResponse(reserved.state,reserved.scope);
     if(!consumePreparationReservation(reserved.reservation,{db:mapped.DB,userId:trustedUserId,bytes:req.headers.has('content-length')?bytes:reserved.reservation.bytes}))return unavailable();
    }
    const workflowResponse=await workflowService(req);
@@ -90,6 +94,9 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
    // Existing dispatched jobs may still be polled and stored after a freeze.
    // Their result cannot trigger a new reserve or another provider submission.
    return await service(req);
-  }catch{return unavailable()}
+  }catch(error){
+   if(error instanceof RetailPriceLimitError)return reply({code:'provider_limit_exceeded',error:'Dit fragment valt buiten de limiet per video. Kies een korter fragment.'},400);
+   return unavailable();
+  }
  };
 }

@@ -1,3 +1,6 @@
+import {RECAST_MODEL} from './recast-contract.mjs';
+import {validationFailureCode,statusFailureCode} from './generation-failure.mjs';
+
 // Bound untrusted provider metadata independently of Content-Length and cancel
 // stalled readers on the same deadline as the request. Error bodies remain
 // forbidden except caller-explicit 422 validation or 403 billing rejection
@@ -51,21 +54,111 @@ export async function providerBillingRejection(response,{signal,userId,jobId}={}
 }
 export function isProviderBillingRejection(proof,{userId,jobId}={}){return Boolean(proof&&billingRejections.has(proof)&&proof.userId===userId&&proof.jobId===jobId);}
 
-// Only the two exact observed fal validation rejections are classified terminal.
-// The caller must first verify COMPLETED and matching request_id from the fixed
-// authenticated status URL and fetch this body from that same job's result URL.
-export async function providerInputValidation(response,{signal,requestId,allowInlineEcho=false}={}){
- if(response.status!==422 || !/^(?:application\/json|application\/problem\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||'') || typeof requestId!=='string')return false;
- // Some validation responses echo the submitted inline file bytes. Only the
- // exact owned, bounded inline job may read that larger error; it is never
- // logged, stored or returned. Ordinary metadata retains the 64 KiB limit.
- let data;try{data=JSON.parse(await providerText(response,{signal,acceptedStatus:422,limit:allowInlineEcho===true?8*1024*1024:65536}));}catch{return false;}
- if(!data || typeof data!=='object' || Array.isArray(data) || data.request_id!==undefined && data.request_id!==requestId)return false;
- const detail=data.detail;
- if(!Array.isArray(detail) || detail.length!==1)return false;
- const d=detail[0];
- if(!d || typeof d!=='object' || Array.isArray(d) || d.type!=='input_value_error' || !Array.isArray(d.loc) || d.loc.length!==1 || d.loc[0]!=='body')return false;
- if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
- if(d.msg==='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.')return 'provider_subject_not_detected';
- return false;
+const KLING_MOTION_PRO='fal-ai/kling-video/v3/pro/motion-control';
+const subjectMessageByModel=new Map([
+ [RECAST_MODEL,'None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.'],
+ [KLING_MOTION_PRO,'Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.']
+]);
+function reportedMissingSubject(model,message){
+ return typeof message==='string' && subjectMessageByModel.get(model)===message;
+}
+
+// Only trust a structured error on the direct queue submission or the owned
+// completed request's fixed result URL. Never persist Fal's echoed input or text.
+async function validationReason(response, {signal, requestId, allowInlineEcho, model}) {
+ if(response.status!==422 || response.redirected || !/^(?:application\/json|application\/problem\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||''))return false;
+ let data;
+ try {
+  const body=await providerText(response,{signal,acceptedStatus:422,limit:allowInlineEcho===true?8*1024*1024:65536});
+  const declared=response.headers.get('content-length');
+  // Fetch decodes these representations before exposing the body. On a polled
+  // result Content-Length still measures the compressed bytes on the wire.
+  // providerText enforces the size limit on both declared and decoded bytes.
+  const encoding=response.headers.get('content-encoding')?.trim().toLowerCase();
+  const decodedPoll=requestId!==undefined && ['gzip','br','deflate'].includes(encoding);
+  if(!decodedPoll && declared!==null && Number(declared)!==new TextEncoder().encode(body).byteLength)return false;
+  data=JSON.parse(body);
+ }catch{return false;}
+ if(!data || typeof data!=='object' || Array.isArray(data))return false;
+ if(requestId===undefined){
+  if(Object.keys(data).length!==1 || !Object.hasOwn(data,'detail'))return false;
+ }else if(data.request_id!==undefined && data.request_id!==requestId)return false;
+ const entries=data.detail;
+ if(!Array.isArray(entries) || !entries.length || entries.length>64)return false;
+ const valid=entries.every(d=>d && typeof d==='object' && Array.isArray(d.loc) && d.loc[0]==='body' &&
+   d.loc.every(x=>typeof x==='string'||Number.isSafeInteger(x)) &&
+   typeof d.type==='string' && /^[a-z][a-z0-9_.]{0,79}$/.test(d.type) && typeof d.msg==='string' && d.msg.trim().length>0);
+ if(!valid)return false;
+ const reasons=entries.map(d=>{
+  if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
+  if(d.type==='input_value_error' && d.loc.length===1){
+   if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
+   if(model===KLING_MOTION_PRO && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
+  }
+  return validationFailureCode(d);
+ });
+ return reasons.find(r=>r!=='provider_input_rejected') || 'provider_input_rejected';
+}
+
+export async function providerInputValidation(response,options={}) {
+ if(!ID.test(options.requestId||''))return false;
+ return validationReason(response,options);
+}
+
+// A matching COMPLETED status establishes finality; a separate result read
+// can still provide the actionable reason. Never return free-form status text.
+export async function completedStatusFailure(status,{fetchResult,signal,requestId,allowInlineEcho,model}){
+ if(!ID.test(requestId||'') || status?.status!=='COMPLETED' || status.request_id!==requestId)return null;
+ const typed=statusFailureCode(status.error_type);
+ const errorTypePresent=typeof status.error_type==='string' && /^[a-z][a-z0-9_]{0,79}$/.test(status.error_type);
+ if(!errorTypePresent && (typeof status.error!=='string' || !status.error.trim()))return null;
+ if(typed && typed!=='provider_input_rejected')return typed;
+ const fallback=reportedMissingSubject(model,status.error)?'provider_subject_not_detected':typed || 'provider_failed';
+ const deadline=AbortSignal.any([signal,AbortSignal.timeout(5000)]);
+ try {
+  const response=await fetchResult(deadline);
+  try {return await providerInputValidation(response,{signal:deadline,requestId,allowInlineEcho,model}) || fallback;}
+  finally {if(!response.bodyUsed)void response.body?.cancel().catch(()=>{});}
+ }catch{return fallback;}
+}
+
+const inputRejections=new WeakSet();
+export async function providerSubmissionRejection(response,{signal,userId,jobId,model}={}) {
+ if(response.status!==422)return providerBillingRejection(response,{signal,userId,jobId});
+ if(!ID.test(userId||'')||!ID.test(jobId||''))return null;
+ const code=await validationReason(response,{signal,model});
+ if(!code)return null;
+ const proof=Object.freeze({code,userId,jobId});
+ inputRejections.add(proof);
+ return proof;
+}
+
+export function isProviderSubmissionRejection(proof,identity) {
+ return isProviderBillingRejection(proof,identity) || Boolean(proof && inputRejections.has(proof) && proof.userId===identity.userId && proof.jobId===identity.jobId);
+}
+
+// The model and request ID come from the owned job and its immutable quote.
+// Ask for metadata only. A missing queue result does not establish failure.
+// https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint
+export async function historyConfirmsValidationFailure({fetchImpl, falKey, model, requestId, signal}) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return false;
+  const url = new URL('https://api.fal.ai/v1/models/requests/by-endpoint');
+  url.search = new URLSearchParams({endpoint_id: model, request_id: requestId, limit: '2'}).toString();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+  const response = await fetchImpl(url.href, {
+    method: 'GET', redirect: 'manual', credentials: 'omit', signal: deadline,
+    headers: {Authorization: `Key ${falKey}`, Accept: 'application/json'}
+  });
+  if (response.status !== 200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return false;
+
+  const page = await providerJSON(response, {signal: deadline, limit: 8192});
+  if (page?.has_more !== false || page.next_cursor !== null || !Array.isArray(page.items) || page.items.length !== 1) return false;
+  const row = page.items[0];
+  if (row?.request_id !== requestId || row.endpoint_id !== model || row.status_code !== 422) return false;
+
+  const timestamps = [row.sent_at, row.started_at, row.ended_at];
+  const withTimezone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+  if (!timestamps.every(value => typeof value === 'string' && withTimezone.test(value))) return false;
+  const [sent, started, ended] = timestamps.map(value => Date.parse(value));
+  return sent <= started && started <= ended && ended <= Date.now();
 }

@@ -1,7 +1,10 @@
+import {REFERENCE_PAIR,REFERENCE_PAIR_CONFIG_PATH} from './reference-pair-contract.mjs';
+import {PROMPT_EDIT,PROMPT_EDIT_CONFIG_PATH} from './prompt-edit-contract.mjs';
 // A deliberately small native transport for the existing private handlers.
 // Authentication and server-side re-signing never expose the Sites bridge key.
-import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesHmac,sitesDigest,sitesRequestBodyLimit,sitesPreparationWrite,sitesGooglePlayPath,sitesCustomerSecurityPath,sitesVideoDraftPath,sitesAccountServicePath} from './sites-bridge-protocol.mjs';
-import {authenticateNativeSession,exchangeNativeAuthorization,revokeNativeSession} from './native-auth.mjs';
+import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesHmac,sitesDigest,sitesRequestBodyLimit,sitesPreparationWrite,sitesGooglePlayPath,sitesCustomerSecurityPath,sitesVideoDraftPath,sitesAccountServicePath,sitesTesterCodePath} from './sites-bridge-protocol.mjs';
+import {authenticateNativeSession,exchangeNativeAuthorization,revokeNativeSession,issueNativeAuthorization} from './native-auth.mjs';
+import {authenticatePlayReviewer,enabledPlayReviewer} from './native-play-review.mjs';
 import {nativeTransportEnvironment,configuredAndroidOrigin} from './native-passkey.mjs';
 import {handleNativeStartPhoto} from './native-start-photo.mjs';
 import {handleNativeProviderBalance} from './native-provider-balance.mjs';
@@ -16,10 +19,10 @@ export function nativeApiPath(path,method){
  const mapped='/api'+path.slice(PREFIX.length);let u;try{u=new URL(mapped,'https://rig.invalid');}catch{return null;}
  if(u.origin!=='https://rig.invalid'||u.pathname+u.search!==mapped)return null;
  if(mapped==='/api/start-photo')return mapped;
- if(sitesGooglePlayPath(mapped,method)||sitesCustomerSecurityPath(mapped,method)||sitesVideoDraftPath(mapped,method)||sitesAccountServicePath(mapped,method))return mapped;
+ if(sitesGooglePlayPath(mapped,method)||sitesCustomerSecurityPath(mapped,method)||sitesVideoDraftPath(mapped,method)||sitesAccountServicePath(mapped,method)||sitesTesterCodePath(mapped,method))return mapped;
  if(method==='GET'&&mapped==='/api/owner/security'||method==='POST'&&mapped==='/api/owner/security/verification/options')return mapped;
  if(method==='GET'){
-  if(['/api/session','/api/video-config','/api/generations/recent','/api/provider-balance'].includes(mapped))return mapped;
+  if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,REFERENCE_PAIR_CONFIG_PATH,'/api/generations/recent','/api/provider-balance'].includes(mapped))return mapped;
   if(new RegExp('^/api/generations/'+UUID+'(?:/video)?$').test(mapped))return mapped;
   if(u.pathname==='/api/estimate/fal'&&u.search)return mapped;
  }
@@ -27,7 +30,7 @@ export function nativeApiPath(path,method){
  if(method==='POST'&&(['/api/assets','/api/generation-quotes','/api/generations'].includes(mapped)||/^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(mapped)))return mapped;
  return null;
 }
-export function nativePath(path,method){return nativeApiPath(path,method)!==null||method==='POST'&&['/api/native/auth/exchange','/api/native/auth/logout'].includes(path);}
+export function nativePath(path,method){return path==='/api/native/auth/play-review'&&method==='GET'||nativeApiPath(path,method)!==null||method==='POST'&&['/api/native/auth/exchange','/api/native/auth/logout','/api/native/auth/play-review'].includes(path);}
 
 async function bytes(req,max){
  const length=req.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))throw Error('size');
@@ -37,8 +40,32 @@ async function bytes(req,max){
  try{for(;;){const r=await Promise.race([reader.read(),deadline]);if(r.done)break;size+=r.value.length;if(size>max)throw Error('size');parts.push(r.value);}if(length!==null&&size!==Number(length))throw Error('size');const out=new Uint8Array(size);let at=0;for(const part of parts){out.set(part,at);at+=part.length;}return out;}
  finally{clearTimeout(timer);void reader.cancel().catch(()=>{});}
 }
-async function data(req){if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return null;try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(req,1024)));}catch{return null;}}
-async function signedRequest(req,env,session,path){
+async function data(req,max=1024){if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return null;try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await bytes(req,max)));}catch{return null;}}
+
+// Only a server-selected, authenticated native identity can reach the private
+// license wallet. Once selected, failed test requests never reach live commerce.
+const TEST_USER = new RegExp('^u-' + UUID + '$');
+async function nativePlayLicenseRequest(req, env, userId, path) {
+ const selected = env.RIG_PLAY_TEST_USER_ID;
+ if (selected === undefined || !sitesGooglePlayPath(path, req.method)) return null;
+ const unavailable = () => json({error:'De Google Play-testomgeving is tijdelijk niet beschikbaar.'}, 503);
+ if (typeof selected !== 'string' || !TEST_USER.test(selected)) return unavailable();
+ if (userId !== selected) return null;
+ let body;
+ if (req.method === 'POST') {
+  body = await data(req, sitesRequestBodyLimit(path, req.method));
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return json({error:'Controleer je aankoopaanvraag.'}, 400);
+ }
+ try {
+  const result = await env.RIG_PLAY_LICENSE_TEST.requestPurchase({userId,path,method:req.method,...(body ? {body} : {})});
+  return result instanceof Response ? result : unavailable();
+ } catch {
+  return unavailable();
+ }
+}
+// Also used by the read-only assistant connector, which signs the same way
+// for its own, much smaller path set.
+export async function signedRequest(req,env,session,path){
  const headers=new Headers();for(const name of SIGNED_CONTENT_HEADERS){const value=req.headers.get(name);if(value!==null){if(value.length>256)throw Error('header');headers.set(name,value);}}
  let body,digest;
  if(sitesPreparationWrite(path,req.method)){
@@ -60,17 +87,27 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
  const url=new URL(req.url),path=url.pathname+url.search;
  if(url.origin!==env.RIG_PRODUCTION_BRIDGE_ORIGIN||url.hash||url.username||url.password||!nativePath(path,req.method))return json({error:'Niet gevonden.'},404);
  if(req.headers.has('origin'))return json({error:'Gebruik de RIG-app voor deze aanvraag.'},403);
- if(path==='/api/native/auth/exchange'){
-  const result=await exchangeNativeAuthorization(db,await data(req));return result?json(result):denied();
+ if(path==='/api/native/auth/play-review'){
+  if(req.headers.has('authorization'))return denied();
+  if(req.method==='GET')return json({enabled:Boolean(await enabledPlayReviewer(db,env))});
+  const value=await data(req),reviewer=await authenticatePlayReviewer(db,env,value);if(!reviewer)return denied();
+  const result=await issueNativeAuthorization(db,{siteId:env.RIG_PRODUCTION_SITE_ID,subjectHash:reviewer.subjectHash,userId:reviewer.userId,challenge:value.challenge,reviewer});
+  return result?json(result,201):denied();
  }
- const session=await authenticateNativeSession(db,req.headers.get('authorization'));if(!session)return denied();
+ if(path==='/api/native/auth/exchange'){
+  const result=await exchangeNativeAuthorization(db,await data(req),{env});return result?json(result):denied();
+ }
+ const session=await authenticateNativeSession(db,req.headers.get('authorization'),{env});if(!session)return denied();
  if(path==='/api/native/start-photo')return handleNativeStartPhoto(req,env,{db,session,network});
  if(path==='/api/native/provider-balance')return handleNativeProviderBalance(req,env,{userId:session.userId,network});
  if(path==='/api/native/auth/logout'){
   const value=await data(req);if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length)return json({error:'Controleer je aanvraag.'},400);
   await revokeNativeSession(db,session);return json({signedOut:true});
  }
- const target=nativeApiPath(path,req.method),nativeEnv=nativeTransportEnvironment(env);
+ const target=nativeApiPath(path,req.method);
+ const licenseResponse=await nativePlayLicenseRequest(req,env,session.userId,target);
+ if(licenseResponse)return licenseResponse;
+ const nativeEnv=nativeTransportEnvironment(env,session);
  let signed;try{signed=await signedRequest(req,env,session,target);}catch{return json({error:'Controleer het bestand of je aanvraag.'},400);}
  if(target==='/api/generation-quotes'){
   let value;try{value=await signed.clone().json();}catch{return json({error:'Controleer je aanvraag.'},400);}
@@ -102,11 +139,11 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
   }
   return json({...quote,approvalToken:value.approvalToken,idempotencyKey:value.idempotencyKey},201);
  }
- if(['/api/session','/api/video-config'].includes(target)&&result.ok){
+ if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,REFERENCE_PAIR_CONFIG_PATH].includes(target)&&result.ok){
   const value=await result.json(),ready=Boolean(configuredAndroidOrigin(env));
   if(target==='/api/session')return json({...value,nativeSecurityReady:ready});
   const {cleanup,...config}=value;
-  return json({...config,...(Array.isArray(config.qualities)?{qualities:config.qualities.filter(quality=>['standard','pro','edit-standard','human-recast'].includes(quality))}:{}),nativeSecurityReady:ready,...(!ready?{enabled:false,code:'android_passkey_not_configured'}:{})});
+  return json({...config,...(Array.isArray(config.qualities)?{qualities:config.qualities.filter(quality=>['standard','pro','edit-standard','human-recast',PROMPT_EDIT,REFERENCE_PAIR].includes(quality))}:{}),nativeSecurityReady:ready,...(!ready?{enabled:false,code:'android_passkey_not_configured'}:{})});
  }
  return result;
 }

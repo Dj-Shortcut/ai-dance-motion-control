@@ -6,8 +6,13 @@ bevat nu de website, de bestaande Mac-app en de oorspronkelijke Node-CLI.
 | Onderdeel | Bron | Controle |
 | --- | --- | --- |
 | Website en private backend | [web/](web/) | lokale UI-, provider-, betaal- en mediacontroles |
+| Android-app | [android/](android/) | Kotlin-tests en Android-emulatortests |
+| ChatGPT-plugin | [plugins/rig/](plugins/rig/) en [MCP-server](web/rig-mcp.mjs) | plugininstallatie, accountmogelijkheden, prijsbevestiging en opdrachtstatus |
+| Claude-connector (uit tot activatie) | [docs/claude-connector.md](docs/claude-connector.md) en [web/connector-api.mjs](web/connector-api.mjs) | aanmelding met toestemming, alleen-lezen tools, tokenwissel en intrekking |
 | Mac-app | [macos/](macos/) | volledige build en offline Fal-clienttests |
 | Oorspronkelijke CLI | `render.mjs` | syntaxcontrole en offline tests voor sleutelinvoer en videodownloads |
+
+De plugin gebruikt de geregistreerde MCP-verbinding van RIG Studio. Voor een lokale Codex-test voer je vanuit deze repo eerst `codex plugin marketplace add .` uit en daarna `codex plugin add rig@rig-studio`. De server bepaalt per account welke stappen in de chat beschikbaar zijn. Gebruikers met gewoon RIG-tegoed bekijken en bevestigen de prijs in Studio of de Android-app.
 
 ## Website ontwikkelen
 

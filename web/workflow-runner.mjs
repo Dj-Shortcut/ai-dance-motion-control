@@ -1,3 +1,4 @@
+import {failureMessage} from './generation-failure.mjs';
 // Server-only candidate. No routes, fetch defaults, credentials or scheduler.
 // Controllers authenticate the user, enforce CSRF/quota and obtain jobs.begin's
 // accepted funding/device proof before invoking this runner.
@@ -54,7 +55,9 @@ export function createWorkflowRunner({db,productionContext,readCurrentProduction
    try{clientProcessing=await clients.get({userId,jobId,stageId:b.plan.clientProcessing.id});state=clientProcessing.state==='advanced'?'ready_to_advance':clientProcessing.state;}
    catch{state='awaiting_client_processing';}
   }
-  return {jobId,quoteId:b.quote.id,state,...(clientProcessing?{clientProcessing}:{}),...(b.settlement?{settlement:{outcome:b.settlement.outcome,fundingKind:b.settlement.funding_kind,chargedCents:b.settlement.charged_cents,refundedCents:b.settlement.refunded_cents},...(b.settlement.result_key?{result:{stepId:base.step_id,sha256:base.output_sha256}}:{})}:{})};
+  const failedStep=state==='failed'&&b.settlement?.outcome==='failed'?b.steps.find(step=>step.state==='failed'):null;
+  const failureReason=failedStep&&failureMessage(failedStep.failure_code);
+  return {jobId,quoteId:b.quote.id,state,...(failureReason?{failureCode:failedStep.failure_code,failureReason}:{}),...(clientProcessing?{clientProcessing}:{}),...(b.settlement?{settlement:{outcome:b.settlement.outcome,fundingKind:b.settlement.funding_kind,chargedCents:b.settlement.charged_cents,refundedCents:b.settlement.refunded_cents},...(b.settlement.result_key?{result:{stepId:base.step_id,sha256:base.output_sha256}}:{})}:{})};
  }
  async function prepare(userId,jobId,b,index,clientAdvance){
   const step=b.plan.steps[index];let inputBinding,sourceHash;
@@ -133,7 +136,7 @@ export function createWorkflowRunner({db,productionContext,readCurrentProduction
     const answer=await adapters.pollStep({userId,jobId,stepId:step.id,model:step.model,queueFamily:step.queueFamily,contract:step.contract,requestId:queued.fal_request_id});
     if(!plain(answer)||answer.requestId!==queued.fal_request_id||!['pending','completed','failed'].includes(answer.state))throw Error('Provider status requires reconciliation');
     if(answer.state==='pending'&&answer.needsReview===true)await workflows.markNeedsReview(identity);
-    if(answer.state==='failed')await workflows.markFailed({...identity,reason:'provider_failed'});
+    if(answer.state==='failed')await workflows.markFailed({...identity,reason:answer.reason??'provider_failed'});
     else if(answer.state==='completed'){
      const stored=await adapters.persistStepResult({userId,jobId,quote:clone(b.quote),plan:clone(b.plan),step:clone(step),requestId:queued.fal_request_id,providerResult:answer.result,resultKey:`rig-workflow-results/${jobId}/${step.id}.mp4`});
      if(stored?.kind==='rejected'&&stored.reason==='output_invalid')await workflows.markFailed({...identity,reason:'output_invalid'});

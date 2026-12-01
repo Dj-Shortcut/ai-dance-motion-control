@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
-class DancePhotoAdviceUiTest {
+class DancePhotoAdviceUiTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
@@ -75,6 +75,7 @@ class DancePhotoAdviceUiTest {
 
     private fun withAnonymousSelection(photo: File, maxHeight: Dp = Dp.Infinity, check: (NativeViewModelFixture) -> Unit) {
         NativeViewModelFixture(signedIn = false) { error("Unexpected server request during photo selection") }.use { fixture ->
+            fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
             compose.setContent {
                 Box(Modifier.heightIn(max = maxHeight)) {
                     RigApp(fixture.model, onLogin = {}, onConfirm = {}, onRegister = {}, onPurchase = {})

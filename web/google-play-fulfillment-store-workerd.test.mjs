@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {purchaseForGooglePlayProof} from './google-play-purchases.mjs';
 import {createGooglePlayPublisherClient,orderForGooglePlayProof} from './google-play-publisher.mjs';
+import {createGooglePlayFulfillmentStore} from './google-play-fulfillment-store.mjs';
 import {googlePlayFulfillmentFixture,USER,OTHER,sealedToken,financial} from './google-play-fulfillment-fixture.mjs';
-async function orphanOrder({token='fixture-orphan-token-1234567890',now=Date.now(),state='PROCESSED'}={}){
- const total={currencyCode:'EUR',units:'9',nanos:0},orderId='GPA.1234-5678-9012-34567';
- const publisher=createGooglePlayPublisherClient({enabled:true,mode:'live',now:()=>now,getAccessToken:async()=> 'fixture_orphan_google_access_123456789',network:async()=>Response.json({orderId,purchaseToken:token,state,createTime:new Date(now-1000).toISOString(),lastEventTime:new Date(now).toISOString(),total,tax:{currencyCode:'EUR',units:'1',nanos:0},developerRevenueInBuyerCurrency:{currencyCode:'EUR',units:'6',nanos:0},lineItems:[{productId:'rig_credit_5',total,oneTimePurchaseDetails:{quantity:1}}]})});
+async function orphanOrder({token='fixture-orphan-token-1234567890',now=Date.now(),state='PROCESSED',mode='live',productId='rig_credit_5',orderId='GPA.1234-5678-9012-34567'}={}){
+ const total={currencyCode:'EUR',units:'9',nanos:0};
+ const publisher=createGooglePlayPublisherClient({enabled:true,mode,now:()=>now,getAccessToken:async()=> 'fixture_orphan_google_access_123456789',network:async()=>Response.json({orderId,purchaseToken:token,state,createTime:new Date(now-1000).toISOString(),lastEventTime:new Date(now).toISOString(),total,tax:{currencyCode:'EUR',units:'1',nanos:0},developerRevenueInBuyerCurrency:{currencyCode:'EUR',units:'6',nanos:0},lineItems:[{productId,total,oneTimePurchaseDetails:{quantity:1}}]})});
  return publisher.getOrder({orderId});
 }
 
@@ -201,5 +202,28 @@ test('voided catchup cursor never advances on unfinished page or backwards; leas
   await f.store.saveVoidedCursor({completedUntilMs:now,windowStartMs:start,windowEndMs:now,pageToken:null,now});assert.equal((await f.store.getVoidedCursor()).completedUntilMs,now);
   await assert.rejects(f.store.saveVoidedCursor({completedUntilMs:now-1000,windowStartMs:start,windowEndMs:now,pageToken:null,now}),{code:'play_voided_cursor'});
   const lease=await f.store.acquireLease({workId:'voided'});assert.ok(lease);assert.equal(await f.store.acquireLease({workId:'voided'}),null);await f.store.releaseLease({workId:'voided',leaseToken:lease});assert.ok(await f.store.acquireLease({workId:'voided'}));
+ }finally{await f.mf.dispose()}
+});
+
+test('settled Order reconciliation rejects forged, stale and cross-receipt proof without changing any money or receipt',async()=>{
+ const f=await googlePlayFulfillmentFixture();try{
+  const i=await f.prepare(),paid=await f.inspect(),hash=purchaseForGooglePlayProof(paid.proof).tokenHash;await f.grant(i.intentId,paid.proof);const consumed=await f.inspect({token:paid.token,consumed:true});await f.store.recordConsumed({proof:consumed.proof});
+  const now=Date.now(),proof=await orphanOrder({token:paid.token,now}),snapshot=async()=>JSON.stringify({receipt:await f.store.getReceipt(hash),counts:await f.counts(),claims:(await f.db.prepare('SELECT * FROM rig_google_play_credit_claims').all()).results,frozen:(await f.db.prepare('SELECT * FROM rig_frozen_accounts').all()).results});
+  const before=await snapshot();
+  for(const invalid of [JSON.parse(JSON.stringify(proof)),await orphanOrder({token:'another-customer-token-123456789',now}),await orphanOrder({token:paid.token,now,productId:'rig_credit_10'}),await orphanOrder({token:paid.token,now,orderId:'GPA.another-order'}),await orphanOrder({token:paid.token,now,mode:'test'}),await orphanOrder({token:paid.token,now:now-61000})]){
+   await assert.rejects(f.store.reconcileSettledOrder({tokenHash:hash,proof:invalid,now}));assert.equal(await snapshot(),before);
+  }
+  await f.store.reconcileSettledOrder({tokenHash:hash,proof,now});assert.equal((await f.store.getReceipt(hash)).next_check_at,now+86400000);assert.equal((await f.counts()).ledger,1);
+ }finally{await f.mf.dispose()}
+});
+
+test('a full reversal racing a settled PROCESSED inspection cannot restore credit, state or old financial evidence',async()=>{
+ const f=await googlePlayFulfillmentFixture();try{
+  const i=await f.prepare(),paid=await f.inspect(),hash=purchaseForGooglePlayProof(paid.proof).tokenHash;await f.grant(i.intentId,paid.proof);const consumed=await f.inspect({token:paid.token,consumed:true});await f.store.recordConsumed({proof:consumed.proof});
+  const now=Date.now(),processed=await orphanOrder({token:paid.token,now}),refunded=await orphanOrder({token:paid.token,now:now+1,state:'REFUNDED'});
+  let raced=false;const store=createGooglePlayFulfillmentStore({prepare:sql=>f.db.prepare(sql),batch:async statements=>{if(!raced){raced=true;await f.store.reconcileSettledOrder({tokenHash:hash,proof:refunded,now:now+1})}return f.db.batch(statements)}});
+  await store.reconcileSettledOrder({tokenHash:hash,proof:processed,now:now+2});
+  const terminal=await f.store.getReceipt(hash);assert.equal(terminal.state,'reversed');assert.equal(JSON.parse(terminal.finance_json).state,'REFUNDED');assert.equal(terminal.verified_at,now+1);assert.equal((await f.db.prepare('SELECT SUM(delta) n FROM rig_ledger').first()).n,0);
+  await f.store.reconcileSettledOrder({tokenHash:hash,proof:processed,now:now+3});assert.equal((await f.store.getReceipt(hash)).finance_json,terminal.finance_json);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_google_play_reversals').first()).n,1);
  }finally{await f.mf.dispose()}
 });

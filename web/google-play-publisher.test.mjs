@@ -47,6 +47,9 @@ test('voided pull uses documented 30-day seen window/pagination, private single-
  const page=await f.client.listVoided({startTime:providerNow-86400000,endTime:providerNow});assert.equal(page.proofs.length,1);assert.equal(page.nextPageToken,'opaque+/cursor=');assert.equal(reversalForGooglePlayProof(page.proofs[0]).reason,'voided');assert.ok(!JSON.stringify(page).includes(rawToken));
  const query=new URL(f.calls[0].url).searchParams;assert.equal(query.get('type'),'0');assert.equal(query.get('includeQuantityBasedPartialRefund'),'true');assert.equal(query.get('pageSelection.maxResults'),'100');
  await assert.rejects(f.client.listVoided({startTime:providerNow-31*86400000,endTime:providerNow}),{code:'play_voided_input'});
+ await f.client.listVoided({startTime:null,endTime:providerNow});
+ const initial=new URL(f.calls.at(-1).url).searchParams;
+ assert.equal(initial.has('startTime'),false);assert.equal(initial.get('endTime'),String(providerNow));
  await f.client.listVoided({startTime:providerNow-31*86400000,endTime:providerNow,pageToken:'opaque+/cursor='});assert.equal(new URL(f.calls.at(-1).url).searchParams.get('pageSelection.token'),'opaque+/cursor=');
  const multi=fixture({body:{voidedPurchases:[{...body.voidedPurchases[0],voidedQuantity:2}]}});await assert.rejects(multi.client.listVoided({startTime:providerNow-1000,endTime:providerNow}),{code:'play_voided_response'});
 });

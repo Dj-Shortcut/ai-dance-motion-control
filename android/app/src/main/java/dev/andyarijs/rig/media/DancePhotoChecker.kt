@@ -12,12 +12,18 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 
-enum class DancePhotoAssessment { FULL_BODY, PARTIAL_BODY, NO_CLEAR_PERSON }
+enum class DancePhotoAssessment { FULL_BODY, SMALL_SUBJECT, PARTIAL_BODY, NO_CLEAR_PERSON }
 
 internal class DancePhotoChecker(private val media: RigMediaPreparer) {
     private val processing = Mutex()
 
     suspend fun check(source: NativeMediaSource, frameMs: Long, crop: NormalizedCrop): DancePhotoAssessment =
+        assessDancePose(landmarks(source, frameMs, crop))
+
+    suspend fun portraitCrop(source: NativeMediaSource, frameMs: Long): NormalizedCrop? =
+        suggestPortraitCrop(source.width, source.height, landmarks(source, frameMs, NormalizedCrop.FULL))
+
+    private suspend fun landmarks(source: NativeMediaSource, frameMs: Long, crop: NormalizedCrop): List<DanceLandmark> =
         processing.withLock {
             withContext(Dispatchers.IO) {
                 ensureActive()
@@ -33,9 +39,9 @@ internal class DancePhotoChecker(private val media: RigMediaPreparer) {
                         // in-flight task before releasing either resource or starting another check.
                         val pose = Tasks.await(detector.process(InputImage.fromBitmap(bitmap, 0)))
                         ensureActive()
-                        assessDancePose(pose.allPoseLandmarks.map {
+                        pose.allPoseLandmarks.map {
                             DanceLandmark(it.landmarkType, it.position.x / bitmap.width, it.position.y / bitmap.height, it.inFrameLikelihood)
-                        })
+                        }
                     }
                 } finally { bitmap.recycle() }
             }
@@ -58,9 +64,11 @@ internal fun assessDancePose(landmarks: List<DanceLandmark>): DancePhotoAssessme
     val head = PoseLandmark.NOSE in parts || PoseLandmark.LEFT_EAR in parts || PoseLandmark.RIGHT_EAR in parts
     val leftFoot = PoseLandmark.LEFT_HEEL in parts || PoseLandmark.LEFT_FOOT_INDEX in parts
     val rightFoot = PoseLandmark.RIGHT_HEEL in parts || PoseLandmark.RIGHT_FOOT_INDEX in parts
-    // Tiny background figures offer little detail even when all predicted joints are in frame.
-    val extent = max(visible.maxOf { it.x } - visible.minOf { it.x }, visible.maxOf { it.y } - visible.minOf { it.y })
-    return if (head && leftFoot && rightFoot && parts.containsAll(fullBodyJoints) && extent >= 0.35f) {
-        DancePhotoAssessment.FULL_BODY
-    } else DancePhotoAssessment.PARTIAL_BODY
+    if (!head || !leftFoot || !rightFoot || !parts.containsAll(fullBodyJoints)) return DancePhotoAssessment.PARTIAL_BODY
+    val width = visible.maxOf { it.x } - visible.minOf { it.x }
+    val height = visible.maxOf { it.y } - visible.minOf { it.y }
+    // The landmark rectangle is a framing estimate for dance advice, not the provider's person detector.
+    return if (max(width, height) < 0.35f || width * height <= 0.05f) {
+        DancePhotoAssessment.SMALL_SUBJECT
+    } else DancePhotoAssessment.FULL_BODY
 }

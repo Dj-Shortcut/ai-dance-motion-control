@@ -40,7 +40,7 @@ async function boot({user=alice,session=new Map(),local=new Map(),calls=[],confi
    assert.ok(!expected||expected===user,'a request must use the current verified account');
    calls.push([user,path,options.method??'GET']);
    if(path==='/api/session')return Response.json({userId:user});
-   if(path==='/api/video-config')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR'});
+   if(path==='/api/video-config?referencePair=1')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR'});
    if(path==='/api/generations/recent')return Response.json({job:null});
    if(path==='/api/generations/job-1')return Response.json({id:'job-1',state:'completed',videoPath:'/api/generations/job-1/video'});
    if(path==='/api/generations/job-1/video')return new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'video/mp4'}});

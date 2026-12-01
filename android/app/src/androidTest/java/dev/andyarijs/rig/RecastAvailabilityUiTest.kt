@@ -27,7 +27,7 @@ import java.io.File
  * generation or purchase is invoked. Media processing is intentionally absent
  * from this focused availability/options regression test. */
 @RunWith(AndroidJUnit4::class)
-class RecastAvailabilityUiTest {
+class RecastAvailabilityUiTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
 
     @Test fun ownerWithRecastButNoEditStandardCanChooseVideoAndGetsOnlySupported1080pOptions() {

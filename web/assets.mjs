@@ -1,3 +1,5 @@
+import {referenceAdapter} from './reference-model-adapters.mjs';
+import {PROMPT_EDIT_MODEL} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
 import {RECAST_MODEL} from './recast-contract.mjs';
 // Compose with an authenticated private media service; never expose it directly.
@@ -85,8 +87,8 @@ export function createAssets(o){
    if(!USER.test(user??'')||!UUID.test(id??''))return null;
    // The public HTTP asset-preparation handler never accepts this context.
    // Only the generation handler can supply a quote-bound policy after consent.
-   if(upload&&context?.model===RECAST_MODEL&&context.transferPolicy!==TEMPORARY_LINK_POLICY)throw Error('Recast media requires confirmed temporary transfer');
-   if(upload&&context?.transferPolicy!==undefined&&(context.transferPolicy!==TEMPORARY_LINK_POLICY||!['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL].includes(context.model)||!UUID.test(context.jobId??'')||context.jobId!==context.jobId.toLowerCase()||!SHA.test(expectedSha??'')))throw Error('Invalid provider transfer context');
+   if(upload&&(referenceAdapter(context?.model)||[RECAST_MODEL,PROMPT_EDIT_MODEL].includes(context?.model))&&context.transferPolicy!==TEMPORARY_LINK_POLICY)throw Error('Model media requires confirmed temporary transfer');
+   if(upload&&context?.transferPolicy!==undefined&&(context.transferPolicy!==TEMPORARY_LINK_POLICY||(!referenceAdapter(context.model)&&!['fal-ai/kling-video/o3/standard/video-to-video/edit',RECAST_MODEL,PROMPT_EDIT_MODEL].includes(context.model))||!UUID.test(context.jobId??'')||context.jobId!==context.jobId.toLowerCase()||!SHA.test(expectedSha??'')))throw Error('Invalid provider transfer context');
    if(!await o.limit(user,'asset-read'))throw Error('quota');
    // A service binding or similarly authenticated PRIVATE channel is mandatory.
    const res=await o.media.fetch(createMediaRequest(o,`/v1/assets/${id}`,user,{method:'GET',signal:AbortSignal.timeout(30000)}));
@@ -125,14 +127,16 @@ export function createAssets(o){
      await verifyProviderInput(url,{origin:o.gatewayOrigin,kind,bytes,fetchImpl:o.gatewayFetch||fetch});
     }
    }else url=await uploadVerifiedAsset({asset:{verified:true,mime,size,body:new Blob([bytes],{type:mime})},key:o.falKey,fetchImpl:o.providerFetch||fetch});
-   return {kind,verified:true,url,width,height,...(inline?{inline:true,id,sha256:sha,size}:context?.transferPolicy===TEMPORARY_LINK_POLICY?{id,sha256:sha,size}:{}),...(kind==='video'?{durationVerified:true,durationSeconds:duration,...(fps!==undefined?{fps}:{})}:{})};
+   return {kind,verified:true,url,width,height,...(inline?{inline:true,id,sha256:sha,size}:context?.transferPolicy===TEMPORARY_LINK_POLICY?{id,sha256:sha,size,mime}:{}),...(kind==='video'?{durationVerified:true,durationSeconds:duration,...(fps!==undefined?{fps}:{})}:{})};
  }
  async function handle(req){
    if(req.method!=='POST'||new URL(req.url).pathname!==(o.ephemeral===true?'/api/media/test':'/api/assets'))return null;
    if(new URL(req.url).origin!==o.origin||req.headers.get('origin')!==o.origin)return fail(403);
    let user;try{user=await o.authenticate(req)}catch{return fail(401)}if(!user||!USER.test(user.id??''))return fail(401);
    try {if(!await o.limit(user.id,'asset-write'))return answer(429,{error:'Probeer later opnieuw.'});}catch{return fail(503)}
-   const role=req.headers.get('x-rig-asset-kind');if(!['image','video','face','angle'].includes(role))return fail(400);
+   const requestedRole=req.headers.get('x-rig-asset-kind'),referencePairBoundary=requestedRole==='reference-video';
+   if(referencePairBoundary&&req.headers.get('x-rig-duration-seconds')!=='27')return fail(400);
+   const role=referencePairBoundary?'video':requestedRole;if(!['image','video','face','angle'].includes(role))return fail(400);
    const kind=role==='video'?'video':'image';
    const mime=(req.headers.get('content-type')||'').split(';')[0].toLowerCase();
    if(!(kind==='video'?['video/mp4','video/webm','video/quicktime']:['image/jpeg','image/png','image/webp']).includes(mime))return fail(400);
@@ -147,7 +151,7 @@ export function createAssets(o){
    }
    let mediaPhase='request';
    try{
-     const r=await o.media.fetch(createMediaRequest(o,path,user.id,{method:'POST',signal:AbortSignal.timeout(60000),headers:{'Content-Type':'application/octet-stream',...(o.ephemeral===true?{'X-Rig-Ephemeral-Test':'1'}:{})},body:bytes}));
+     const r=await o.media.fetch(createMediaRequest(o,path,user.id,{method:'POST',signal:AbortSignal.timeout(60000),headers:{'Content-Type':'application/octet-stream',...(referencePairBoundary?{'X-Rig-Reference-Pair-Boundary':'1'}:{}),...(o.ephemeral===true?{'X-Rig-Ephemeral-Test':'1'}:{})},body:bytes}));
      if(!r.ok)return mediaFailure(r);mediaPhase='response';const m=await boundedJson(r);
      if(!validManifest(m,user.id,kind))return answer(400,{error:'Het beeld moet minstens 340 × 340 pixels zijn en passende verhoudingen hebben.'});
      // Never expose internal identifiers, hashes or provider URLs in trial mode.

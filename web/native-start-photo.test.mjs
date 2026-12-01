@@ -4,12 +4,13 @@ import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {handleNativeStartPhoto} from './native-start-photo.mjs';
 import {nativePath} from './native-api.mjs';
+import {makeStartPhotoJpeg} from './start-photo-test-fixture.mjs';
 
 const tester='u-10000000-0000-0000-0000-000000000001';
 const other='u-10000000-0000-0000-0000-000000000002';
 const siteId='appgprj_rig_photo_fixture';
 const subjects=new Map([[tester,'a'.repeat(64)],[other,'b'.repeat(64)]]);
-const jpeg=Uint8Array.of(255,216,255,192,0,11,8,0,16,0,16,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217);
+const jpeg=makeStartPhotoJpeg();
 const usage={input_tokens:110,input_tokens_details:{text_tokens:100,image_tokens:10},output_tokens:300,total_tokens:410};
 function imageResponse(report=usage){return Response.json({usage:report,data:[{b64_json:btoa(String.fromCharCode(...jpeg))}]},{headers:{'x-request-id':'req_example'}});}
 const environment={
@@ -86,7 +87,7 @@ test('each ordinary customer gets three booked edits without being able to drain
  assert.deepEqual(await (await f.run(f.status(),options)).json(),{enabled:true,available:true,remaining:3,canEdit:true,canCreate:false,waiting:false});
  assert.equal((await f.run(f.request(3,'create'),options)).status,403);
  assert.equal((await f.run(f.request(4,'edit',new Blob(['invalid'],{type:'image/jpeg'})),options)).status,400);
- const oversized=jpeg.slice(); oversized[7]=9;
+ const oversized=makeStartPhotoJpeg(2049,1);
  assert.equal((await f.run(f.request(5,'edit',new Blob([oversized],{type:'image/jpeg'})),options)).status,400);
  const result=await f.run(f.request(3),options);
  assert.equal(result.status,200);
@@ -109,6 +110,16 @@ test('each ordinary customer gets three booked edits without being able to drain
  assert.equal(f.calls.length,3);
  assert.equal((await f.run(f.request(7),{userId:tester})).status,200);
  assert.equal(f.calls.length,4);
+});
+
+test('a damaged JPEG is rejected before reserving budget for the next customer',async t=>{
+ const f=fixture(t);
+ const incomplete=jpeg.subarray(0,Math.floor(jpeg.length/2));
+ assert.equal((await f.run(f.request(1,'edit',new Blob([incomplete],{type:'image/jpeg'})))).status,400);
+ assert.equal(f.calls.length,0);
+ assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS total FROM rig_start_photo_edits').get().total,0);
+ assert.equal((await f.run(f.request(2),{userId:other})).status,200);
+ assert.equal(f.calls.length,1);
 });
 
 test('a customer frozen just before admission cannot dispatch an edit',async t=>{
@@ -139,10 +150,59 @@ test('the last edit is serialized, may cross €150 and then blocks all further 
  assert.equal(f.calls.length,0);
 });
 
-test('a timeout or provider error keeps the global slot across restarts and both customers',async t=>{
- for (const transport of [async()=>{throw Error('timeout');},async()=>Response.json({error:{code:'credit_balance_exhausted'}},{status:429})]) {
+test('a timeout or provider server error keeps the global slot across restarts and both customers',async t=>{
+ for (const transport of [async()=>{throw Error('timeout');},async()=>Response.json({error:{code:'server_error'}},{status:500})]) {
   const f=fixture(t),result=await f.run(f.request(1),{transport});
-  assert.ok([429,502].includes(result.status));
+  assert.equal(result.status,502);
+  assert.equal((await f.run(f.request(2),{userId:other})).status,429);
+  assert.equal(f.sqlite.prepare('SELECT unpriced_count FROM rig_start_photo_budget').get().unpriced_count,1);
+  assert.equal(f.calls.length,0);
+ }
+});
+
+test('a definitive provider rejection releases the global slot for another customer',async t=>{
+ for (const [status,code,expected] of [[400,'image_parse_error',502],[422,'invalid_image_format',502],[429,'credit_balance_exhausted',429]]) {
+  const f=fixture(t),result=await f.run(f.request(1),{
+   transport:async()=>Response.json({error:{code}},{status,headers:{'x-request-id':'req_rejected'}})
+  });
+  assert.equal(result.status,expected);
+  const row=f.sqlite.prepare('SELECT * FROM rig_start_photo_edits').get();
+  assert.equal(row.provider_request_id,'req_rejected');
+  assert.equal(row.cost_eur_cents,0);
+  assert.equal((await f.run(f.request(1))).status,409);
+  const next=await f.run(f.request(2),{userId:other});
+  assert.equal(next.status,200);
+  assert.deepEqual(new Uint8Array(await next.arrayBuffer()),jpeg);
+  assert.equal(f.calls.length,1);
+ }
+});
+
+test('a rejected edit with metered input is booked before the next admission',async t=>{
+ const metered={...usage,output_tokens:0,total_tokens:usage.input_tokens};
+ for (const previous of [0,14999]) {
+  const f=fixture(t,{legacyCharge:previous});
+  const result=await f.run(f.request(1),{transport:async()=>Response.json({
+   error:{code:'moderation_blocked'},usage:metered
+  },{status:400})});
+  assert.equal(result.status,502);
+  const budget=f.sqlite.prepare('SELECT * FROM rig_start_photo_budget').get();
+  assert.equal(budget.unpriced_count,0);
+  assert.equal(budget.accounted_eur_cents,previous+1);
+  assert.equal((await f.run(f.request(2),{userId:other})).status,previous===0?200:429);
+ }
+});
+
+test('ambiguous client errors keep the reservation until costs can be confirmed',async t=>{
+ const rejected=body=>Response.json(body,{status:400});
+ for (const response of [
+  rejected({error:{code:'moderation_blocked',moderation_details:{moderation_stage:'output'}}}),
+  rejected({error:{code:'content_policy_violation'}}),
+  rejected({error:{code:'invalid_image'},usage:{...usage,total_tokens:0}}),
+  Response.json({error:{code:'image_parse_error'}},{status:408}),
+  new Response('Bad request',{status:400}),
+ ]) {
+  const f=fixture(t);
+  assert.equal((await f.run(f.request(1),{transport:async()=>response})).status,502);
   assert.equal((await f.run(f.request(2),{userId:other})).status,429);
   assert.equal(f.sqlite.prepare('SELECT unpriced_count FROM rig_start_photo_budget').get().unpriced_count,1);
   assert.equal(f.calls.length,0);

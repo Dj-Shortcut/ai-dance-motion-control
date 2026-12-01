@@ -10,8 +10,8 @@ const receipt=(change={})=>({id:ID,type:'account-deletion',status:'pending',crea
 const pause=()=>new Promise(resolve=>setTimeout(resolve,1));
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 async function waitFor(check){for(let i=0;i<500;i++){if(check())return;await pause();}assert.fail('Timed out waiting for deletion UI');}
-async function fixture({user=USER,requests=[],get,post}={}){
- const dom=new JSDOM(await commerceDocument('/account/verwijderen').text(),{url:'https://rig.test/account/verwijderen',runScripts:'outside-only'}),win=dom.window,d=win.document,calls=[];
+async function fixture({user=USER,requests=[],get,post,language='nl'}={}){
+ const dom=new JSDOM(await commerceDocument('/account/verwijderen',language).text(),{url:'https://rig.test/account/verwijderen?lang='+language,runScripts:'outside-only'}),win=dom.window,d=win.document,calls=[];
  let currentUser=user;
  win.crypto.randomUUID=()=>REQUEST;
  win.fetch=async(url,options={})=>{
@@ -142,4 +142,28 @@ test('untrusted acknowledgement is text only and malformed or oversized replies 
   }finally{invalid.close();}
  }
  assert.equal(validDeletionReceipt(receipt({jobId:ID})),false);assert.equal(validDeletionReceipt(receipt({createdAt:-1})),false);
+});
+
+test('selected language covers public sign-in, authenticated request, recoverable failure and receipt',async()=>{
+ for(const language of ['en','fr']){
+  const english=language==='en',label=(en,fr)=>english?en:fr;
+  const signedOut=await fixture({language,user:null});try{
+   assert.equal(signedOut.d.getElementById('deletionLogin').hidden,false);
+   assert.match(signedOut.d.getElementById('deletionStatus').textContent,label(/Sign in to submit/,/Connectez-vous pour soumettre/));
+   assert.equal(posts(signedOut).length,0);
+  }finally{signedOut.close();}
+  let attempt=0;
+  const f=await fixture({language,post:()=>++attempt===1?Response.json({error:'Ik ben geheim'},{status:429}):Response.json(receipt(),{status:201})});
+  try{
+   const status=f.d.getElementById('deletionStatus'),receiptView=f.d.getElementById('deletionReceipt');
+   assert.match(status.textContent,label(/No account deletion request/,/Aucune demande de suppression/));
+   consent(f);submit(f);await waitFor(()=>status.dataset.error==='true');
+   assert.match(status.textContent,label(/Try again later/,/Réessayez plus tard/));
+   assert.doesNotMatch(status.textContent,/geheim|aanvraag|later opnieuw/);
+   submit(f);await waitFor(()=>receiptView.textContent.includes(ID));assert.match(status.textContent,label(/has been recorded/,/a été enregistrée/));
+   assert.match(receiptView.textContent,label(/account has not been deleted yet/,/compte n’a pas encore été supprimé/));
+   assert.doesNotMatch(receiptView.textContent,/Je verzoek is ontvangen/);
+   assert.deepEqual(posts(f).map(call=>JSON.parse(call.options.body).requestId),[REQUEST,REQUEST]);
+  }finally{f.close();}
+ }
 });

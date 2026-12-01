@@ -1,3 +1,4 @@
+import {isChatgptJobStatus} from './chatgpt-job-status.mjs';
 import {sitesUsersPath} from './owner-users-query.mjs';
 import {sitesAccountServicePath,ownerAccountServicePath} from './account-service-path.mjs';
 import {START_PHOTO_BODY_MAX} from './native-start-photo.mjs';
@@ -24,11 +25,16 @@ export function sitesWorkflowPath(path,method){
 // exact path and the digest covers the complete upload body.
 export function sitesPreparationWrite(path,method){return method==='POST'&&(path==='/api/assets'||path==='/api/workflow-inputs/source'||workflowMask.test(path)||workflowClient.test(path)&&path.endsWith('/output'));}
 export function sitesStartPhotoPath(path,method){return path==='/api/start-photo'&&['GET','POST'].includes(method);}
-export function sitesRequestBodyLimit(path,method){return method==='GET'?0:sitesStartPhotoPath(path,method)?START_PHOTO_BODY_MAX:sitesInternalAccountActivityPath(path,method)?2048:workflowMask.test(path)?2*1024*1024:sitesPreparationWrite(path,method)?SITES_BODY_MAX:8192;}
+export function sitesTesterCodePath(path,method){return path==='/api/tester-credit-codes/redeem'&&method==='POST';}
+export function sitesRequestBodyLimit(path,method){return method==='GET'?0:sitesSocialAuthPath(path,method)?(path.endsWith('/session')?16384:2048):sitesTesterCodePath(path,method)?256:sitesStartPhotoPath(path,method)?START_PHOTO_BODY_MAX:sitesInternalAccountActivityPath(path,method)?2048:workflowMask.test(path)?2*1024*1024:sitesPreparationWrite(path,method)?SITES_BODY_MAX:8192;}
 // This path is for a server-derived platform profile. Sites' public browser API
 // must explicitly refuse it even though its server producer can sign it.
+export const SOCIAL_SERVICE_SUBJECT="rig:service:direct-login:v1";
+export const sitesSocialAuthPath=(path,method)=>method==='POST'&&['/api/internal/social/session','/api/internal/social/resolve','/api/internal/social/revoke','/api/internal/social/link-options','/api/internal/social/pilot-account'].includes(path);
 export function sitesInternalAccountActivityPath(path,method){return method==='POST'&&path==='/api/internal/account-activity'}
 export function sitesInternalNativeAuthorizationPath(path,method){return method==='POST'&&path==='/api/internal/native-auth/authorize';}
+// Issued only after explicit consent on the Sites-authenticated connect page.
+export function sitesInternalConnectorAuthorizationPath(path,method){return method==='POST'&&path==='/api/internal/connector-auth/authorize';}
 const HASH=/^[a-f0-9]{64}$/,SITE=/^appgprj_[a-zA-Z0-9]{20,80}$/;
 const hex=data=>Array.from(new Uint8Array(data),x=>x.toString(16).padStart(2,'0')).join('');
 export const sitesDigest=async data=>hex(await crypto.subtle.digest('SHA-256',data));
@@ -56,6 +62,7 @@ export function sitesFinancePath(path,method){
 }
 export function sitesAdministrationPath(path,method){
  if(typeof path!=='string')return false;
+ if(['/api/owner/tester-credits','/api/owner/tester-credit-codes'].includes(path))return method==='GET'||method==='POST';
  if(ownerAccountServicePath(path,method))return true;
  if(sitesUsersPath(path,method))return true;
  if(method==='GET'&&/^\/api\/owner\/accounting\/(?:google-play|export\/google-play\.csv)(?:\?month=20\d{2}-(?:0[1-9]|1[0-2]))?$/.test(path))return true;
@@ -83,12 +90,15 @@ export function sitesPath(path,method){
  if(sitesOwnerSecurityPath(path,method))return true;
  if(sitesCustomerSecurityPath(path,method))return true;
  if(sitesAccountServicePath(path,method))return true;
+ if(isChatgptJobStatus(path,method))return true;
  if(sitesStartPhotoPath(path,method))return true;
+ if(sitesTesterCodePath(path,method))return true;
  if(sitesWorkflowPath(path,method))return true;
  if(sitesVideoDraftPath(path,method))return true;
- if(sitesInternalAccountActivityPath(path,method))return true;
+ if(sitesSocialAuthPath(path,method)||sitesInternalAccountActivityPath(path,method))return true;
  if(sitesInternalNativeAuthorizationPath(path,method))return true;
- if(method==='GET')return ['/api/session','/api/video-config','/api/sponsor-invitations/status','/api/generations/recent'].includes(path)||u.pathname==='/api/estimate/fal'||/^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path);
+ if(sitesInternalConnectorAuthorizationPath(path,method))return true;
+ if(method==='GET')return ['/api/session','/api/video-config','/api/video-config?promptEdit=1','/api/video-config?referencePair=1','/api/sponsor-invitations/status','/api/generations/recent'].includes(path)||u.pathname==='/api/estimate/fal'||/^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path);
  return ['/api/sponsor-invitations/redeem','/api/assets','/api/generation-quotes','/api/generations','/api/chatgpt/quote-approvals','/api/chatgpt/quote-approvals/consume','/api/generations/a5db90b7-7558-40bf-a013-2e121d056f2d/verify-gateway'].includes(path)||/^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(path)||/^\/api\/generations\/[0-9a-f-]{36}\/verify-inputs$/.test(path);
 }
 export function sitesProtocolConfig(env){return Boolean(sitesOrigin(env.RIG_SITES_BRIDGE_ORIGIN)&&sitesOrigin(env.RIG_SITES_PRODUCER_ORIGIN)&&SITE.test(env.RIG_SITES_PROJECT_ID||'')&&HASH.test(env.RIG_SITES_BRIDGE_KEY||''))}
@@ -100,11 +110,14 @@ export async function sitesHmac(key,value){
  const bytes=Uint8Array.from(key.match(/../g),x=>parseInt(x,16)),cryptoKey=await crypto.subtle.importKey('raw',bytes,{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return hex(await crypto.subtle.sign('HMAC',cryptoKey,new TextEncoder().encode(value)));
 }
-export async function signSitesBridgeRequest({env,subject,path,method='GET',headers:inputHeaders={},body=new Uint8Array(),now=Date.now(),nonce=hex(crypto.getRandomValues(new Uint8Array(16)))}={}){
- if(!sitesProtocolConfig(env)||typeof subject!=='string'||!subject.length||subject.length>512||/[\u0000-\u001f\u007f]/.test(subject)||!sitesPath(path,method)||!(body instanceof Uint8Array)||body.length>sitesRequestBodyLimit(path,method)||method==='GET'&&body.length||!Number.isSafeInteger(now)||now<0||!/^[a-f0-9]{32}$/.test(nonce))throw Error('Invalid Sites bridge request');
+export async function signSitesBridgeRequest({env,subject,verifiedSubjectHash,path,method='GET',headers:inputHeaders={},body=new Uint8Array(),now=Date.now(),nonce=hex(crypto.getRandomValues(new Uint8Array(16)))}={}){
+ const validIdentity=verifiedSubjectHash===undefined
+  ?typeof subject==='string'&&subject.length>0&&subject.length<=512&&!/[\u0000-\u001f\u007f]/.test(subject)
+  :subject===undefined&&typeof verifiedSubjectHash==='string'&&/^[a-f0-9]{64}$/.test(verifiedSubjectHash);
+ if(!sitesProtocolConfig(env)||!validIdentity||!sitesPath(path,method)||!(body instanceof Uint8Array)||body.length>sitesRequestBodyLimit(path,method)||method==='GET'&&body.length||!Number.isSafeInteger(now)||now<0||!/^[a-f0-9]{32}$/.test(nonce))throw Error('Invalid Sites bridge request');
  const source=new Headers(inputHeaders),headers=new Headers();
  for(const name of SIGNED_CONTENT_HEADERS){const value=source.get(name);if(value!==null){if(value.length>256)throw Error('Invalid content header');headers.set(name,value)}}
- const subjectHash=await sitesDigest(new TextEncoder().encode(env.RIG_SITES_PROJECT_ID+'\0'+subject)),time=String(now),digest=await sitesDigest(body);
+ const subjectHash=verifiedSubjectHash??await sitesDigest(new TextEncoder().encode(env.RIG_SITES_PROJECT_ID+'\0'+subject)),time=String(now),digest=await sitesDigest(body);
  const signature=await sitesHmac(env.RIG_SITES_BRIDGE_KEY,sitesCanonical({env,method,path,subjectHash,time,nonce,digest,headers}));
  for(const [field,value]of Object.entries({site:env.RIG_SITES_PROJECT_ID,subject:subjectHash,time,nonce,digest,signature}))headers.set(SITE_HEADER_NAMES[field],value);
  if(method==='POST')headers.set('origin',env.RIG_SITES_PRODUCER_ORIGIN);

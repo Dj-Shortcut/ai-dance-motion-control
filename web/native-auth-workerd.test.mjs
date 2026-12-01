@@ -12,6 +12,8 @@ import {configuredAndroidOrigin,nativeTransportEnvironment,passkeyOrigin} from '
 import {prepareCustomerGeneration} from './customer-security.mjs';
 import {createTestAuthenticator,installTestOwnerCredential} from './owner-security-test-helper.mjs';
 import {prepareOwnerMutation} from './owner-security.mjs';
+import {makeStartPhotoJpeg} from './start-photo-test-fixture.mjs';
+const startPhotoJpeg=makeStartPhotoJpeg();
 const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',BRIDGE='https://rig-api.shortcut-computerguy.workers.dev',PROJECT='appgprj_6aeec13b50448191b88da670dac8aa98',KEY='ad'.repeat(32),CERT=Array(32).fill('BA').join(':'),OWNER='u-32345678-1234-4123-8123-123456789abc';
 const base={RIG_PRIVATE_SERVICE_ONLY:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes',RIG_PRODUCTION_VIDEO_ENABLED:'yes',MOLLIE_LIVE_API_KEY:'live_FIXTURE',RIG_PRODUCTION_MOLLIE_PROFILE:'pfl_NATIVE',RIG_PRODUCTION_ENVIRONMENT_ID:'native-fixture',RIG_PRODUCTION_SITE_ID:PROJECT,RIG_PRODUCTION_SITE_ORIGIN:SITE,RIG_PRODUCTION_BRIDGE_ORIGIN:BRIDGE,RIG_PRODUCTION_WEBHOOK_URL:BRIDGE+'/api/payments/webhook',RIG_PRODUCTION_PACKAGES:'[]',RIG_PRODUCTION_SITES_BRIDGE_KEY:KEY,RIG_PRODUCTION_OWNER_USER_ID:OWNER,RIG_NATIVE_ANDROID_SIGNING_SHA256:CERT};
 const producer={RIG_SITES_PROJECT_ID:PROJECT,RIG_SITES_PRODUCER_ORIGIN:SITE,RIG_SITES_BRIDGE_ORIGIN:BRIDGE,RIG_SITES_BRIDGE_KEY:KEY};
@@ -30,7 +32,8 @@ async function fixture(bindings={},providerResponse){
   outboundService:async request=>{
    outgoing.push({url:request.url,authorization:request.headers.get('authorization')});
    if(request.url!=='https://api.openai.com/v1/images/edits') throw Error('Unexpected outbound URL');
-   if(providerResponse) return providerResponse(request);
+   const response=await providerResponse?.(request);
+   if(response) return response;
    return OutboundResponse.json({usage:{input_tokens:110,input_tokens_details:{text_tokens:100,image_tokens:10},output_tokens:300,total_tokens:410},
     data:[{b64_json:btoa(String.fromCharCode(255,216,255,24,255,217))}]});
   }});
@@ -59,7 +62,7 @@ async function fixture(bindings={},providerResponse){
   async function sendPhoto(channel,requestId=crypto.randomUUID(),subject='alice',mode='edit',sessionToken){
    const form=new FormData();
    form.set('mode',mode);form.set('prompt','Een dj');form.set('requestId',requestId);
-   if(mode==='edit')form.set('image',new Blob([Uint8Array.of(255,216,255,192,0,11,8,0,16,0,16,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217)],{type:'image/jpeg'}),'startfoto.jpg');
+   if(mode==='edit')form.set('image',new Blob([startPhotoJpeg],{type:'image/jpeg'}),'startfoto.jpg');
    const upload=new Request(SITE+'/api/start-photo',{method:'POST',body:form}),body=await upload.arrayBuffer();
    if(channel==='site'){
     const signed=await signSitesBridgeRequest({env:producer,subject,path:'/api/start-photo',method:'POST',headers:upload.headers,body:new Uint8Array(body)});
@@ -99,6 +102,26 @@ test('Sites and Android share photo eligibility, deduplication and the same atom
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_generation_jobs').first()).n,0);
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_ledger').first()).n,0);
  }finally{await f.dispose();}
+});
+
+test('a rejected website edit frees the shared budget for another Android customer',async()=>{
+ const rejectedId=crypto.randomUUID();
+ const f=await fixture({RIG_OPENAI_IMAGES_KEY:['sk','fixture'].join('-'),RIG_START_PHOTO_EXPIRES_AT:'2099-01-01T00:00:00Z',
+  RIG_START_PHOTO_SPEND_POLICY:'serialized-150-v1'},request=>{
+   if(request.headers.get('X-Client-Request-Id')===rejectedId)
+    return OutboundResponse.json({error:{code:'invalid_image_format'}},{status:400});
+  });
+ try {
+  const second=await f.login('bob');
+  assert.equal((await f.sendPhoto('site',rejectedId,'alice')).status,502);
+  assert.equal((await f.sendPhoto('site',rejectedId,'alice')).status,409);
+  const next=await f.sendPhoto('native',crypto.randomUUID(),'bob','edit',second.accessToken);
+  assert.equal(next.status,200);
+  assert.equal(next.headers.get('content-type'),'image/jpeg');
+  assert.deepEqual(await f.db.prepare('SELECT accounted_eur_cents,unpriced_count FROM rig_start_photo_budget').first(),
+   {accounted_eur_cents:14999,unpriced_count:0});
+  assert.equal(f.outgoing.length,2);
+ } finally {await f.dispose();}
 });
 
 test('native fetch sends one authenticated edit and never follows an upstream redirect',async()=>{

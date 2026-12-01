@@ -1,3 +1,4 @@
+import {isChatgptJobStatus,readChatgptJobStatus} from './chatgpt-job-status.mjs';
 import {videoDraftPath} from './video-drafts.mjs';
 // Private, owner-gated test composition. Never expose a route or preview URL.
 // Authentication is performed by the separately bound private identity Worker.
@@ -86,7 +87,8 @@ async function readBridgeJSON(req,keys,optionalKeys=[]){
 export function createClosedVideoWorker({serviceFactory=createClosedVideoService,leaseFactory=createDurableMediaLease,pricePreflight=getFalPricePreflight,recoveryAssetsFactory=createAssets,gatewayVerificationFactory=createGatewayVerification}={}){
  const serve=async(req,env,sites=null)=>{
   let u;try{u=new URL(req.url)}catch{return unavailable()}
-  if(!recognized(u.pathname))return reply({error:'Niet gevonden.'},404);
+  const signedStatus=sites&&isChatgptJobStatus(u.pathname+u.search,req.method);
+  if(!signedStatus&&!recognized(u.pathname))return reply({error:'Niet gevonden.'},404);
   if(!['GET','POST'].includes(req.method)||u.origin!==env.RIG_PUBLIC_ORIGIN||(req.method==='POST'&&req.headers.get('origin')!==env.RIG_PUBLIC_ORIGIN))return reply({error:'Aanvraag geweigerd.'},403);
   if(u.pathname==='/api/video-config'&&req.method!=='GET')return reply({error:'Methode niet toegestaan.'},405);
   let user;try{user=sites?.userId??await verifiedUser(req,env)}catch{return unavailable()}
@@ -111,6 +113,10 @@ export function createClosedVideoWorker({serviceFactory=createClosedVideoService
   const ready=Boolean(accessMode)&&await tenantMatches(env);
   if(u.pathname==='/api/video-config')return reply(ready?{enabled:true,funding:accessMode,...(editEnabled(env)?{qualities:['standard','pro','edit-standard']}:{})}:{enabled:false});
   if(!ready)return unavailable();
+  if(signedStatus){
+   if(!await d1Limit({env,category:'generation',userId:user,method:'GET'}))return reply({error:'Te veel aanvragen.'},429);
+   return reply(await readChatgptJobStatus(env.DB,user,u.pathname));
+  }
   if(accessMode==='sponsored'&&!sponsorCanSpend&&(u.pathname==='/api/estimate/fal'||req.method==='POST'&&['/api/assets','/api/generation-quotes','/api/generations'].includes(u.pathname)))return reply({error:'Je testtegoed is op of wordt gecontroleerd.'},403);
   if(u.pathname==='/api/estimate/fal'){
    if(req.method!=='GET')return reply({error:'Methode niet toegestaan.'},405);
@@ -127,7 +133,9 @@ export function createClosedVideoWorker({serviceFactory=createClosedVideoService
     if(current?.provider!=='fal'||current?.currency!=='USD'||current?.unit!=='second'||!Number.isFinite(rate)||rate<=0||rate>1000)return unavailable();
     const rateUsdMicrosPerSecond=Math.ceil(rate*1e6),usdMicros=rateUsdMicrosPerSecond*billedSeconds;
     if(!Number.isSafeInteger(rateUsdMicrosPerSecond)||!Number.isSafeInteger(usdMicros)||usdMicros<=0||usdMicros>Number(env.RIG_CLOSED_VIDEO_MAX_USD_MICROS))return unavailable();
-    return reply({...proposed,customerProposal:{...proposed.customerProposal,testOnly:true},providerEstimate:{currency:'USD',usdMicros,rateUsdMicrosPerSecond,rateCheckedOn:new Date().toISOString().slice(0,10),binding:false}});
+    const estimate={quality,durationSeconds:duration,billedSeconds,customerProposal:{...proposed.customerProposal,testOnly:true}};
+    if(accessMode==='owner')estimate.providerEstimate={currency:'USD',usdMicros,rateUsdMicrosPerSecond,rateCheckedOn:new Date().toISOString().slice(0,10),binding:false};
+    return reply(estimate);
    }catch{return unavailable()}
   }
   try{

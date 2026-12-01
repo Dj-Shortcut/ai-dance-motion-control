@@ -3,6 +3,8 @@ package dev.andyarijs.rig.media
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +37,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.andyarijs.rig.R
+import dev.andyarijs.rig.rigString
 import kotlinx.coroutines.CancellationException
 import kotlin.math.hypot
 
@@ -47,17 +52,32 @@ fun NativeCropDialog(
     source: NativeMediaSource,
     framePositionMs: Long = 0,
     initialCrop: NormalizedCrop = NormalizedCrop.FULL,
+    suggestPortrait: Boolean = false,
     onDismiss: () -> Unit,
     onApply: (NormalizedCrop) -> Unit
 ) {
     val context = LocalContext.current
+    val maxPreviewHeight = minOf(430.dp, LocalConfiguration.current.screenHeightDp.dp / 2)
     var bitmap by remember(source.uri, framePositionMs) { mutableStateOf<Bitmap?>(null) }
-    var error by remember(source.uri, framePositionMs) { mutableStateOf<String?>(null) }
+    var failed by remember(source.uri, framePositionMs) { mutableStateOf(false) }
     var crop by remember(source.uri, initialCrop) { mutableStateOf(initialCrop) }
+    var findingPortrait by remember(source, framePositionMs) { mutableStateOf(false) }
+    var noSuggestion by remember(source, framePositionMs) { mutableStateOf(false) }
+    LaunchedEffect(findingPortrait, source, framePositionMs) {
+        if (findingPortrait) {
+            val suggestion = try {
+                DancePhotoChecker(RigMediaPreparer(context)).portraitCrop(source, framePositionMs)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { null }
+            if (suggestion != null) crop = suggestion
+            noSuggestion = suggestion == null
+            findingPortrait = false
+        }
+    }
     LaunchedEffect(source.uri, framePositionMs) {
         try { bitmap = RigMediaPreparer(context).previewBitmap(source, framePositionMs) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { error = "Dit beeld kon niet worden geopend. Kies een ander moment of bestand." }
+        catch (_: Exception) { failed = true }
     }
     DisposableEffect(bitmap) {
         val owned = bitmap
@@ -65,28 +85,34 @@ fun NativeCropDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Uitsnijden") },
+        title = { Text(rigString(R.string.screen_crop_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+                    failed -> Text(rigString(R.string.screen_open_frame_failed), color = MaterialTheme.colorScheme.error)
                     bitmap == null -> CircularProgressIndicator()
                     else -> {
-                        Text("Sleep de hoeken.", style = MaterialTheme.typography.bodySmall)
+                        Text(rigString(R.string.screen_crop_help), style = MaterialTheme.typography.bodySmall)
                         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             val aspect = bitmap!!.width.toFloat() / bitmap!!.height
-                            val height = minOf(maxWidth / aspect, 430.dp)
-                            CropCanvas(bitmap!!, crop, { crop = it }, Modifier.width(height * aspect).height(height))
+                            val height = minOf(maxWidth / aspect, maxPreviewHeight)
+                            CropCanvas(bitmap!!, crop, { if (!findingPortrait) { crop = it; noSuggestion = false } }, Modifier.width(height * aspect).height(height))
                         }
                     }
                 }
+                if (noSuggestion) Text(rigString(R.string.crop_portrait_manual), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { crop = NormalizedCrop.FULL }) { Text("Herstellen") }
+                    if (suggestPortrait && bitmap != null) {
+                        TextButton(enabled = !findingPortrait, onClick = { noSuggestion = false; findingPortrait = true }) {
+                            Text(rigString(if (findingPortrait) R.string.crop_portrait_finding else R.string.crop_portrait_suggest))
+                        }
+                    }
+                    TextButton(enabled = !findingPortrait, onClick = { crop = NormalizedCrop.FULL; noSuggestion = false }) { Text(rigString(R.string.screen_reset_crop)) }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = bitmap != null && error == null, onClick = { onApply(crop) }) { Text("Gebruik uitsnede") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuleren") } }
+        confirmButton = { TextButton(enabled = bitmap != null && !failed && !findingPortrait, onClick = { onApply(crop) }) { Text(rigString(R.string.screen_apply_crop)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(rigString(R.string.rig_cancel)) } }
     )
 }
 
@@ -97,7 +123,7 @@ internal fun CropCanvas(bitmap: Bitmap, crop: NormalizedCrop, onCrop: (Normalize
     var active by remember { mutableStateOf(-1) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     Box(modifier) {
-        Image(image, contentDescription = "Volledig bronbeeld", modifier = Modifier.matchParentSize())
+        Image(image, contentDescription = rigString(R.string.screen_original_frame), modifier = Modifier.matchParentSize())
         Canvas(Modifier.matchParentSize().testTag("rig-crop-canvas").pointerInput(bitmap) {
             detectDragGestures(
                 onDragStart = { point ->

@@ -26,7 +26,7 @@ test('real verified reversal exports full wallet reversal without fabricating a 
  }finally{await f.mf.dispose()}
 });
 test('real D1 calendar filter selects the receipt, claim and reversal independently',async()=>{
- const f=await googlePlayFulfillmentFixture();try{
+ const f=await googlePlayFulfillmentFixture({backing:false});try{
   const i=await f.prepare(),p=await f.inspect();await f.grant(i.intentId,p.proof,{financial});const returned=await f.inspect({token:p.token,refundableQuantity:0});await f.store.observeVerifiedPurchase({intentId:i.intentId,proof:returned.proof,sealedToken});
   await f.db.prepare('UPDATE rig_google_play_receipts SET created_at=?').bind(Date.parse('2026-02-28T23:00:00Z')).run();await f.db.prepare('UPDATE rig_google_play_credit_claims SET created_at=?').bind(Date.parse('2026-03-31T22:00:00Z')).run();await f.db.prepare('UPDATE rig_google_play_reversals SET created_at=?').bind(Date.parse('2026-04-30T22:00:00Z')).run();
   const request=handler(f),march=await(await request('/api/owner/accounting/google-play?month=2026-03')).json(),april=await(await request('/api/owner/accounting/google-play?month=2026-04')).json(),may=await(await request('/api/owner/accounting/google-play?month=2026-05')).json();

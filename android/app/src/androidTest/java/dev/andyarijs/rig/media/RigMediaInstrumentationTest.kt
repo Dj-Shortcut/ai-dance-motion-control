@@ -66,6 +66,33 @@ class RigMediaInstrumentationTest {
         } finally { original.delete() }
     }
 
+    @Test fun croppedVideoReferencePreviewMatchesTheSealedJpeg(): Unit = runBlocking {
+        val file = fixture()
+        try {
+            val source = preparer.inspect(Uri.fromFile(file))
+            val crop = NormalizedCrop(.25f, .25f, .75f, .75f)
+            val visible = preparer.previewBitmap(source, 5000, crop, maxSide = 640)
+            val reference = preparer.prepareFrame(source, 5000, crop)
+            try {
+                val jpeg = BitmapFactory.decodeFile(reference.file.absolutePath)
+                try {
+                    assertEquals(visible.width, jpeg.width)
+                    assertEquals(visible.height, jpeg.height)
+                    // Corners verify framing, center verifies the selected moment.
+                    for ((x, y) in listOf(12 to 12, 335 to 12, 12 to 610, 335 to 610, 180 to 320)) {
+                        val seen = visible.getPixel(x, y)
+                        val sent = jpeg.getPixel(x, y)
+                        assertTrue(kotlin.math.abs(Color.red(seen) - Color.red(sent)) < 12)
+                        assertTrue(kotlin.math.abs(Color.green(seen) - Color.green(sent)) < 12)
+                        assertTrue(kotlin.math.abs(Color.blue(seen) - Color.blue(sent)) < 12)
+                    }
+                    val center = jpeg.getPixel(180, 320)
+                    assertTrue(Color.red(center) > 180 && Color.blue(center) > 180 && Color.green(center) < 80)
+                } finally { jpeg.recycle() }
+            } finally { visible.recycle(); reference.file.delete() }
+        } finally { file.delete() }
+    }
+
     @Test fun selectedFrameIsJpegAndMotionIsActuallyTrimmedCroppedH264Aac(): Unit = runBlocking {
         val sourceFile = fixture()
         try {
@@ -167,6 +194,35 @@ class RigMediaInstrumentationTest {
                 motion.file.copyTo(File(context.cacheDir, "instrumentation-normalized-no-audio.mp4"), overwrite = true)
             } finally { motion.file.delete() }
         } finally { sourceFile.delete() }
+    }
+
+    @Test fun pairThreeSecondsKeepsTheLastSelectedFrameAndNeverTheNextFrame(): Unit = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        for ((fixture, start, red) in listOf(
+            Triple("reference-exact-3s.mp4", 0L, true),
+            Triple("reference-boundary-6s.mp4", 0L, true),
+            Triple("reference-boundary-6s.mp4", 3000L, false),
+        )) {
+            val sourceFile = File.createTempFile("pair-boundary", ".mp4", context.cacheDir)
+            try {
+                instrumentation.context.assets.open(fixture).use { input -> sourceFile.outputStream().use { input.copyTo(it) } }
+                val source = preparer.inspect(Uri.fromFile(sourceFile))
+                if (fixture == "reference-exact-3s.mp4") assertEquals(3000L, source.durationMs)
+                RigMediaLimits.requireMotionLength(source.durationMs, "reference-pair")
+                val clip = preparer.prepareMotion(source, start, 3, referencePair = true)
+                val encoded = preparer.inspect(Uri.fromFile(clip.file))
+                assertTrue("Missing private normalization padding: ${encoded.durationMs}", encoded.durationMs in 3080..3230)
+                assertEquals(source.hasAudio, encoded.hasAudio)
+                for (time in listOf(100L, 2930L, 3080L)) {
+                    val frame = preparer.previewBitmap(encoded, time, maxSide = 64)
+                    try {
+                        val pixel = frame.getPixel(frame.width / 2, frame.height / 2)
+                        val difference = android.graphics.Color.red(pixel) - android.graphics.Color.blue(pixel)
+                        assertTrue("Wrong frame at ${time}ms for ${fixture}, offset ${start}ms", if (red) difference > 100 else difference < -100)
+                    } finally { frame.recycle() }
+                }
+            } finally { sourceFile.delete() }
+        }
     }
 
     @Test fun hugeIkMp4SourceStaysLocalAndOnlyChosenFrameAndSixSecondsArePrepared(): Unit = runBlocking {

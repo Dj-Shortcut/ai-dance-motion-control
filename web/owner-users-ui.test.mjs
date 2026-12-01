@@ -25,7 +25,7 @@ function search(f,value){const input=f.d.getElementById('ownerUsersSearch');inpu
 
 test('users remain in a closed finance disclosure and load one owner-only page on opening',async()=>{
  const f=fixture();try{
-  assert.equal(f.d.getElementById('ownerUsers').open,false);await pause();assert.equal(f.calls.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,4);
+  assert.equal(f.d.getElementById('ownerUsers').open,false);await pause();assert.equal(f.calls.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,5);
   open(f);await loaded(f);assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/users?limit=25']);assert.equal(f.calls[0][1].cache,'no-store');assert.equal(f.calls[0][1].method,undefined);assert.match(f.root.textContent,/Testgebruiker/);assert.match(f.root.textContent,/test@example.invalid/);assert.match(f.root.textContent,/1 gebruiker · pagina 1/);assert.equal(previous(f).disabled,true);assert.equal(next(f).disabled,true);
  }finally{f.close();}
  for(const options of [{native:false},{active:false}]){const f=fixture(options);try{assert.equal(f.root.children.length,0);assert.equal(f.calls.length,0);}finally{f.close();}}
@@ -33,7 +33,7 @@ test('users remain in a closed finance disclosure and load one owner-only page o
 
 test('users show Brussels visit and activity times while older accounts retain an honest identity fallback',async()=>{
  const f=fixture({handler:()=>Response.json(index([user(),user({id:'old-account',reference:'RIG-OLD-ACCOUNT',displayName:null,email:null,firstSeenAt:Date.parse('2026-07-01T22:15:00Z'),lastActiveAt:null})]))});try{
-  open(f);await loaded(f);const rows=f.d.querySelectorAll('[data-owner-user]');assert.equal(rows.length,2);assert.match(rows[0].textContent,/Eerste bezoek19\/11\/2026 13:34/);assert.match(rows[0].textContent,/Laatst actief19\/11\/2026 14:20/);assert.match(rows[1].textContent,/Naam nog niet gedeeld/);assert.match(rows[1].textContent,/RIG-OLD-ACCOUNT/);assert.match(rows[1].textContent,/02\/07\/2026 00:15/);assert.match(rows[1].textContent,/Laatst actiefNog niet bijgehouden/);assert.match(f.d.getElementById('ownerUsers').textContent,/Bij bestaande accounts.*volgende bezoek/);assert.doesNotMatch(f.d.getElementById('ownerUsers').textContent,/laatste login|laatste aanmelding/i);
+  open(f);await loaded(f);const rows=f.d.querySelectorAll('[data-owner-user]');assert.equal(rows.length,2);assert.match(rows[0].textContent,/Eerste bezoek19\/11\/2026 13:34/);assert.match(rows[0].textContent,/Laatst actief19\/11\/2026 14:20/);assert.match(rows[1].textContent,/Naam nog niet gedeeld/);assert.match(rows[1].textContent,/RIG-OLD-ACCOUNT/);assert.match(rows[1].textContent,/02\/07\/2026 00:15/);assert.match(rows[1].textContent,/Laatst actiefNog niet bijgehouden/);assert.match(f.d.getElementById('ownerUsers').textContent,/accounts die zich in RIG hebben aangemeld.*eigen ChatGPT-account/);assert.doesNotMatch(f.d.getElementById('ownerUsers').textContent,/laatste login|laatste aanmelding/i);
  }finally{f.close();}
 });
 

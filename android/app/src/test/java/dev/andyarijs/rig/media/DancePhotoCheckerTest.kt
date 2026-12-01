@@ -13,7 +13,14 @@ class DancePhotoCheckerTest {
         PoseLandmark.LEFT_KNEE to .72f, PoseLandmark.RIGHT_KNEE to .72f,
         PoseLandmark.LEFT_ANKLE to .90f, PoseLandmark.RIGHT_ANKLE to .90f,
         PoseLandmark.LEFT_HEEL to .92f, PoseLandmark.RIGHT_FOOT_INDEX to .94f,
-    ).map { (type, y) -> DanceLandmark(type, .5f, y, .95f) }
+    ).mapIndexed { index, (type, y) ->
+        val x = when {
+            type == PoseLandmark.NOSE -> .5f
+            index % 2 == 1 -> .35f
+            else -> .65f
+        }
+        DanceLandmark(type, x, y, .95f)
+    }
 
     @Test fun fullBodyWithBothFeetAndWristsIsSuitable() {
         assertEquals(DancePhotoAssessment.FULL_BODY, assessDancePose(fullBody))
@@ -31,7 +38,17 @@ class DancePhotoCheckerTest {
     }
 
     @Test fun tinyBackgroundPersonIsNotRatedSuitable() {
-        assertEquals(DancePhotoAssessment.PARTIAL_BODY, assessDancePose(fullBody.map { it.copy(y = .4f + it.y * .12f) }))
+        assertEquals(DancePhotoAssessment.SMALL_SUBJECT, assessDancePose(fullBody.map { it.copy(y = .4f + it.y * .12f) }))
+    }
+
+    @Test fun aTallNarrowPoseCanStillOccupyTooLittleOfTheCrop() {
+        // All the same joints are visible in each framing. The two rectangles
+        // cover 3.2% and 12% of the selected photo, at the same height.
+        fun framed(width: Float) = fullBody.map {
+            it.copy(x = .5f + (it.x - .5f) * width / .30f, y = .30f + (it.y - .12f) * .40f / .82f)
+        }
+        assertEquals(DancePhotoAssessment.SMALL_SUBJECT, assessDancePose(framed(.08f)))
+        assertEquals(DancePhotoAssessment.FULL_BODY, assessDancePose(framed(.30f)))
     }
 
     @Test fun missingUncertainOrInvalidDetectionsReturnNoClearPerson() {

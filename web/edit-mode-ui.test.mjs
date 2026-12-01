@@ -9,7 +9,7 @@ const html=readFileSync(new URL('./frontend/multiuser/index.html',import.meta.ur
 const app=readFileSync(new URL('./frontend/multiuser/app.js',import.meta.url),'utf8');
 const generation=readFileSync(new URL('./frontend/multiuser/generation-ui.js',import.meta.url),'utf8');
 const waitFor=async check=>{for(let i=0;i<200;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,5));}throw Error('Edit UI did not settle');};
-function fixture({qualities=['standard','pro','edit-standard'],withGeneration=false,price=100,polledFailure=false,refundConfirmed=true,failureCode,scopedStorage,videoEnabled=true,quotePolicy='echo'}={}){
+function fixture({qualities=['standard','pro','edit-standard'],withGeneration=false,price=100,polledFailure=false,refundConfirmed=true,failureCode,failureReason,scopedStorage,videoEnabled=true,quotePolicy='echo'}={}){
  const dom=new JSDOM(html,{url:'https://rig.example.chatgpt.site/',runScripts:'outside-only'}),w=dom.window,d=w.document,el=id=>d.getElementById(id),prepared=[],imagePreparations=[],calls=[],storage=new Map(),removed=[];
  w.Blob=Blob;w.rigNativeSite=true;w.rigVideoEnabled=videoEnabled;w.rigVideoFunding='sponsored';w.rigVideoQualities=qualities;w.rigSessionActive=()=>true;
  w.URL.createObjectURL=()=>`blob:fixture-${Math.random()}`;w.URL.revokeObjectURL=()=>{};w.requestAnimationFrame=()=>1;w.cancelAnimationFrame=()=>{};
@@ -30,8 +30,8 @@ function fixture({qualities=['standard','pro','edit-standard'],withGeneration=fa
   else if(path==='/api/video-drafts')value={saved:true,expiresAt:Date.now()+86400000};
   else if(/^\/api\/generations\/[^/]+\/draft$/.test(path))value={available:false,reason:'missing'};
   else if(path==='/api/generation-quotes'){const input=JSON.parse(options.body),seconds=w.rigPreparedMedia().selectedSeconds??Number(el('duration').value),id=++quotes===1?'quote-edit':'quote-edit-'+quotes;value={id,quality:input.quality,priceCents:price,currency:'EUR',durationSeconds:seconds,billedSeconds:seconds,...(quotePolicy==='echo'?(input.transferPolicy?{transferPolicy:input.transferPolicy}:{}):quotePolicy===null?{}:{transferPolicy:quotePolicy}),...(price<=500?{approvalToken:'t'.repeat(43),idempotencyKey:'rigchatgpt_'+id}:{})};}
-  else if(path==='/api/generations')value=polledFailure?{id:'job-edit',state:'queued',priceCents:price,currency:'EUR'}:{id:'job-edit',state:'failed',...(refundConfirmed===undefined?{}:{refundConfirmed}),...(failureCode?{failureCode}:{})};
-  else if(path==='/api/generations/job-edit')value={id:'job-edit',state:'failed',priceCents:price,currency:'EUR',...(refundConfirmed===undefined?{}:{refundConfirmed}),...(failureCode?{failureCode}:{})};
+  else if(path==='/api/generations')value=polledFailure?{id:'job-edit',state:'queued',priceCents:price,currency:'EUR'}:{id:'job-edit',state:'failed',...(refundConfirmed===undefined?{}:{refundConfirmed}),...(failureCode?{failureCode}:{}),...(failureReason?{failureReason}:{})};
+  else if(path==='/api/generations/job-edit')value={id:'job-edit',state:'failed',priceCents:price,currency:'EUR',...(refundConfirmed===undefined?{}:{refundConfirmed}),...(failureCode?{failureCode}:{}),...(failureReason?{failureReason}:{})};
   else if(path.startsWith('/api/estimate/fal?')){const params=new URL(path,w.location.origin).searchParams;value={quality:params.get('quality'),durationSeconds:Number(params.get('duration')),billedSeconds:Math.ceil(Number(params.get('duration'))),customerProposal:{currency:'EUR',priceCents:100,binding:false}};}
   else throw Error('unexpected request '+path);
   return {ok:true,json:async()=>value};
@@ -230,7 +230,7 @@ test('editing shows the EUR gift price before one explicit approved generation',
   const body=JSON.parse(f.calls.find(([path])=>path==='/api/generation-quotes')[1].body);assert.equal(body.quality,'edit-standard');assert.equal(body.keepSound,true);assert.equal(body.transferPolicy,'fal-temporary-links-v1');assert.equal(body.faceId,null);assert.deepEqual(body.angleIds,[]);assert.equal(Object.hasOwn(body,'steadyCamera'),false);
   assert.match(f.el('quoteMessage').textContent,/1,00.*gratis testtegoed/);assert.doesNotMatch(f.el('quoteMessage').textContent,/Fal.*credits/i);assert.equal(f.calls.some(([path])=>path==='/api/generations'),false);
   assert.equal(f.el('quoteTitle').textContent,'In de video');assert.equal(f.el('confirmGeneration').textContent,'Bevestig videobewerking');
-  assert.match(f.el('quoteMessage').textContent,/tijdelijke links.*gekozen foto’s, bronvideo en resultaat.*24 uur/);assert.match(f.el('quoteMessage').textContent,/Iedereen met zo’n link/);assert.match(f.el('quoteMessage').textContent,/Bevestig videobewerking.*akkoord/);
+  assert.equal(f.el('quoteDialog').querySelector('.quote-privacy').getAttribute('href'),'/privacy');assert.match(f.el('quoteMessage').textContent,/de videodienst.*tijdelijke links.*gekozen foto’s, bronvideo en resultaat.*24 uur/);assert.doesNotMatch(f.el('quoteMessage').textContent,/\bfal\b|usd|\$/i);assert.match(f.el('quoteMessage').textContent,/Iedereen met zo’n link/);assert.match(f.el('quoteMessage').textContent,/Bevestig videobewerking.*akkoord/);
   f.el('confirmGeneration').click();await waitFor(()=>f.calls.some(([path])=>path==='/api/generations'));
   const confirm=JSON.parse(f.calls.find(([path])=>path==='/api/generations')[1].body);assert.deepEqual(confirm,{quoteId:'quote-edit',idempotencyKey:'rigchatgpt_quote-edit',approvalToken:'t'.repeat(43),transferConsent:'fal-temporary-links-v1'});
   assert.equal(f.calls.filter(([path])=>path==='/api/generations').length,1);
@@ -354,9 +354,9 @@ test('generic failed-job recovery retains the exact handle until a strictly conf
  }
 });
 test('known Fal input failures identify the cause without blaming preparation or retrying the generation',async()=>{
- for(const [failureCode,reason] of [['provider_input_unavailable','Fal kon je foto of video niet openen.'],['provider_subject_not_detected','Fal herkende geen duidelijk menselijk bovenlichaam op je foto.']]){
+ for(const [failureCode,reason] of [['provider_input_unavailable','De videodienst kon je foto of video niet openen.'],['provider_subject_not_detected','De videodienst herkende geen duidelijk menselijk bovenlichaam op je foto.']]){
   for(const confirmed of [true,false,'true'])for(const polledFailure of [true,false]){
-   const f=fixture({withGeneration:true,polledFailure,refundConfirmed:confirmed,failureCode});
+   const f=fixture({withGeneration:true,polledFailure,refundConfirmed:confirmed,failureCode,failureReason:polledFailure?{nl:reason.replace('De videodienst','Fal')}:undefined});
    try{
     f.el('editModeButton').click();f.load();f.prompt('Vervang de zanger door mijn hond.');f.prepare();await waitFor(()=>f.el('uploadDialog').open);
     f.el('confirmUpload').click();await waitFor(()=>!f.el('confirmGeneration').hidden);f.el('confirmGeneration').click();await waitFor(()=>f.el('quoteMessage').textContent.startsWith(reason));

@@ -2,7 +2,7 @@
 
 Requirements checked against the official sources linked below on **19 November 2026**. Recheck them before submission: Play requirements and billing programs can change. This document records release gates, not proof that they have passed. Google decides whether to approve an app.
 
-The user chose to prepare for Google Play now and to use **Google Play purchases in Android**. The ordinary website keeps **Mollie**. The Android entry must not fall back to Mollie. Existing RIG credit remains usable while Google purchases are unavailable. Alternative-billing enrollment and prices have not been changed.
+The user chose to prepare for Google Play now and to use **Google Play purchases in Android**. The ordinary website keeps **Mollie**. The Android entry must not fall back to Mollie. Existing RIG credit remains usable while Google purchases are unavailable. The approved BE/NL checkout prices are recorded in the [Google Play price policy](google-play-billing-foundation.md#customer-flow-and-price-policy).
 
 ## Build output is not a store release
 
@@ -39,6 +39,17 @@ The prior TWA evidence and browser/Digital Goods checks below describe the old
 wrapper, not proof that the new native workflow has been accepted on a phone.
 Google Console, actual purchase tests and the remaining store requirements
 still apply. See [the native client contract](../android/README.md).
+
+## Cancelled purchase recovery candidate
+
+Candidate `0.2.14` (code `16`) adds only recovery of a server-confirmed cancelled
+and refunded foreign purchase in the selected isolated Play test wallet, plus
+the billing-stage diagnostics from its parent change. The native client requires
+the exact authenticated negative-decision DTO and matching SDK token hash,
+account, product and purchase state. It never turns this decision into credit,
+consumption or a refund, and a new checkout remains explicit. Version code `15`
+is reserved for the separate language-picker work and is not included here.
+Signing, Play submission and device acceptance remain separate release gates.
 
 ## Website association and login
 
@@ -79,13 +90,17 @@ evidence is distinct from Mollie invoices and from actual bank settlement. The
 the exact routes, defaults, credentials and private license-test harness.
 
 **Customer purchases remain off by default.** Fixture/native/D1 tests are not
-proof of an actual purchase or a published store app. Activation still requires:
+proof of an actual purchase or a published store app. Track approval and activation below.
 
 - [ ] Console registration/approval and the exact `dev.andyarijs.rig` package,
-  consumable catalog and approved countries. Initial planning is BE/NL, EUR.
-- [ ] Owner-approved actual Google prices for the three wallet values (€5/€10/€25).
-  Synthetic 899/1799/4499-cent fixture prices are not recommendations. Actual
-  after-tax/fee Google revenue must cover wallet face value before credit.
+  consumable catalog and availability limited to Belgium and the Netherlands.
+- [x] On 24 November 2026 the owner approved BE/NL EUR checkout prices for all
+  three consumables. See the [price policy](google-play-billing-foundation.md#customer-flow-and-price-policy).
+- [x] On 24 November 2026 all three saved prices were verified in both countries
+  and on the private worker. Play Console showed zero active purchase options.
+  [Deployment details](google-play-billing-foundation.md#configuration-default-off).
+- [ ] Confirm actual Google revenue after tax and fees covers wallet face value
+  before granting credit.
 - [ ] Scoped Publisher credentials, token keyring/HMAC, authenticated Pub/Sub and
   production schema/bindings. Enable processing separately from new sales;
   stopping sales must keep recovery running.
@@ -128,7 +143,9 @@ Voer in volgorde migraties `0021_start_photos.sql`, `0022_start_photo_budget.sql
 
 Voor activering gebruikt de privéworker `RIG_OPENAI_IMAGES_KEY`, `RIG_START_PHOTO_EXPIRES_AT` en `RIG_START_PHOTO_SPEND_POLICY=serialized-150-v1`. De campagne biedt uitsluitend het bewerken van een gekozen foto. Het vaste model is GPT-Image-2.6 Sunburst. De server vraagt één JPEG van 1024 × 1536 bij gemiddelde kwaliteit. De OpenAI-standaardtarieven zijn US$5 per miljoen tekstinvoertokens, US$8 per miljoen beeldinvoertokens en US$30 per miljoen uitvoertokens. De campagne telt US$1 als €1, gebruikt het volle invoertarief en rondt per foto naar boven af op een eurocent. `cost_usd_micros` geeft het tariefbedrag vóór die afronding. Vergelijk dit bij controle met de werkelijke afrekening en controleer de tarieven en rekenkoers vóór verlenging. [OpenAI-beeldtarief](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst)
 
-`rig_start_photo_budget` toont het geboekte bedrag, openstaande aanvragen en of een nieuwe aanvraag mag starten. Als OpenAI geen bruikbare verbruiksgegevens teruggeeft of de verbinding uitvalt, blijft de plek bezet. Controleer dan zowel het interne aanvraag-ID (ook als `X-Client-Request-Id` verzonden) als het eventuele `provider_request_id` in `rig_start_photo_edits`. Boek uitsluitend de aantoonbare kosten van die specifieke aanvraag. Een time-out of een leeg log is onvoldoende om de plek vrij te geven. De registratie bevat geen foto’s of beschrijvingen.
+`rig_start_photo_budget` toont het geboekte bedrag, openstaande aanvragen en of een nieuwe aanvraag mag starten. RIG boekt een herkenbare weigering wegens ongeldige beeldinvoer of een bereikt OpenAI-quotum vóór generatie als €0. Rapporteert OpenAI bij een afwijzing het verbruik, dan boekt RIG de kosten. Het aanvraag-ID blijft bewaard, zodat een herhaling geen tweede bewerking start.
+
+Bij een onduidelijke afrekening blijft de plek bezet, bijvoorbeeld na een verbroken verbinding of een moderatieweigering zonder verbruiksgegevens. Controleer dan zowel het interne aanvraag-ID (ook als `X-Client-Request-Id` verzonden) als het eventuele `provider_request_id` in `rig_start_photo_edits`. Boek uitsluitend de aantoonbare kosten van die specifieke aanvraag. De registratie bevat geen foto’s of beschrijvingen.
 
 ## Cutover to verified Android sign-in
 

@@ -1,6 +1,6 @@
 // Private operator API, deliberately NOT a fetch handler or production route.
 // It never provides video, media, Fal or Mollie operations.
-import {createGooglePlayCommerce,GOOGLE_PLAY_RTND_PATH} from './google-play-commerce.mjs';
+import {createGooglePlayCommerce} from './google-play-commerce.mjs';
 import {prepareGooglePlayLicenseTestFunding} from './google-play-license-test-funding.mjs';
 import {googlePlayFinancialDecision} from './google-play-financial.mjs';
 import {orderForGooglePlayProof} from './google-play-publisher.mjs';
@@ -14,10 +14,12 @@ export function googlePlayLicenseFinancialDecision(proof,input){
  const o=orderForGooglePlayProof(proof);
  if(input?.mode!=='test'||o.mode!=='test')throw failed('play_license_finance');
  const result=googlePlayFinancialDecision(proof,input);
- if(result.state==='reversed'||result.state==='review')return result;
- // A real Google license purchase can report zero paid/net value. Test-wallet
- // credit is funded ONLY by the separate, bounded test-policy SQL branch.
- if(!o.developerRevenueInBuyerCurrency||amount(o.total)<0n||amount(o.lineTotal)!==amount(o.total)||amount(o.developerRevenueInBuyerCurrency)<0n||amount(o.developerRevenueInBuyerCurrency)>amount(o.total)||o.tax&&(amount(o.tax)<0n||amount(o.tax)>amount(o.total)))return {state:'review',record:result.record};
+ if(result.state==='reversed'||o.state!=='PROCESSED')return result;
+ if(o.refundEvent!==null||o.partialRefundEvents.length)return {state:'review',record:result.record};
+ // A real Google license purchase may omit net revenue or report zero money.
+ // Missing revenue stays unknown; it is never replaced with a synthetic zero.
+ // Test-wallet credit is funded ONLY by the bounded test-policy SQL branch.
+ if(amount(o.total)<0n||amount(o.lineTotal)!==amount(o.total)||o.developerRevenueInBuyerCurrency&&(amount(o.developerRevenueInBuyerCurrency)<0n||amount(o.developerRevenueInBuyerCurrency)>amount(o.total))||o.tax&&(amount(o.tax)<0n||amount(o.tax)>amount(o.total)))return {state:'review',record:result.record};
  return {state:'credit',record:Object.freeze({...result.record,licenseTest:true})};
 }
 
@@ -34,8 +36,8 @@ export function createGooglePlayLicenseTestHarness({testDB,testDatabaseId,produc
  // The .invalid origin is an internal Request namespace; no DNS lookup or
  // public website is created. Credentials are consulted only after isolation.
  let env;
- function environment(){return env??={...providerEnv,RIG_PRODUCTION_BRIDGE_ORIGIN:ORIGIN,RIG_GOOGLE_PLAY_PUBSUB_AUDIENCE:ORIGIN+GOOGLE_PLAY_RTND_PATH};}
- const commerce=createGooglePlayCommerce({mode:'test',network,clock,adapters,...(limiter?{limiter}:{}),financialDecision:googlePlayLicenseFinancialDecision,
+ function environment(){return env??={...providerEnv,RIG_PRODUCTION_BRIDGE_ORIGIN:ORIGIN};}
+ const commerce=createGooglePlayCommerce({mode:'test',receiveNotifications:false,cancelledForeignRecovery:true,network,clock,adapters,...(limiter?{limiter}:{}),financialDecision:googlePlayLicenseFinancialDecision,
   tenant:async()=>{await guard();return {DB:testDB,RIG_PUBLIC_ORIGIN:ORIGIN};},
   funding:async()=>{await guard();return prepareGooglePlayLicenseTestFunding({DB:testDB,now:clock()});}});
  async function request({userId,path,method='GET',body}={}){

@@ -74,12 +74,83 @@ class NativeRecoveryTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun onlyAnExplicitCapacityRefusalClearsTheSubmittedIntent() = runBlocking {
+        val refusal = JSONObject().put("error", "Unavailable").put("code", "generation_capacity")
+        server.enqueue(response(refusal.put("generationStarted", false), 409))
+        val error = runCatching { repository().submit(quote(), JSONObject()) }.exceptionOrNull() as RigApiException
+        assertTrue(error.capacityRefusedBeforeStart)
+        assertNull(store.pending(user))
+
+        refusal.remove("generationStarted")
+        server.enqueue(response(refusal, 409))
+        val uncertain = runCatching { repository().submit(quote(), JSONObject()) }.exceptionOrNull() as RigApiException
+        assertFalse(uncertain.capacityRefusedBeforeStart)
+        assertEquals("intent-1", store.pending(user)?.idempotencyKey)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun olderRelayLoadsItsOfferedRoutesWithoutSelectingAnotherModelForThePrompt() = runBlocking {
+        server.enqueue(response(JSONObject(), 404))
+        server.enqueue(response(JSONObject(), 404))
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["pro","human-recast"]}""")))
+        val config = repository().videoConfig()
+        assertEquals(listOf("pro", "human-recast"), config.qualities)
+        assertEquals("/api/native/video-config?referencePair=1", server.takeRequest().path)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
+        assertEquals("/api/native/video-config", server.takeRequest().path)
+
+        server.enqueue(response(JSONObject(), 503))
+        val unavailable = runCatching { repository().videoConfig() }.exceptionOrNull() as RigApiException
+        assertEquals(503, unavailable.status)
+        assertEquals(4, server.requestCount)
+    }
+
     @Test fun uncertainSubmissionBlocksRepeatedConfirmEvenAfterNewRepository() = runBlocking {
         server.enqueue(response(JSONObject().put("error", "Tijdelijk niet beschikbaar."), 503))
         runCatching { repository().submit(quote(), JSONObject()) }
         val duplicate = runCatching { repository().submit(quote(), JSONObject()) }.exceptionOrNull()
         assertTrue(duplicate is IllegalStateException)
         assertEquals(1, server.requestCount)
+    }
+
+    @Test fun referencePairShortfallShowsTheServersPriceAndCannotBeSubmitted() = runBlocking {
+        val request = RigQuoteRequest.pair(listOf(RigSourceRef("first","video"), RigSourceRef("second","image")), "Light A with B", 8)
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["reference-pair"]}""")))
+        server.enqueue(response(JSONObject().put("error","Onvoldoende tegoed.").put("code","insufficient_credits")
+            .put("currency","EUR").put("priceCents",184).put("durationSeconds",8), 402))
+        val error = runCatching { repository().quote(request) }.exceptionOrNull()
+        assertTrue(error is RigApiException)
+        assertEquals(RigPriceShortfall(184,8), (error as RigApiException).shortfall)
+        assertNull(store.pending(user))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun unavailablePromptEditingNeverQuotesALegacyModel() = runBlocking {
+        val request = RigQuoteRequest("image-1", "video-1", PROMPT_EDIT, "Put my apple on the table.")
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["pro","human-recast"]}""")))
+
+        val error = runCatching { repository().quote(request) }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
+        assertEquals(1, server.requestCount)
+        assertNull(store.pending(user))
+    }
+
+    @Test fun insufficientCreditStopsPromptEditingWithoutSubmittingOrSwitchingModels() = runBlocking {
+        val request = RigQuoteRequest("image-1", "video-1", PROMPT_EDIT, "Put my apple on the table.")
+        server.enqueue(response(JSONObject("""{"enabled":true,"qualities":["prompt-edit","pro"]}""")))
+        server.enqueue(response(JSONObject().put("error", "Onvoldoende tegoed."), 402))
+
+        val error = runCatching { repository().quote(request) }.exceptionOrNull()
+
+        assertTrue(error is RigApiException && error.status == 402)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
+        val quoted = server.takeRequest()
+        assertEquals("/api/native/generation-quotes", quoted.path)
+        assertEquals(PROMPT_EDIT, JSONObject(quoted.body.readUtf8()).getString("quality"))
+        assertEquals(2, server.requestCount)
+        assertNull(store.pending(user))
     }
 
     @Test fun completedRecoveryClearsOnlyTheCurrentAccountsPendingMarker() = runBlocking {
@@ -123,6 +194,18 @@ class NativeRecoveryTest {
         val expected = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
         assertEquals(expected, request.getHeader("X-Rig-Native-Body-Sha256"))
         assertEquals("image/jpeg", request.getHeader("Content-Type"))
+    }
+
+    @Test fun onlyTwentySevenSecondPairUploadUsesReferenceVideoTransport() = runBlocking {
+        val prepared = File(directory, "prepared.mp4").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        for ((pair, seconds, expectedKind) in listOf(Triple(true, 27, "reference-video"), Triple(true, 3, "video"), Triple(false, 27, "video"))) {
+            server.enqueue(response(JSONObject().put("id", "asset-1").put("kind", "video").put("status", "ready")))
+            assertEquals("asset-1", repository().upload("video", prepared, durationSeconds = seconds, referencePair = pair))
+            val request = server.takeRequest()
+            assertEquals(expectedKind, request.getHeader("X-Rig-Asset-Kind"))
+            assertEquals(seconds.toString(), request.getHeader("X-Rig-Duration-Seconds"))
+            assertEquals("video/mp4", request.getHeader("Content-Type"))
+        }
     }
 
     @Test fun switchingAccountBetweenPreparedAssetsStopsTheRemainingRequests() = runBlocking {
@@ -420,7 +503,7 @@ class NativeRecoveryTest {
         val result = repository().quote(request)
         assertEquals("human-recast", result.raw.getString("quality"))
         assertEquals("1080P", result.raw.getString("outputResolution"))
-        assertEquals("/api/native/video-config", server.takeRequest().path)
+        assertEquals("/api/native/video-config?promptEdit=1", server.takeRequest().path)
         val outgoing = server.takeRequest()
         assertEquals("POST", outgoing.method)
         assertEquals("/api/native/generation-quotes", outgoing.path)

@@ -107,9 +107,20 @@
     if(keepSound&&!sourceAudio)return {supported:false,code:'source-audio',message:'Deze browser kan het originele geluid niet meenemen bij het voorbereiden. Kies een andere browser die MP4-opname met brongeluid ondersteunt.'};
     return {supported:true,mime};
   }
+  function recorderFailure(event) {
+    // DOMException messages may contain browser/file details. Keep only a
+    // bounded standard name; it identifies the failure without guessing its
+    // cause or exposing the event's arbitrary message to the interface.
+    const names=['NotSupportedError','InvalidModificationError','NotReadableError','SecurityError','UnknownError','AbortError','EncodingError','OperationError','InvalidStateError'];
+    const name=names.includes(event?.error?.name)?event.error.name:'UnknownError';
+    const error=Error(`Je browser kon dit fragment niet als MP4 voorbereiden. Je bestanden en keuzes blijven klaarstaan. Probeer opnieuw. (MP4-opname: ${name})`);
+    error.name='RIGVideoPreparationError';error.code='browser_recording_failed';error.recorderErrorName=name;
+    return error;
+  }
   async function prepareVideo(video,crop,start,duration,keepSound,onProgress=()=>{},options={}) {
     const maxDuration=options.maxDuration??30;
-    if(![15,30].includes(maxDuration)||!Number.isFinite(start)||!Number.isFinite(duration)||start<0||duration<3||duration>maxDuration||start+duration>video.duration+0.001) throw Error(`Kies een geldig fragment van 3 tot ${[15,30].includes(maxDuration)?maxDuration:30} seconden binnen de video.`);
+    const supportedLimit=[6,15,30].includes(maxDuration);
+    if(!supportedLimit||!Number.isFinite(start)||!Number.isFinite(duration)||start<0||duration<3||duration>maxDuration||start+duration>video.duration+0.001) throw Error(`Kies een geldig fragment van 3 tot ${supportedLimit?maxDuration:30} seconden binnen de video.`);
     if(document.visibilityState!=='visible'||!document.hasFocus()) throw Error('Houd RIG in beeld tijdens het voorbereiden van de video.');
     if(typeof MediaRecorder==='undefined'||typeof HTMLCanvasElement.prototype.captureStream!=='function') throw Error('Je browser kan de video niet lokaal voorbereiden.');
     const mime=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4'].find(x=>MediaRecorder.isTypeSupported(x));
@@ -132,7 +143,18 @@
     // checked against the byte limit after recording; this is not a bypass.
     const videoBitsPerSecond=Math.min(6_000_000,Math.floor(16*1024*1024*8*0.85/duration-(keepSound?192_000:0)));
     const chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond});
-    const done=new Promise((resolve,reject)=>{recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onerror=()=>reject(Error('Video voorbereiden is mislukt.'));recorder.onstop=()=>{let b=new Blob(chunks,{type:recorder.mimeType||'video/mp4'});b.size?resolve(b):reject(Error('De voorbereide video is leeg.'))}});
+    const done=new Promise((resolve,reject)=>{recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onerror=event=>{
+      // Reject before stop(): browsers may still emit final bytes and stop
+      // after an encoder error. Those bytes must never become a usable clip.
+      reject(recorderFailure(event));stopped=true;
+      if(animation!==undefined)cancelAnimationFrame(animation);clearTimeout(paddingTimer);
+      try{video.pause()}catch{}
+      try{if(recorder.state!=='inactive')recorder.stop()}catch{}
+    };recorder.onstop=()=>{let b=new Blob(chunks,{type:recorder.mimeType||'video/mp4'});b.size?resolve(b):reject(Error('De voorbereide video is leeg.'))}});
+    // Some implementations report an encoder error during start(), before
+    // play() returns. Observe rejection immediately; callers still await the
+    // same rejecting promise, and no retry or fallback starts automatically.
+    void done.catch(()=>{});
     let started=performance.now(),paddingUntil=0,frozenFrame=null,failure=null,lastMediaTime=start,drawCount=0;
     const finish=()=>{if(stopped)return;stopped=true;video.pause();if(recorder.state!=='inactive')recorder.stop()};
     interrupt=()=>{failure='De voorbereiding werd onderbroken. Houd RIG in beeld en probeer opnieuw.';finish()};
@@ -164,11 +186,12 @@
     }
     // Start painting before awaiting play(): a delayed play promise must not
     // leave the canvas unchanged while audio or the media clock advances.
-    recorder.start(500);draw();await Promise.race([video.play(),done.then(()=>{throw Error(failure||'De voorbereiding werd onderbroken.')})]);const result=await done;if(failure)throw Error(failure);if(video.currentTime<start+duration-0.2||drawCount<duration*20)throw Error('De video is niet volledig voorbereid. Houd RIG in beeld en probeer opnieuw.');const actualDuration=await validateRecording(result,duration);return {blob:result,name:'rig-beweging.mp4',type:result.type,duration:actualDuration,width:d.width,height:d.height};
+    recorder.start(500);if(stopped)await done;draw();await Promise.race([video.play(),done.then(()=>{throw Error(failure||'De voorbereiding werd onderbroken.')})]);const result=await done;if(failure)throw Error(failure);if(video.currentTime<start+duration-0.2||drawCount<duration*20)throw Error('De video is niet volledig voorbereid. Houd RIG in beeld en probeer opnieuw.');const actualDuration=await validateRecording(result,duration);return {blob:result,name:'rig-beweging.mp4',type:result.type,duration:actualDuration,width:d.width,height:d.height};
     }finally{
       stopped=true;if(checkVisibility)document.removeEventListener('visibilitychange',checkVisibility);if(interrupt)window.removeEventListener('blur',interrupt);clearTimeout(paddingTimer);if(animation!==undefined)cancelAnimationFrame(animation);
       try{video.pause()}catch{}
       if(recorder&&recorder.state!=='inactive')try{recorder.stop()}catch{}
+      if(recorder){recorder.onerror=null;recorder.onstop=null;recorder.ondataavailable=null;}
       const tracks=new Set();for(const item of [stream,sourceStream])if(item)try{for(const track of item.getTracks())tracks.add(track)}catch{}
       for(const track of tracks)try{track.stop()}catch{}
     }

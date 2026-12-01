@@ -1,10 +1,13 @@
+import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
+import {isPolledFailure} from './generation-failure.mjs';
+import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext,productionFundingKind} from './production-generation-context.mjs';
 import {prepareOwnerMutation} from './owner-security.mjs';
 import {prepareCustomerGeneration} from './customer-security.mjs';
 import {loadProfitPolicy,createProfitSnapshot,validProfitSnapshot,profitable} from './profit-policy.mjs';
-import {RECAST_QUALITY} from './recast-contract.mjs';
+import {RECAST_QUALITY,RECAST_MODEL} from './recast-contract.mjs';
 import {workflowProviderBudgetPredicate} from './workflow-finance.mjs';
-import {isProviderBillingRejection} from './provider-response.mjs';
+import {isProviderSubmissionRejection} from './provider-response.mjs';
 import {prepareOwnerFundingAdmission,fundingCoverageCoefficient} from './funding-coverage.mjs';
 import {issuedCreditCentsSQL} from './credit-backing.mjs';
 import {invitationRenderLimits,invitationRenderContract,validInvitationRenderContract,checkInvitationRate,invitationPolicyPermitted,invitationAdmissionPredicate} from './invitation-render-budget.mjs';
@@ -49,6 +52,16 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
     AND CASE WHEN json_valid(original.input_json) THEN json_extract(original.input_json,'$.refs[0].kind')='image'
      AND json_extract(original.input_json,'$.refs[0].id')=json_extract(original.input_json,'$.data.imageId')
      AND json_extract(original.input_json,'$.refs[0].sha256')=${sha} ELSE 0 END`;
+ // Match the prepared bytes in either upload order. A previous refusal applies
+ // to this account, model and pair only, and a later success supersedes it.
+ const refHash=(alias,kind)=>`(SELECT json_extract(value,'$.sha256') FROM json_each(CASE WHEN json_valid(${alias}.input_json) THEN ${alias}.input_json ELSE '{}' END,'$.refs') WHERE json_extract(value,'$.kind')='${kind}' LIMIT 1)`;
+ const recentRecastRejection=(user,image,video)=>`COALESCE((SELECT rejected.state='failed'
+   FROM rig_generation_jobs rejected JOIN rig_generation_quotes original ON original.id=rejected.quote_id AND original.user_id=rejected.user_id
+   WHERE rejected.user_id=${user} AND original.model='${RECAST_MODEL}' AND rejected.created_at >= (unixepoch()-86400)*1000
+    AND (rejected.state='completed' OR (rejected.state='failed' AND rejected.failure_code='provider_subject_not_detected'))
+    AND length(rejected.fal_request_id) BETWEEN 1 AND 100 AND rejected.fal_request_id NOT GLOB '*[^A-Za-z0-9_-]*'
+    AND ${refHash('original','image')}=${image} AND ${refHash('original','video')}=${video}
+   ORDER BY rejected.created_at DESC,rejected.rowid DESC LIMIT 1),0)`;
  const finalOwner=(user,id,state)=>db.prepare(`UPDATE rig_owner_provider_usage SET state=?,finalized_at=?
    WHERE job_id=? AND user_id=? AND state='authorized' AND ${mode}
     AND EXISTS(SELECT 1 FROM rig_generation_jobs j WHERE j.id=rig_owner_provider_usage.job_id AND j.user_id=rig_owner_provider_usage.user_id
@@ -80,6 +93,13 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    AND COALESCE((SELECT SUM(c.provider_estimate_usd_micros) FROM rig_generation_costs c WHERE c.user_id=j.user_id AND c.funding_kind='credits'),0)+?<=(${issued})*?
    AND (SELECT COUNT(*) FROM rig_generation_costs c WHERE c.user_id=j.user_id AND c.funding_kind='credits')<MAX(1,CAST((${issued})/25 AS INTEGER))`,params:[usd,factor]};
  }
+ // The quote preview and the atomic admission use the same predicates. A quote
+ // never consumes capacity; another job can still use the last slot first.
+ async function capacityGate(user,fundingKind,policy,usd,day){
+  const lifetime=fundingKind==='credits'?await creditAdmission(user,policy,usd):{sql:'1',params:[]};
+  return {sql:`COALESCE((SELECT SUM(c.provider_estimate_usd_micros) FROM rig_generation_costs c JOIN rig_generation_jobs pending ON pending.id=c.job_id WHERE ${pendingProviderBudget}),0)+?<=?
+   AND (${lifetime.sql})`,params:[day,usd,policy.dailyProviderLimitUsdMicros,...lifetime.params]};
+ }
  const stores={quotes:{
   async create({userId,model,input,priceCents,pricingVersion,durationSeconds}){
    const fundingKind=productionFundingKind(productionContext,userId),providerEstimateUsdMicros=input?.providerEstimateUsdMicros;
@@ -109,6 +129,14 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    const row=await db.prepare(`SELECT EXISTS(${subjectMatch('?','?')}) AS found`).bind(user,sha).first();
    if(row?.found!==0&&row?.found!==1)throw Error('Subject lookup unavailable');return row.found===1;
   },
+  async hasRejectedRecastPair(user,refs){
+   if(!requestId.test(user||'')||!Array.isArray(refs)||refs.length!==2)throw Error('Invalid prepared pair');
+   const image=refs.find(ref=>ref.kind==='image')?.sha256,video=refs.find(ref=>ref.kind==='video')?.sha256;
+   if(![image,video].every(hash=>/^[a-f0-9]{64}$/.test(hash||'')))throw Error('Invalid prepared pair');
+   const row=await db.prepare(`SELECT ${recentRecastRejection('?','?','?')} AS found`).bind(user,image,video).first();
+   if(row?.found!==0&&row?.found!==1)throw Error('Recast history unavailable');
+   return row.found===1;
+  },
   async getByIdempotency(user,key){return jobFrom(await getByKey(user,key));},
   async getOwned(user,id){return jobFrom(await getJob(user,id));},
   async getRecent(user){return jobFrom(await db.prepare(jobSelect+' WHERE j.user_id=? ORDER BY j.created_at DESC,j.rowid DESC LIMIT 1').bind(user).first());},
@@ -123,7 +151,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(!quote||quote.id!==quoteId||quote.userId!==userId||!['credits','owner-provider'].includes(quote.fundingKind))throw Error('Invalid funding quote');
    {
     const payload=verificationPayload??{quoteId,idempotencyKey};
-    const temporary=['edit-standard',RECAST_QUALITY].includes(quote.input?.data?.quality)&&quote.input.data.transferPolicy==='fal-temporary-links-v1';
+    const temporary=['edit-standard',RECAST_QUALITY,PROMPT_EDIT,REFERENCE_PAIR].includes(quote.input?.data?.quality)&&quote.input.data.transferPolicy==='fal-temporary-links-v1';
     if(!payload||payload.quoteId!==quoteId||payload.idempotencyKey!==idempotencyKey||(temporary?payload.transferConsent!=='fal-temporary-links-v1':Object.hasOwn(payload,'transferConsent')))throw Error('Verification operation does not match generation');
    }
    const policy=await loadProfitPolicy(db);
@@ -137,6 +165,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
     AND NOT EXISTS(SELECT 1 FROM rig_generation_jobs WHERE user_id=q.user_id AND state IN ('submitting','unknown','queued'))
     AND NOT EXISTS(SELECT 1 FROM rig_generation_cancelled_intents WHERE user_id=q.user_id AND idempotency_key=?)
     AND NOT EXISTS(SELECT 1 FROM rig_generation_jobs WHERE quote_id=q.id OR(user_id=q.user_id AND idempotency_key=?))
+    AND (q.model<>'${RECAST_MODEL}' OR ${recentRecastRejection('q.user_id',refHash('q','image'),refHash('q','video'))}=0)
     AND (q.model NOT IN ('fal-ai/kling-video/v3/standard/motion-control','fal-ai/kling-video/v3/pro/motion-control') OR NOT EXISTS(${subjectMatch('q.user_id',"CASE WHEN json_valid(q.input_json) THEN json_extract(q.input_json,'$.refs[0].sha256') END")}))`;
    const args=[quoteId,userId,now,quote.priceCents,quote.model,quote.pricingVersion,quote.durationSeconds,quote.fundingKind,JSON.stringify(quote.input),idempotencyKey,idempotencyKey];
    const reserve=db.prepare(`INSERT INTO rig_ledger(event_id,user_id,order_id,delta) SELECT ?,q.user_id,NULL,-q.price_cents FROM rig_generation_quotes q
@@ -154,10 +183,19 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(reserved!==0||authorized!==0||created!==0)throw Error('Funding outcome requires reconciliation');
    const existing=await getByKey(userId,idempotencyKey);if(existing)return {kind:existing.quote_id===quoteId?'existing':'conflict',job:jobFrom(existing)};
    if(await db.prepare('SELECT 1 FROM rig_generation_jobs WHERE quote_id=?').bind(quoteId).first())return {kind:'conflict'};
+   if(quote.model===RECAST_MODEL&&await stores.jobs.hasRejectedRecastPair(userId,quote.input.refs))return {kind:'reference_photo_previously_rejected'};
    if(['fal-ai/kling-video/v3/standard/motion-control','fal-ai/kling-video/v3/pro/motion-control'].includes(quote.model)&&/^[a-f0-9]{64}$/.test(quote.input?.refs?.[0]?.sha256||'')&&await stores.jobs.hasKnownSubjectRejection(userId,quote.input.refs[0].sha256))return {kind:'subject_rejected'};
    if(await db.prepare('SELECT 1 FROM rig_generation_cancelled_intents WHERE user_id=? AND idempotency_key=?').bind(userId,idempotencyKey).first())return {kind:'conflict'};
    if(await db.prepare("SELECT 1 FROM rig_generation_jobs WHERE user_id=? AND state IN ('submitting','unknown','queued')").bind(userId).first())return {kind:'pending'};
    return {kind:'insufficient'};
+  },
+  async hasProviderCapacity(user,usd,fundingKind=productionFundingKind(productionContext,user)){
+   if(!positive(usd)||!['credits','owner-provider'].includes(fundingKind))throw Error('Invalid provider capacity request');
+   const policy=await loadProfitPolicy(db), day=new Date().toISOString().slice(0,10);
+   const gate=await capacityGate(user,fundingKind,policy,usd,day);
+   const row=await db.prepare(`SELECT (${gate.sql}) AS allowed FROM (SELECT ? AS user_id) j`).bind(...gate.params,user).first();
+   if(row?.allowed!==0&&row?.allowed!==1)throw Error('Video capacity unavailable');
+   return row.allowed===1;
   },
   async admitProviderWork(user,id){
    const row=await getJob(user,id),policy=await loadProfitPolicy(db);
@@ -175,7 +213,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(eligible?.allowed!==1)return false;
    const prior=await db.prepare('SELECT * FROM rig_generation_costs WHERE job_id=?').bind(id).first();
    if(prior)return prior.quote_id===row.quote_id&&prior.user_id===user&&prior.funding_kind===row.funding_kind&&prior.provider_estimate_usd_micros===usd&&prior.snapshot_json===JSON.stringify(snapshot)&&prior.budget_day===day;
-   const lifetime=row.funding_kind==='credits'?await creditAdmission(user,policy,usd):{sql:'1',params:[]};
+   const gate=await capacityGate(user,row.funding_kind,policy,usd,day);
    // One atomic write reserves shared and customer lifetime budgets BEFORE
    // provider uploads. Failures and refunds never remove this admission.
    const authorize=db.prepare(`INSERT INTO rig_generation_costs(job_id,quote_id,user_id,funding_kind,provider_estimate_usd_micros,budget_day,authorized_at,snapshot_json)
@@ -188,11 +226,10 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
       AND eur_per_usd_micros=? AND provider_vat_bps=? AND payment_fee_bps=? AND failure_buffer_bps=? AND preparation_cents=?
       AND min_margin_bps=? AND min_price_cents=? AND min_pro_price_cents=?)
      AND NOT EXISTS(SELECT 1 FROM rig_generation_costs WHERE job_id=j.id)
-     AND COALESCE((SELECT SUM(c.provider_estimate_usd_micros) FROM rig_generation_costs c JOIN rig_generation_jobs pending ON pending.id=c.job_id WHERE ${pendingProviderBudget}),0)+?<=?
-     AND (${invitationAdmissionPredicate()})
-     AND (${lifetime.sql})`)
+     AND (${gate.sql})
+     AND (${invitationAdmissionPredicate()})`)
     .bind(usd,day,now,JSON.stringify(snapshot),user,id,row.input_json,row.funding_kind,now,ownerFor(user),policy.version,policy.dailyProviderLimitUsdMicros,
-     policy.eurPerUsdMicros,policy.providerVatBps,policy.paymentFeeBps,policy.failureBufferBps,policy.preparationCents,policy.minMarginBps,policy.minPriceCents,policy.minProPriceCents,day,usd,policy.dailyProviderLimitUsdMicros,...lifetime.params);
+     policy.eurPerUsdMicros,policy.providerVatBps,policy.paymentFeeBps,policy.failureBufferBps,policy.preparationCents,policy.minMarginBps,policy.minPriceCents,policy.minProPriceCents,...gate.params);
    const result=await authorize.run();
    if(result.meta?.changes===1)return true;
    const raced=await db.prepare('SELECT * FROM rig_generation_costs WHERE job_id=?').bind(id).first();
@@ -225,26 +262,27 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    if(result.meta?.changes!==1)throw Error('Submission state unavailable');
   },
   async markUnknown(user,id){await db.prepare(`UPDATE rig_generation_jobs SET state='unknown' WHERE user_id=? AND id=? AND state='submitting' AND ${mode}`).bind(user,id).run();},
-  async markPreparationFailed(user,id){
-   const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code='preparation_failed',finalized_at=?
-    WHERE id=? AND user_id=? AND state='submitting' AND fal_request_id IS NULL AND poll_token IS NULL AND ${mode} AND ${active('rig_generation_jobs')}`).bind(Date.now(),id,user);
+  async markPreparationFailed(user,id,reason='preparation_failed'){
+   if(!['preparation_failed','generation_capacity'].includes(reason))throw Error('Invalid preparation failure');
+   const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code=?,finalized_at=?
+    WHERE id=? AND user_id=? AND state='submitting' AND fal_request_id IS NULL AND poll_token IS NULL AND ${mode} AND ${active('rig_generation_jobs')}`).bind(reason,Date.now(),id,user);
    const release=db.prepare(`INSERT OR IGNORE INTO rig_ledger(event_id,user_id,order_id,delta) SELECT ?,j.user_id,NULL,j.price_cents FROM rig_generation_jobs j
-    WHERE j.id=? AND j.user_id=? AND j.state='failed' AND j.failure_code='preparation_failed' AND j.fal_request_id IS NULL AND ${mode} AND ${creditActive('j')}`).bind(`release:${id}`,id,user);
+    WHERE j.id=? AND j.user_id=? AND j.state='failed' AND j.failure_code=? AND j.fal_request_id IS NULL AND ${mode} AND ${creditActive('j')}`).bind(`release:${id}`,id,user,reason);
    await db.batch([update,release,finalOwner(user,id,'failed')]);
-   return checkedFinal(user,id,'failed',{falRequestId:null,reason:'preparation_failed'});
+   return checkedFinal(user,id,'failed',{falRequestId:null,reason});
   },
   async markSubmissionRejected(user,id,proof){
-   if(!isProviderBillingRejection(proof,{userId:user,jobId:id}))throw Error('Verified queue rejection required');
-   // Only the exact dispatch that received a definitive billing rejection may
+   if(!isProviderSubmissionRejection(proof,{userId:user,jobId:id}))throw Error('Verified queue rejection required');
+   // Only the exact dispatch that received a verified rejection may
    // finish without a provider ID. Never release a queued/unknown attempt or
    // infer a refusal from elapsed time. Retain its conservative budget journal.
-   const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code='provider_billing_locked',finalized_at=?,poll_token=NULL,poll_lease_until=NULL
+   const update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code=?,finalized_at=?,poll_token=NULL,poll_lease_until=NULL
     WHERE id=? AND user_id=? AND state='submitting' AND fal_request_id IS NULL AND poll_token='dispatch-authorized' AND ${mode} AND ${active('rig_generation_jobs')}
-    AND EXISTS(SELECT 1 FROM rig_generation_costs c WHERE c.job_id=rig_generation_jobs.id AND c.quote_id=rig_generation_jobs.quote_id AND c.user_id=rig_generation_jobs.user_id)`).bind(Date.now(),id,user);
+    AND EXISTS(SELECT 1 FROM rig_generation_costs c WHERE c.job_id=rig_generation_jobs.id AND c.quote_id=rig_generation_jobs.quote_id AND c.user_id=rig_generation_jobs.user_id)`).bind(proof.code,Date.now(),id,user);
    const release=db.prepare(`INSERT OR IGNORE INTO rig_ledger(event_id,user_id,order_id,delta) SELECT ?,j.user_id,NULL,j.price_cents FROM rig_generation_jobs j
-    WHERE j.id=? AND j.user_id=? AND j.state='failed' AND j.failure_code='provider_billing_locked' AND j.fal_request_id IS NULL AND ${mode} AND ${creditActive('j')}`).bind(`release:${id}`,id,user);
+    WHERE j.id=? AND j.user_id=? AND j.state='failed' AND j.failure_code=? AND j.fal_request_id IS NULL AND ${mode} AND ${creditActive('j')}`).bind(`release:${id}`,id,user,proof.code);
    await db.batch([update,release,finalOwner(user,id,'failed')]);
-   return checkedFinal(user,id,'failed',{falRequestId:null,reason:'provider_billing_locked'});
+   return checkedFinal(user,id,'failed',{falRequestId:null,reason:proof.code});
   },
   async claimPoll(user,id){
    const token=crypto.randomUUID(),now=Date.now();const result=await db.prepare(`UPDATE rig_generation_jobs SET poll_token=?,poll_lease_until=?
@@ -263,7 +301,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    await db.batch([update,settle,finalOwner(user,id,'completed')]);return checkedFinal(user,id,'completed',{falRequestId,resultKey});
   },
   async markProviderFailed(user,id,falRequestId,token,reason='provider_failed'){
-   if(!['provider_failed','provider_input_unavailable','provider_subject_not_detected'].includes(reason))throw Error('Invalid failure reason');
+   if(!isPolledFailure(reason))throw Error('Invalid failure reason');
    const now=Date.now(),update=db.prepare(`UPDATE rig_generation_jobs SET state='failed',failure_code=?,finalized_at=?,poll_token=NULL,poll_lease_until=NULL
     WHERE id=? AND user_id=? AND fal_request_id=? AND state='queued' AND poll_token=? AND poll_lease_until>? AND ${mode} AND ${active('rig_generation_jobs')}`).bind(reason,now,id,user,falRequestId,token,now);
    const release=db.prepare(`INSERT OR IGNORE INTO rig_ledger(event_id,user_id,order_id,delta) SELECT ?,j.user_id,NULL,j.price_cents FROM rig_generation_jobs j

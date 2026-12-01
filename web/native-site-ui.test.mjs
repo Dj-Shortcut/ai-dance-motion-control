@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {createNativeSiteAuth} from './frontend/multiuser/native-site-auth.mjs';
+import {renderStudioSocialLogin} from './social-login-ui.mjs';
 import {startNativeSiteApp} from './frontend/multiuser/native-site-boot.mjs';
 import {mountStartPhoto} from './frontend/multiuser/start-photo.mjs';
 import {prepareGuardedBinding} from './frontend/multiuser/guarded-binding.mjs';
@@ -13,8 +14,8 @@ const payments=readFileSync(new URL('./frontend/multiuser/payments.js',import.me
 const alice='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',bob='u-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const waitFor=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,5));}throw Error('UI did not settle');};
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve};};
-function page(url='https://rig.example.chatgpt.site/'){
- const dom=new JSDOM(html,{url,runScripts:'outside-only'}),w=dom.window;
+function page(url='https://rig.example.chatgpt.site/',source=html){
+ const dom=new JSDOM(source,{url,runScripts:'outside-only'}),w=dom.window;
  installCustomerVerificationStub(w);
  for(const dialog of w.document.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;};}
  return {dom,w,d:w.document};
@@ -45,14 +46,14 @@ test('native account changes abort the bound UI and cannot authorize a write as 
  }finally{stop();binding.dispose();auth.dispose();dom.window.close();}
 });
 
-for(const failure of ['503','network','timeout'])test(`a native session watcher ${failure} pauses requests without discarding the recoverable studio`,async()=>{
+for(const failure of ['503','unknown409','network','timeout'])test(`a native session watcher ${failure} pauses requests without discarding the recoverable studio`,async()=>{
  const {dom,w,d}=page();let sessionState='ok',sessionReads=0,writes=0,disposed=0,tick;
  w.setInterval=fn=>{tick=fn;return 1;};w.clearInterval=()=>{};w.rigGenerationDispose=()=>{disposed++;};
  const media={image:{blob:new Blob(['local portrait'])},video:{blob:new Blob(['local selected clip'])}};w.rigPreparedMedia=()=>media;
  const auth=createNativeSiteAuth({browser:w,fetchImpl:async(url,init)=>{
   const path=new URL(url).pathname;
-  if(path==='/api/session'){sessionReads++;if(sessionState==='network')throw TypeError('Offline');if(sessionState==='timeout')throw new DOMException('Timed out','TimeoutError');if(sessionState==='503')return Response.json({error:'Temporary failure'},{status:503});return Response.json({userId:alice});}
-  if(path==='/api/video-config')return Response.json({enabled:false});
+  if(path==='/api/session'){sessionReads++;if(sessionState==='network')throw TypeError('Offline');if(sessionState==='timeout')throw new DOMException('Timed out','TimeoutError');if(sessionState==='503')return Response.json({error:'Temporary failure'},{status:503});if(sessionState==='unknown409')return Response.json({code:'unrelated_conflict'},{status:409});return Response.json({userId:alice});}
+  if(path==='/api/video-config?referencePair=1')return Response.json({enabled:false});
   if(init.method==='POST')writes++;return Response.json({id:'owned-response'});
  }});
  const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
@@ -91,7 +92,7 @@ for(const path of ['/api/assets','/api/generations'])test(`an unknown post-write
 test('native boot reuses the studio, keeps native sign-in anchors and mounts the gift invitation',async()=>{
  const code='x'.repeat(43),{dom,w,d}=page('https://rig.example.chatgpt.site/#invite='+code),loaded=[],calls=[];
  let listener,disposed=false,generationDisposed=0;w.rigGenerationDispose=()=>{generationDisposed++;};
- const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:fn=>{listener=fn;return ()=>{};},dispose:()=>{disposed=true;},api:async(path)=>{calls.push(path);if(path==='/api/session')return Response.json({userId:alice});if(path==='/api/video-config')return Response.json({enabled:true,funding:'sponsored'});throw Error('unexpected request');}};
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:fn=>{listener=fn;return ()=>{};},dispose:()=>{disposed=true;},api:async(path)=>{calls.push(path);if(path==='/api/session')return Response.json({userId:alice});if(path==='/api/video-config?referencePair=1')return Response.json({enabled:true,funding:'sponsored'});throw Error('unexpected request');}};
  const started=await startNativeSiteApp({window:w,auth,loadScript:async name=>{loaded.push(name);}});
  try{
   assert.deepEqual(loaded,['media.js','app.js','flow.js','owner-security.js','customer-security.js','generation-ui.js','payments.js','owner-administration.js','finance.js']);assert.equal(w.rigNativeSite,true);assert.equal(w.rigVideoFunding,'sponsored');assert.equal(d.getElementById('rigStudio').hidden,false);
@@ -102,6 +103,9 @@ test('native boot reuses the studio, keeps native sign-in anchors and mounts the
   account.click();
   assert.equal(dialog.open,true);
   assert.equal(d.getElementById('accountCredits').textContent,'RIG-tegoed € 5,00');
+  assert.equal(d.getElementById('accountReference').textContent,'RIG-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');
+  assert.equal(d.getElementById('accountReferenceRow').hidden,false);
+  assert.equal(d.getElementById('accountReference').querySelector('a,button,input'),null);
   assert.equal(d.getElementById('accountPrivacyPage').hidden,true);
   assert.equal(d.getElementById('authLogout').parentElement.id,'accountSignout');
   d.getElementById('accountPrivacy').click();
@@ -116,13 +120,14 @@ test('native boot reuses the studio, keeps native sign-in anchors and mounts the
   assert.equal(w.location.hash,'');assert.match(d.querySelector('.sponsor-invitation').textContent,/Activeer gratis €5/);assert.equal(calls.some(path=>path.includes('redeem')),false);
   listener(bob);assert.equal(d.getElementById('rigStudio').hidden,true);assert.equal(disposed,true);assert.equal(d.getElementById('authLogin').hidden,false);assert.equal(generationDisposed,1);started.dispose();assert.equal(generationDisposed,1);
   assert.equal(dialog.open,false);assert.equal(account.hidden,true);
+  assert.equal(d.getElementById('accountReference').textContent,'');assert.equal(d.getElementById('accountReferenceRow').hidden,true);
  }finally{started.dispose();dom.window.close();}
 });
 for(const remainingAttempts of [2,0])test(`native boot retains the bounded invitation offer at ${remainingAttempts} remaining attempts`,async()=>{
  const {dom,w,d}=page(),loaded=[];
  const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose(){},api:async path=>{
   if(path==='/api/session')return Response.json({userId:alice});
-  if(path==='/api/video-config')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR',qualities:['standard','pro'],invitationLimits:{version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts,referenceImages:1,orientation:'image'}});
+  if(path==='/api/video-config?referencePair=1')return Response.json({enabled:true,funding:'credits',mode:'live',currency:'EUR',qualities:['standard','pro'],invitationLimits:{version:'first-tester-bounded-v1',maxDurationSeconds:10,remainingAttempts,referenceImages:1,orientation:'image'}});
   throw Error('Unexpected request');
  }};
  const app=await startNativeSiteApp({window:w,auth,loadScript:async name=>loaded.push(name)});try{
@@ -237,7 +242,7 @@ test('a native quote without approval or beyond the gift budget cannot be confir
  const f=await quoteFixture({native:false,approval:false});
  try{assert.equal(f.d.getElementById('confirmGeneration').hidden,false);f.d.getElementById('confirmGeneration').click();await waitFor(()=>f.calls.some(([p])=>p==='/api/generations'));const body=JSON.parse(f.calls.find(([p])=>p==='/api/generations')[1].body);assert.equal(Object.hasOwn(body,'approvalToken'),false);assert.match(body.idempotencyKey,/^[a-f0-9-]{36}$/);}finally{f.dom.window.close();}
 });
-test('native credit dialog distinguishes the RIG allowance from a separate Fal balance without provider calls',async()=>{
+test('native credit dialog keeps provider information on the owner account',async()=>{
  for(const funding of ['sponsored','owner',undefined]){
  const {dom,w,d}=page('https://rig.example.chatgpt.site/?payment=return'),calls=[];
  try{
@@ -249,7 +254,7 @@ test('native credit dialog distinguishes the RIG allowance from a separate Fal b
   const explanation=d.getElementById('creditExplanation').textContent;
   if(funding==='sponsored'){assert.match(explanation,/betaalt niets.*maker betaalt/);assert.doesNotMatch(explanation,/je (echte )?fal-tegoed/i);}
   else if(funding==='owner')assert.match(explanation,/fictief RIG-testbudget.*Je echte fal-tegoed staat apart op fal\.ai/);
-  else assert.match(explanation,/RIG-testtegoed.*geen saldo van fal\.ai/);
+  else {assert.match(explanation,/RIG-testtegoed/);assert.doesNotMatch(explanation,/\bfal\b/i);}
   assert.equal(d.getElementById('packageList').children.length,0);assert.equal(d.getElementById('refreshPayment').hidden,true);assert.equal(d.getElementById('resumePayment').hidden,true);assert.equal(calls.every(path=>path==='/api/payments/balance'),true);
  }finally{dom.window.close();}
  }
@@ -275,7 +280,7 @@ async function creditScreen({balance=0,details={mode:'live',currency:'EUR',purch
 test('native live credits show exact euro price and open Mollie only after a package is chosen',async()=>{
  const f=await creditScreen({balance:100}),{d,calls,values,redirects}=f;
  try{
-  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();
+  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();assert.doesNotMatch(d.getElementById('creditExplanation').textContent,/\bfal\b|usd|\$/i);
   await waitFor(()=>d.getElementById('packageList').firstElementChild?.disabled===false);
   assert.match(d.getElementById('packageList').textContent,/5,00.*tegoed.*5,00/);assert.match(d.getElementById('creditsMessage').textContent,/veilig via Mollie/);assert.doesNotMatch(d.getElementById('creditsMessage').textContent,/testmodus/);
   assert.equal(calls.some(([path])=>path==='/api/payments/create'),false);d.getElementById('packageList').firstElementChild.click();await waitFor(()=>redirects.length===1);
@@ -371,5 +376,121 @@ test('back-forward cache hides the private document before suspension and reload
   assert.equal(app.binding.isActive(),false);
   w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));
   assert.equal(root.style.display,'none','cached private content must stay hidden even when reload cannot complete');
+ }finally{app.dispose();dom.window.close();}
+});
+
+
+test('account references remain absent while signed out and ignore caller-supplied identity in the page URL',async()=>{
+ const anonymous=page('https://rig.example.chatgpt.site/?userId='+bob);
+ const signedOut=await startNativeSiteApp({window:anonymous.w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>{throw Error('No scripts for anonymous visitor');}});
+ try{
+  assert.equal(anonymous.d.getElementById('accountReference').textContent,'');assert.equal(anonymous.d.getElementById('accountReferenceRow').hidden,true);assert.equal(anonymous.d.getElementById('accountButton').hidden,true);
+ }finally{signedOut.dispose();anonymous.dom.window.close();}
+ const {dom,w,d}=page('https://rig.example.chatgpt.site/?userId='+bob);
+ w.rigUserId=bob;const calls=[];
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose(){},api:async path=>{calls.push(path);return Response.json(path==='/api/session'?{userId:alice}:{enabled:false});}};
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+ try{
+  d.getElementById('accountButton').click();assert.equal(d.getElementById('accountReference').textContent,'RIG-AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA');assert.ok(!d.getElementById('accountReference').textContent.includes(bob));assert.equal(calls.some(path=>path.includes('owner/')||path.includes('tester-credits')),false);
+  app.dispose();assert.equal(d.getElementById('accountReference').textContent,'');assert.equal(d.getElementById('accountReferenceRow').hidden,true);
+ }finally{app.dispose();dom.window.close();}
+});
+
+test('a signed-out visitor can start each configured direct login from the first screen',async()=>{
+ for(const [lang,chatgpt,google,apple,methods] of [
+  ['nl','Inloggen met ChatGPT','Inloggen met Google','Inloggen met Apple','Aanmeldmethoden'],
+  ['en','Sign in with ChatGPT','Sign in with Google','Sign in with Apple','Sign-in methods'],
+  ['fr','Se connecter avec ChatGPT','Se connecter avec Google','Se connecter avec Apple','Modes de connexion']
+ ]){
+  for(const providers of [['google'],['apple'],['google','apple']]){
+   const android=lang==='fr',path=android?'/android/':'/';
+   const initial=android?html.replace('<head>','<head><meta name="rig-app-channel" content="google-play">'):html;
+   const {dom,w,d}=page('https://rig.example.chatgpt.site'+path,renderStudioSocialLogin(initial,{providers,language:lang,android}));
+   const app=await startNativeSiteApp({window:w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>assert.fail('A signed-out page does not load Studio')});
+   try{
+    assert.equal(d.querySelector('#authGate').hidden,false);
+    const hosted=d.querySelector('#authLogin');
+    assert.equal(hosted.hidden,false);
+    assert.equal(hosted.textContent,chatgpt);
+    assert.equal(hosted.getAttribute('href'),'/signin-with-chatgpt?return_to='+encodeURIComponent(path));
+    const group=d.querySelector('#rigDirectLogin');
+    assert.equal(group.hidden,false);
+    assert.ok(group.querySelector('p').textContent.includes('→ '+methods));
+    assert.deepEqual([...group.querySelectorAll('form')].map(form=>[
+     form.getAttribute('method'),form.getAttribute('action'),form.elements.return_to.value,
+     form.querySelector('button').textContent,form.elements.link??null
+    ]),providers.map(key=>['post','/auth/start/'+key,path,key==='google'?google:apple,null]));
+    assert.equal(d.querySelector('#accountOverview a[href="/auth/methods"]').textContent,methods);
+    assert.equal(d.querySelector('#authLogout').getAttribute('href'),android?'/auth/signout?return_to=%2Fandroid%2F':'/auth/signout');
+   }finally{app.dispose();dom.window.close();}
+  }
+ }
+ assert.equal(renderStudioSocialLogin(html,{providers:[],language:'en'}),html);
+});
+
+test('direct sign-out opens the confirmation without clearing the active Studio session on click',async()=>{
+ const direct=renderStudioSocialLogin(html,{providers:['google'],language:'en'});
+ const {dom,w,d}=page('https://rig.example.chatgpt.site/',direct);
+ let disposed=false;
+ const auth={currentSession:async()=>true,sessionSubject:async()=>alice,watchSession:()=>()=>{},dispose:()=>{disposed=true;},api:async path=>Response.json(path==='/api/session'?{userId:alice}:{enabled:false})};
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+ try{
+  assert.equal(d.querySelector('#rigDirectLogin').hidden,true);
+  d.querySelector('#accountButton').click();
+  const logout=d.querySelector('#accountDialog #authLogout');
+  assert.equal(logout.textContent,'Sign out');
+  assert.equal(logout.getAttribute('href'),'/auth/signout');
+  logout.addEventListener('click',event=>event.preventDefault(),{once:true});
+  logout.click();
+  assert.equal(disposed,false);
+  assert.equal(d.querySelector('#rigStudio').hidden,false);
+  assert.equal(app.binding.isActive(),true);
+ }finally{app.dispose();dom.window.close();}
+});
+
+for(const [lang,label,message,path] of [
+ ['nl','Afmelden',/twee RIG-accounts/,'/'],
+ ['en','Sign out',/Two RIG accounts/,'/'],
+ ['fr','Se déconnecter',/Deux comptes RIG/,'/android/']
+])test('a confirmed conflict on first load offers only localized sign-out, '+lang,async()=>{
+ const android=path==='/android/';
+ const initial=(android?html.replace('<head>','<head><meta name="rig-app-channel" content="google-play">'):html).replace('<!--rig-connect-signin-->','<a class="rig-connect-link" href="/connect/claude">Claude</a>');
+ const {dom,w,d}=page('https://rig.example.chatgpt.site'+path,renderStudioSocialLogin(initial,{providers:['google'],language:lang,android}));
+ const auth=createNativeSiteAuth({browser:w,fetchImpl:async url=>{
+  assert.equal(new URL(url).pathname,'/api/session');
+  return Response.json({code:'session_conflict'},{status:409});
+ }});
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>assert.fail('Conflicting accounts must not enter Studio')});
+ try{
+  assert.equal(d.querySelector('#rigStudio').hidden,true);
+  assert.match(d.querySelector('#authStatus').textContent,message);
+  const recovery=d.querySelector('#authLogin');
+  assert.equal(recovery.hidden,false);assert.equal(recovery.textContent,label);
+  assert.equal(recovery.getAttribute('href'),android?'/auth/signout?return_to=%2Fandroid%2F':'/auth/signout');
+  assert.equal(d.querySelector('#rigDirectLogin').hidden,true);
+  assert.equal(d.querySelector('#authGate .rig-connect-link').hidden,true);
+ }finally{app.dispose();dom.window.close();}
+});
+
+test('a verified session conflict closes the current Studio and invalidates its private binding',async()=>{
+ const {dom,w,d}=page('https://rig.example.chatgpt.site/',renderStudioSocialLogin(html,{providers:['apple'],language:'en'}));
+ let conflict=false,disposals=0,writes=0;
+ w.rigGenerationDispose=()=>{disposals++;};
+ const auth=createNativeSiteAuth({browser:w,fetchImpl:async (url,init)=>{
+  if(new URL(url).pathname==='/api/session')return conflict?Response.json({code:'session_conflict'},{status:409}):Response.json({userId:alice});
+  if(init.method==='POST')writes++;
+  return Response.json({enabled:false});
+ }});
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+ try{
+  assert.equal(app.binding.isActive(),true);
+  conflict=true;w.dispatchEvent(new w.Event('focus'));
+  await waitFor(()=>!app.binding.isActive());
+  assert.equal(disposals,1);assert.equal(d.querySelector('#rigStudio').hidden,true);
+  assert.equal(d.querySelector('#authLogin').getAttribute('href'),'/auth/signout');
+  assert.match(d.querySelector('#authStatus').textContent,/Two RIG accounts/);
+  assert.equal(d.querySelector('#rigDirectLogin').hidden,true);
+  await assert.rejects(app.binding.request('/api/generations',{method:'POST',body:'{}'}));
+  assert.equal(writes,0);
  }finally{app.dispose();dom.window.close();}
 });

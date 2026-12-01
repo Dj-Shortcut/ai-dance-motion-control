@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,10 +35,20 @@ import java.util.concurrent.atomic.AtomicInteger
  * before CredentialManager is opened; no real account, credential or provider
  * can be used. This is not proof of the physical Redmi crash's cause. */
 @RunWith(AndroidJUnit4::class)
-class ConfirmationFailureUiTest {
+class ConfirmationFailureUiTest : DutchRigUiTest() {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun failedOwnerChallengeKeepsTheAppPriceAndSelectionAndNeverSubmitsVideo() {
+    @Test fun failedOwnerChallengeKeepsTheAppPriceAndSelectionAndNeverSubmitsVideo() = checkOwnerChallenge(false)
+
+    @Test fun englishVerificationErrorIsVisibleOnTheOpenPriceDialog() = checkOwnerChallenge(true)
+
+    private fun checkOwnerChallenge(english: Boolean) {
+        val priceButton = if (english) "See the price" else "Bekijk de prijs"
+        val quoteTitle = if (english) "Confirm your video" else "Je video bevestigen"
+        val confirm = if (english) "Confirm and generate" else "Bevestig en genereer"
+        val estimate = if (english) "Estimated Fal cost" else "geraamd Fal-verbruik"
+        val amount = if (english) "1.80" else "1,80"
+        val reason = if (english) "Device confirmation is temporarily unavailable." else ERROR
         val challengeRequests = AtomicInteger()
         val generationRequests = AtomicInteger()
         val unexpected = ConcurrentLinkedQueue<String>()
@@ -82,6 +94,11 @@ class ConfirmationFailureUiTest {
                 RigApp(model, onLogin = {}, onConfirm = { scope.launch { model.confirm(activity) } },
                     onRegister = {}, onPurchase = {})
             }
+            if (english) {
+                compose.onNodeWithText("Taal").performClick()
+                compose.onNodeWithText("English").performClick()
+                compose.onNodeWithText(selection.prompt).assertIsDisplayed()
+            }
             // Exercise the real determinate-to-indeterminate footer transition,
             // then the transition back to the priced confirmation flow.
             setRenderProgress(model, 100, busy = true)
@@ -90,13 +107,13 @@ class ConfirmationFailureUiTest {
             compose.waitForIdle()
             setRenderProgress(model, null, busy = false)
             compose.waitForIdle()
-            compose.onNodeWithText("Bekijk de prijs").assertIsEnabled().performClick()
+            compose.onNodeWithText(priceButton).assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
-            compose.onNodeWithText("Je video bevestigen").assertIsDisplayed()
-            compose.onNodeWithText(PRICE).assertIsDisplayed()
+            compose.onNodeWithText(quoteTitle).assertIsDisplayed()
+            compose.onNode(hasText(amount, substring = true) and hasText(estimate, substring = true)).assertIsDisplayed()
             compose.onNode(isToggleable()).performClick()
-            screenshot("confirmation-price-before-challenge")
-            compose.onNodeWithText("Bevestig en genereer").assertIsEnabled().performClick()
+            screenshot(if (english) "english-owner-price" else "confirmation-price-before-challenge")
+            compose.onNodeWithText(confirm).assertIsEnabled().performClick()
             fixture.awaitState { it.error == ERROR && !it.busy }
 
             assertEquals(1, challengeRequests.get())
@@ -110,12 +127,18 @@ class ConfirmationFailureUiTest {
             assertEquals("human-recast", model.state.value.quality)
             assertFalse(activity.isFinishing)
             assertFalse(activity.isDestroyed)
-            compose.onNodeWithText(PRICE).assertIsDisplayed()
-            compose.onNodeWithText("Je video bevestigen").assertIsDisplayed()
-            compose.onNodeWithText("Terug").performClick()
-            compose.onNodeWithText(ERROR).assertIsDisplayed()
-            compose.onNodeWithText("Bekijk de prijs").assertIsEnabled()
-            screenshot("confirmation-challenge-error-keeps-app-open")
+            compose.onNode(hasText(amount, substring = true) and hasText(estimate, substring = true)).assertIsDisplayed()
+            compose.onNodeWithText(quoteTitle).assertIsDisplayed()
+            compose.onNodeWithTag("rig-quote-error").assertIsDisplayed()
+            compose.onNodeWithText(reason).assertIsDisplayed()
+            if (english) {
+                compose.onNodeWithText(ERROR).assertDoesNotExist()
+                screenshot("english-device-confirmation-error")
+            }
+            compose.onNodeWithText(if (english) "Back" else "Terug").performClick()
+            compose.onNodeWithText(reason).assertIsDisplayed()
+            compose.onNodeWithText(priceButton).assertIsEnabled()
+            if (!english) screenshot("confirmation-challenge-error-keeps-app-open")
         }
     }
 
@@ -133,6 +156,8 @@ class ConfirmationFailureUiTest {
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        android.os.SystemClock.sleep(500)
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("The native screenshot is unavailable")
         try {
             File(instrumentation.targetContext.cacheDir, "$name.png").outputStream().use {
@@ -142,7 +167,6 @@ class ConfirmationFailureUiTest {
     }
 
     companion object {
-        private const val PRICE = "\$1.80 geraamd Fal-verbruik"
         private const val ERROR = "Apparaatbevestiging is tijdelijk niet beschikbaar."
     }
 }

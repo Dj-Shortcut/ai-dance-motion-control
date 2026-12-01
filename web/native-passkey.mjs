@@ -2,7 +2,9 @@
 // traffic. It survives internal env composition but cannot be supplied by a
 // header, JSON field, Cloudflare text binding or browser origin.
 const nativeTransport=Symbol('rig-native-authenticated-transport');
-export function nativeTransportEnvironment(env){return {...env,[nativeTransport]:true};}
+const reviewerSession=Symbol('rig-native-reviewer-session');
+export function nativeTransportEnvironment(env,session){return {...env,[nativeTransport]:true,...(session?.reviewerVersion&&/^[a-f0-9]{64}$/.test(session.tokenHash||'')?{[reviewerSession]:{userId:session.userId,tokenHash:session.tokenHash}}:{})};}
+export function nativeReviewerSession(env,userId){const s=env?.[reviewerSession];return isNativeTransport(env)&&s?.userId===userId?s:null;}
 export function isNativeTransport(env){return env?.[nativeTransport]===true;}
 export function configuredAndroidOrigin(env){
  const fingerprint=env?.RIG_NATIVE_ANDROID_SIGNING_SHA256;

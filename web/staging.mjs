@@ -30,7 +30,7 @@ async function takeOwnerMediaAllowance(env,user,path,assetRole){
  // bounded retry. They cannot consume the image/video quota or reopen a
  // disabled test; all requests are still owner-only and bounded.
  const isReference=path==='/api/assets'&&['face','angle'].includes(assetRole);
- if(path==='/api/assets'&&!['image','video','face','angle'].includes(assetRole))return false;
+ if(path==='/api/assets'&&!['image','video','reference-video','face','angle'].includes(assetRole))return false;
  if(isReference&&!/^[1-8]$/.test(env.RIG_OWNER_REFERENCE_DAILY_LIMIT??''))return false;
  const configured=Number(isReference?env.RIG_OWNER_REFERENCE_DAILY_LIMIT:env.RIG_OWNER_MEDIA_DAILY_LIMIT);
  const limit=path==='/api/media/test'?Math.min(2,configured):configured,now=Math.floor(Date.now()/1000),bucket=`${isReference?'owner-generation-reference-assets':path==='/api/media/test'?'owner-media-test':'owner-generation-assets'}:${user}`;

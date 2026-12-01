@@ -29,12 +29,23 @@ test('one authenticated invitee is bounded by 500 cents through the actual priva
   assert.deepEqual(await (await json('/api/sponsor-invitations/redeem',{code})).json(),{state:'redeemed',amountCents:500});
   assert.deepEqual(await (await json('/api/sponsor-invitations/redeem',{code},'g.h.i')).json(),{state:'unavailable'});
   assert.deepEqual(await (await send('/api/video-config')).json(),{enabled:true,funding:'sponsored'});assert.deepEqual(await (await send('/api/video-config','g.h.i')).json(),{enabled:false});
+  const estimatePath='/api/estimate/fal?quality=standard&duration=4';
+  const testerEstimate=await send(estimatePath);
+  assert.equal(testerEstimate.status,200);
+  const estimate=await testerEstimate.json();
+  assert.deepEqual(Object.keys(estimate).sort(),['billedSeconds','customerProposal','durationSeconds','quality']);
+  assert.equal(estimate.customerProposal.currency,'EUR');
+  assert.ok(estimate.customerProposal.priceCents>0);
+  assert.equal((await send(estimatePath,'g.h.i')).status,503);
   const image=await readFile('test/fixtures/input.jpg'),video=await readFile('test/fixtures/silent.mp4');
   async function upload(kind,data){const response=await send('/api/assets','d.e.f',{method:'POST',headers:{'content-type':kind==='image'?'image/jpeg':'video/mp4','x-rig-asset-kind':kind,...(kind==='video'?{'x-rig-duration-seconds':'4','x-rig-keep-sound':'false'}:{})},body:data});assert.equal(response.status,201,await response.clone().text());return (await response.json()).id}
   let imageId=await upload('image',image);const videoId=await upload('video',video);
   async function quote(quality='standard'){await db.prepare('UPDATE rig_rate_limits SET window_start=0 WHERE bucket IN (?,?,?)').bind(`generation:${tester}`,`generation:${tester}:GET`,`generation:${tester}:POST`).run();const r=await json('/api/generation-quotes',{imageId,videoId,quality,keepSound:false,steadyCamera:false});assert.equal(r.status,201,await r.clone().text());return r.json()}
   // A job with ledger funds alone cannot authorize sponsored dispatch.
   const q=await quote(),jobs=createD1GenerationStores(db,{mode:'test',dispatchMode:'sponsored'}).jobs;
+  assert.deepEqual(Object.keys(q).sort(),['billedSeconds','currency','durationSeconds','expiresAt','id','priceCents','quality']);
+  const savedQuote=await db.prepare('SELECT input_json FROM rig_generation_quotes WHERE id=? AND user_id=?').bind(q.id,tester).first();
+  assert.ok(JSON.parse(savedQuote.input_json).providerEstimateUsdMicros>0);
   const raw=await jobs.begin({userId:tester,quoteId:q.id,idempotencyKey:'raw-no-reservation',quote:q});assert.equal(raw.kind,'created');assert.equal(await jobs.authorizeDispatch(tester,raw.job.id),false);await jobs.markPreparationFailed(tester,raw.job.id);
   // A completed, authenticated input rejection returns both ledger and sponsor
   // capacity, and a repeat status read cannot duplicate that return.

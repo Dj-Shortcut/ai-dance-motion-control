@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
+import {failureMessage} from './generation-failure.mjs';
 import {installCustomerVerificationStub} from './customer-security-ui-test-helper.mjs';
 const html=readFileSync(new URL('./frontend/multiuser/index.html',import.meta.url),'utf8'),source=readFileSync(new URL('./frontend/multiuser/generation-ui.js',import.meta.url),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
@@ -83,10 +84,58 @@ test('changed media cannot restore the old unpaid Recast quote after suspension'
  const f=fixture({owner:true,recast:true});try{await f.quote();f.hide();f.w.rigPreparedMedia=()=>({...f.media,prompt:'Nieuwe selectie.'});f.show();assert.equal(f.el('confirmGeneration').hidden,true);assert.equal(f.el('quotePortraitPreview').hidden,true);assert.equal(f.posts(),0);assert.match(f.el('quoteMessage').textContent,/gewijzigd.*prijs opnieuw/);}finally{f.close();}
 });
 
-for(const outcome of ['canceled','subject_rejected'])test(`definitive ${outcome} leaves processing through the not-started event rather than inventing a failed paid job`,async()=>{
- const f=fixture(outcome==='canceled'?{storage:new Map([['rig-generation-pending',JSON.stringify({quoteId:'quote-1',idempotencyKey:'intent-1'})]]),reconcile:()=>({state:'canceled'})}:{submit:()=>Response.json({error:'Unsuitable source',code:'subject_rejected',generationStarted:false},{status:400})});
+for(const outcome of ['canceled','subject_rejected','generation_capacity'])test(`definitive ${outcome} leaves processing through the not-started event rather than inventing a failed paid job`,async()=>{
+ const f=fixture(outcome==='canceled'?{storage:new Map([['rig-generation-pending',JSON.stringify({quoteId:'quote-1',idempotencyKey:'intent-1'})]]),reconcile:()=>({state:'canceled'})}:{submit:()=>Response.json({error:outcome==='generation_capacity'?'Kies een korter fragment.':'Unsuitable source',code:outcome,generationStarted:false},{status:outcome==='generation_capacity'?409:400})});
  try{if(outcome==='canceled'){f.hide();f.show();}else{await f.quote();f.el('confirmGeneration').click();}await settle(()=>f.events.some(([name])=>name==='not-started'));assert.equal(f.events.some(([name])=>name==='failed'),false);assert.equal(f.storage.has('rig-generation-pending'),false);assert.equal(f.posts(),outcome==='canceled'?0:1);}
  finally{f.close();}
+});
+
+for(const state of ['failed','completed'])test(`a temporary status outage recovers the same ${state} job without resubmission`,async()=>{
+ let reads=0;
+ const f=fixture({status:()=>{
+   if(++reads===1)return new Response('Try again later',{status:503});
+   return state==='failed'
+     ?{id:'job-1',state,refundConfirmed:true,failureReason:{nl:'Fal wees de invoer af.'}}
+     :{id:'job-1',state,videoPath:'/api/generations/job-1/video'};
+ }});
+ const delays=[],timer=f.w.setTimeout.bind(f.w);
+ f.w.setTimeout=(cb,ms,...args)=>{if(ms>=5000)delays.push(ms);return timer(cb,ms>=5000?0:ms,...args);};
+ try{
+   await f.quote();f.el('confirmGeneration').click();
+   await settle(()=>f.events.some(([event])=>event===state));
+   assert.deepEqual(delays,[5000]);assert.equal(reads,2);assert.equal(f.posts(),1);
+   assert.equal(f.storage.has('rig-generation-job'),false);
+   if(state==='failed')assert.match(f.el('quoteMessage').textContent,/^De videodienst wees de invoer af.*tegoed is teruggezet/);
+   else assert.equal(f.el('resultVideo').getAttribute('src'),'blob:owned-result');
+ }finally{f.close();}
+});
+
+test('a shortened result shows the duration refusal and the confirmed refund without offering a video',async()=>{
+ const reason=failureMessage('output_duration_mismatch');
+ assert.ok(reason?.nl && reason.en && reason.fr);
+ const f=fixture({status:()=>({id:'job-1',state:'failed',failureCode:'output_duration_mismatch',failureReason:reason,refundConfirmed:true})});
+ try{
+   await f.quote();f.el('confirmGeneration').click();
+   await settle(()=>f.events.some(([event])=>event==='failed'));
+   assert.ok(f.el('quoteMessage').textContent.includes(reason.nl));
+   assert.match(f.el('quoteMessage').textContent,/tegoed is teruggezet/);
+   assert.equal(f.el('resultVideo').getAttribute('src'),null);
+   assert.equal(f.posts(),1);
+ }finally{f.close();}
+});
+
+test('a sustained status outage backs off, keeps the job and allows a manual recheck',async()=>{
+ let online=false;
+ const f=fixture({status:()=>online?{id:'job-1',state:'completed',videoPath:'/api/generations/job-1/video'}:Response.json({error:'Busy'},{status:503})});
+ const delays=[],timer=f.w.setTimeout.bind(f.w);
+ f.w.setTimeout=(cb,ms,...args)=>{if(ms>=5000)delays.push(ms);return timer(cb,ms>=5000?0:ms,...args);};
+ try{
+   await f.quote();f.el('confirmGeneration').click();
+   await settle(()=>!f.w.rigGenerationBusy()&&f.el('quoteMessage').textContent.includes('later controleren'));
+   assert.deepEqual(delays,[5000,10000,20000]);assert.equal(f.storage.get('rig-generation-job'),'job-1');
+   online=true;f.el('checkGeneration').click();await settle(()=>f.events.some(([event])=>event==='completed'));
+   assert.equal(f.posts(),1);
+ }finally{f.close();}
 });
 
 test('suspending the last completed-draft read retains the exact job handle until a resumed completed event is published',async()=>{

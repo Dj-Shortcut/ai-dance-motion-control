@@ -1,4 +1,5 @@
 import {merchant,COMMERCE_VERSION} from './commerce-profile.mjs';
+import {localizedCommercePages} from './commerce-document-locales.mjs';
 
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -12,7 +13,7 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
  const terms=`
 <p>RIG maakt een video met jouw foto of video en een bewegingsvoorbeeld. De verkoper is ${name}, een Belgische eenmanszaak.</p>
 <h2>Tegoed en prijzen</h2>
-<p>Je koopt RIG-tegoed in euro. Het is alleen te gebruiken bij RIG en staat los van een eigen fal.ai-account. Je ziet de totale videoprijs vóór je bevestigt. De aankoop van tegoed en het gebruik ervan zijn afzonderlijke handelingen: gebruik van gekocht tegoed veroorzaakt geen tweede bankbetaling.</p>
+<p>Je koopt RIG-tegoed in euro. Je kunt het alleen in RIG gebruiken. Je ziet de totale videoprijs vóór je bevestigt. De aankoop van tegoed en het gebruik ervan zijn afzonderlijke handelingen: gebruik van gekocht tegoed veroorzaakt geen tweede bankbetaling.</p>
 <p>Deze versie is beschikbaar voor particuliere klanten in België en Nederland. De pakketprijs en videoprijs zijn totale consumentenprijzen. Betaalmethoden en beschikbaarheid worden op de betaalpagina van Mollie getoond.</p>
 <h2>Je factuur</h2>
 <p>Na een geslaagde betaling maakt RIG automatisch een factuur. Daarvoor vragen we je naam en volledige adres. Je ontvangt de factuur digitaal als download in je RIG-account; daarmee ga je bij aankoop akkoord. Je kunt je factuurgegevens aanpassen voor volgende aankopen. Reeds uitgereikte facturen blijven onveranderd bewaard. De verkoop valt onder de bijzondere vrijstellingsregeling van belasting; er wordt geen btw aangerekend.</p>
@@ -34,7 +35,10 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
  const privacy=`
 <p>${name} is verantwoordelijk voor de persoonsgegevens die RIG voor jouw account en dienstverlening gebruikt. Contact: ${contact}.</p>
 <h2>Wat RIG verwerkt</h2>
-<p>RIG gebruikt een accountidentificatie uit je ChatGPT-aanmelding, je gekozen media en omschrijving, technische opdrachtstatussen, betaal- en tegoedreferenties, je opgegeven klantland en factuurnaam en -adres, en berichten die je via de ondersteuning indient. Wanneer het aanmeldplatform je naam en e-mailadres doorgeeft, bewaart RIG deze bij je account, samen met je eerste bezoek en het moment waarop je voor het laatst actief was. Alleen de beheerder kan dit gebruikersoverzicht bekijken voor accountbeheer en ondersteuning; het is geen openbaar profiel. Een sessiecontrole geldt niet als een nieuwe login. RIG ontvangt geen bankwachtwoord of biometrische vingerafdruk.</p>
+<p>RIG gebruikt een identificatie van je RIG-account, je gekozen media en omschrijving, technische opdrachtstatussen, betaal- en tegoedreferenties, je opgegeven klantland en factuurnaam en -adres, en berichten die je via de ondersteuning indient. Wanneer het aanmeldplatform je naam en e-mailadres doorgeeft, bewaart RIG deze bij je account, samen met je eerste bezoek en het moment waarop je voor het laatst actief was. Alleen de beheerder kan dit gebruikersoverzicht bekijken voor accountbeheer en ondersteuning; het is geen openbaar profiel. Een sessiecontrole geldt niet als een nieuwe login. RIG ontvangt geen bankwachtwoord of biometrische vingerafdruk.</p>
+<p>Bij aanmelden via ChatGPT gebruikt RIG een accountidentificatie uit je ChatGPT-aanmelding. Als je rechtstreeks met Google of Apple inlogt, bevestigt die aanbieder je identiteit. RIG vraagt alleen een accountidentificatie en bewaart daarvan een hash. Twee korte aanmeldcookies verlopen elk na vijf minuten. Een beveiligde sessiecookie houdt je tot zeven dagen aangemeld. Je kunt die sessie eerder beëindigen door af te melden. Om een aanmeldmethode aan bestaand tegoed te koppelen bevestig je met je RIG-passkey.</p>
+<h2>De RIG-plug-in in ChatGPT</h2>
+<p>Als je de plug-in koppelt, kan ChatGPT op jouw verzoek bij RIG de gegevens van je eigen account opvragen. Afhankelijk van je vraag geeft RIG de beschikbare functies, tegoedgegevens of de status en het nummer van een video-opdracht terug. Voor een voltooide video kan RIG een beveiligde link teruggeven. Je schrijft je videobrief in ChatGPT. Je kiest de bestanden en bevestigt de generatie in RIG Studio.</p>
 <h2>Waarom en met wie</h2>
 <p>We gebruiken de noodzakelijke account-, bestel-, betaal- en mediagegevens om de overeenkomst met jou uit te voeren. Voor administratie bewaren we gegevens voor zover dat wettelijk verplicht is. Voor beveiliging, foutonderzoek en misbruikbestrijding gebruiken we noodzakelijke technische gegevens op basis van ons gerechtvaardigd belang bij een veilige dienst.</p>
 <p>OpenAI verzorgt de platformaanmelding en sitehosting; Cloudflare levert de private backend en opslag; Mollie verwerkt betalingen; Fal.ai verwerkt media voor de bevestigde generatie. RIG bewaart je facturen en de daarvoor noodzakelijke naam- en adresgegevens. Voor de boekhouding kunnen deze facturen in Accountable worden verwerkt. Bij ingeschakelde automatische overdracht verstuurt RIG de factuur met naam, adres en aankoopbedrag via Zoho Mail naar Accountable. Dit gebeurt pas nadat de verkoper zijn verzendkoppeling heeft ingesteld.</p>
@@ -57,7 +61,7 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
 <h2>Betaling niet zichtbaar?</h2>
 <p>Open Tegoed en kies Controleer betaalstatus. Betaal niet nogmaals zolang de eerdere betaling nog wordt onderzocht. Voor een bekende betaling kan RIG de status bij Mollie opnieuw controleren.</p>
 <h2>Video nog niet klaar?</h2>
-<p>Controleer je bestaande opdracht. Een onbekende uitkomst betekent dat de verkoper eerst nagaat of Fal de opdracht ontvangen heeft. Er wordt geen nieuwe betaalde generatie gestart zonder nieuwe bevestiging.</p>
+<p>Controleer je bestaande opdracht. Een onbekende uitkomst betekent dat de verkoper eerst nagaat of de videodienst de opdracht heeft ontvangen. Er wordt geen nieuwe betaalde generatie gestart zonder nieuwe bevestiging.</p>
 <h2>Herroepen of terugbetaling vragen</h2>
 <p>Open Tegoed → Aankopen en hulp, kies de bestelling en dien je verzoek in. Je ontvangt in RIG een downloadbare ontvangstbevestiging. Je kunt ook rechtstreeks contact opnemen via ${contact}.</p>
 <p>Een geregistreerd verzoek verandert niet automatisch je bankbetaling of tegoed. De verkoper onderzoekt het verzoek en handelt een verschuldigde terugbetaling af via de betalingsprovider. Je wettelijke rechten staan in de <a href="/voorwaarden">verkoopvoorwaarden</a>.</p>`;
@@ -83,13 +87,28 @@ export function createCommerceDocuments({seller=merchant,version=COMMERCE_VERSIO
   ['/bedrijfsgegevens',['Wie verkoopt RIG?',`<p>${sellerDetails}</p><p>RIG is de naam van deze videodienst. De verkoper is de hierboven vermelde Belgische eenmanszaak. Officiële registratie: <a href="https://kbopub.economie.fgov.be/kbopub/zoeknummerform.html?nummer=1040495145&amp;actionLu=Zoek" rel="noopener noreferrer">KBO Public Search</a>.</p>`]],
  ]);
 
- return function commerceDocument(path){
-  const page=pages.get(path);if(!page)return null;
-  const [title,body]=page;
+ const translatedPages=new Map();
+ const navigation={
+  nl:['RIG informatie','RIG openen','Voorwaarden','Privacy','Hulp','Bedrijfsgegevens','Accountverwijdering','Versie'],
+  en:['RIG information','Open RIG','Terms','Privacy','Help','Seller details','Account deletion','Version'],
+  fr:['Informations RIG','Ouvrir RIG','Conditions','Confidentialité','Aide','Vendeur','Suppression du compte','Version'],
+ };
+ const paths=['/','/voorwaarden','/privacy','/hulp','/bedrijfsgegevens','/account/verwijderen'];
+ return function commerceDocument(path,language='nl'){
+  if(!pages.has(path)||typeof language!=='string'||!Object.hasOwn(navigation,language))return null;
+  if(language!=='nl'&&!translatedPages.has(language)){
+   translatedPages.set(language,localizedCommercePages(language,{name,email,contact,enterpriseNumber:escape(seller.enterpriseNumber),vatNumber:escape(seller.vatNumber),address:escape(seller.address)}));
+  }
+  const [title,body]=(language==='nl'?pages:translatedPages.get(language)).get(path);
   const interactive=path==='/account/verwijderen';
-  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-21-v1':interactive?'rig-account-deletion-2026-11-20-v1':version,documentDate=path==='/privacy'?'21 november 2026':interactive?'20 november 2026':'9 november 2026';
-  return new Response(`<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · RIG</title><style>body{background:#111719;color:#e5ede9;font:16px/1.65 system-ui;margin:0;padding:24px}main{max-width:780px;margin:auto}a{color:#9de5bd}nav{display:flex;flex-wrap:wrap;gap:18px}h1{font-size:32px}h2{font-size:22px;margin-top:30px}.version{color:#9bacaa;font-size:13px}button{font:inherit;padding:10px 14px;border:1px solid #698377;border-radius:8px;background:#1a2721;color:#e5ede9}button:disabled{opacity:.5}.deletion-choice{display:flex;align-items:flex-start;gap:10px}.deletion-choice input{margin-top:8px}.deletion-actions{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}[data-error="true"]{color:#ffb4ab}</style>${interactive?'<script src="/multiuser/account-deletion.js" defer></script>':''}</head><body><main><nav aria-label="RIG informatie"><a href="/">RIG openen</a><a href="/voorwaarden">Voorwaarden</a><a href="/privacy">Privacy</a><a href="/hulp">Hulp</a><a href="/bedrijfsgegevens">Bedrijfsgegevens</a><a href="/account/verwijderen">Accountverwijdering</a></nav><h1>${escape(title)}</h1><p class="version">Versie ${escape(documentVersion)} · ${documentDate}</p>${body}</main></body></html>`,{headers:{
-   'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',
+  const documentVersion=path==='/privacy'?'rig-privacy-2026-11-28-v2':interactive?'rig-account-deletion-2026-11-20-v1':version;
+  const day=path==='/privacy'?28:interactive?20:9;
+  const documentDate=new Intl.DateTimeFormat({nl:'nl-BE',en:'en-GB',fr:'fr-BE'}[language],{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(Date.UTC(2026,10,day));
+  const labels=navigation[language];
+  const suffix=language==='nl'?'':'?lang='+language;
+  const nav='<nav aria-label="'+labels[0]+'">'+paths.map((route,index)=>'<a href="'+route+(route==='/'?'':suffix)+'">'+labels[index+1]+'</a>').join('')+'</nav>';
+  return new Response(`<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · RIG</title><style>body{background:#111719;color:#e5ede9;font:16px/1.65 system-ui;margin:0;padding:24px}main{max-width:780px;margin:auto}a{color:#9de5bd}nav{display:flex;flex-wrap:wrap;gap:18px}h1{font-size:32px}h2{font-size:22px;margin-top:30px}.version{color:#9bacaa;font-size:13px}button{font:inherit;padding:10px 14px;border:1px solid #698377;border-radius:8px;background:#1a2721;color:#e5ede9}button:disabled{opacity:.5}.deletion-choice{display:flex;align-items:flex-start;gap:10px}.deletion-choice input{margin-top:8px}.deletion-actions{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}[data-error="true"]{color:#ffb4ab}</style>${interactive?'<script src="/multiuser/account-deletion.js" defer></script>':''}</head><body><main>${nav}<h1>${escape(title)}</h1><p class="version">${labels[7]} ${escape(documentVersion)} · ${documentDate}</p>${body}</main></body></html>`,{headers:{
+   'content-type':'text/html; charset=utf-8','content-language':language,'cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',
    'permissions-policy':'camera=(), microphone=(), geolocation=()',
    'content-security-policy':interactive?"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   }});

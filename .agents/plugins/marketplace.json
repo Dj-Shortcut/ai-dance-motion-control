@@ -1,0 +1,20 @@
+{
+  "name": "rig-studio",
+  "interface": {
+    "displayName": "RIG Studio"
+  },
+  "plugins": [
+    {
+      "name": "rig",
+      "source": {
+        "source": "local",
+        "path": "./plugins/rig"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Creativity"
+    }
+  ]
+}

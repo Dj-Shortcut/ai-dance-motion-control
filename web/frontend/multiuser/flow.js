@@ -9,13 +9,17 @@
  const current=()=>!disposed&&window.rigRequest===binding.request&&window.rigSessionActive===binding.active&&binding.active?.()===true;
  const hasSubmittedGeneration=()=>Boolean(window.rigScopedStorage?.getItem('rig-generation-pending')||window.rigScopedStorage?.getItem('rig-generation-job'));
  const on=(target,type,handler,options={})=>target?.addEventListener(type,handler,{...options,signal:controller.signal});
- const source=()=>el('motionVideo'),seconds=()=>Number(el('duration').value),minimum=()=>Number(el('duration').min)||3;
+ const pairFlow=()=>window.rigGenerationQuality?.()==='reference-pair';
+ const source=()=>el('motionVideo'),seconds=()=>Number(el(pairFlow()?'pairOutput':'duration').value),minimum=()=>Number(el('duration').min)||3;
+ const clip=el('flowClip'),clipHome=clip?.parentElement,review=el('clipReview');
+ const promptFlow=()=>window.rigGenerationQuality?.()==='prompt-edit';
  const trialSeconds=()=>window.rigGenerationQuality?.()==='human-recast'?6:5;
  const invitation=()=>window.rigVideoInvitationLimits?.version==='first-tester-bounded-v1'?window.rigVideoInvitationLimits:null;
+ const newProjectAvailable=()=>window.rigCanStartNewProject?.()!==false;
  const exhausted=()=>invitation()?.remainingAttempts===0;
  const euro=cents=>new Intl.NumberFormat('nl-BE',{style:'currency',currency:'EUR'}).format(cents/100);
  const decimal=value=>new Intl.NumberFormat('nl-BE',{maximumFractionDigits:1}).format(value);
- const trialAllowed=()=>!fullReview&&(!invitation()||invitation().remainingAttempts>=2)&&seconds()>trialSeconds()&&Number.isFinite(source().duration)&&source().duration-Number(el('start').value)>=trialSeconds();
+ const trialAllowed=()=>!fullReview&&(!invitation()||invitation().remainingAttempts>=2)&&seconds()>trialSeconds()&&(pairFlow()||Number.isFinite(source().duration)&&source().duration-Number(el('start').value)>=trialSeconds());
  function show(next,{focus=true}={}){
   if(!current())return dispose();
   view=next;render();
@@ -37,6 +41,12 @@
   first.parentElement?.style.setProperty('--clip-start',valid?`${start/duration*100}%`:'0%');
   first.parentElement?.style.setProperty('--clip-end',valid?`${(start+length)/duration*100}%`:'100%');
  }
+ const reviewSource=el('reviewSource');
+ function seekReview(){if(view==='where'&&promptFlow()&&reviewSource?.readyState>=1)reviewSource.currentTime=Number(el('start').value);}
+ on(reviewSource,'loadedmetadata',seekReview);
+ on(el('start'),'change',seekReview);
+ on(reviewSource,'play',()=>{const start=Number(el('start').value);if(reviewSource.currentTime<start||reviewSource.currentTime>=start+seconds())seekReview();});
+ on(reviewSource,'timeupdate',()=>{if(!reviewSource.paused&&reviewSource.currentTime>=Number(el('start').value)+seconds()){reviewSource.pause();seekReview();}});
  function setClip(start,length){el('start').value=String(start);el('duration').value=String(length);el('duration').dispatchEvent(new Event('change',{bubbles:true}));el('start').dispatchEvent(new Event('change',{bubbles:true}));}
  function choose(next){if(!current()||lockedChoice)return;if(next==='trial'&&!trialAllowed())return;plan=next;renderPlans();}
  function renderPlans(){
@@ -53,19 +63,33 @@
   if(!current())return dispose();
   document.body.dataset.flowView=view;
   for(const screen of screens)screen.hidden=screen.dataset.flowScreen!==view;
+  if(clip&&review){
+   const home=promptFlow()?review:clipHome;
+   if(clip.parentElement!==home)home.append(clip);
+   review.hidden=!promptFlow();
+   const preview=el('reviewSource');
+   if(view==='where'&&promptFlow()){
+    if(source().src&&preview.src!==source().src)preview.src=source().src;
+   }else if(!preview.paused)preview.pause();
+  }
+  if(pairFlow()){
+   const title=document.querySelector('.intro h1'),intro=document.querySelector('.intro p');
+   if(title)title.textContent='Maak je eigen video.';if(intro)intro.textContent='Kies twee foto’s, twee video’s of van elk één. Jij beschrijft wat ermee gebeurt.';
+   const figure=document.querySelector('.flow-illustration');if(figure){figure.setAttribute('aria-label','Van bron A en B naar je video');const captions=figure.querySelectorAll('figcaption');if(captions.length===3){captions[0].textContent='Bron A';captions[1].textContent='Bron B';}}
+  }
   const navigating=view==='files'||view==='where';
   el('flowNavigation').hidden=!navigating;
   const step=view==='files'?1:view==='where'?2:3;
   el('flowStep').textContent=`Stap ${step} van 3`;
-  el('flowTitle').textContent=view==='files'?'Kies je foto en video':'Waar moet het gebeuren?';
+  el('flowTitle').textContent=pairFlow()?(view==='files'?'Kies je twee bronnen':'Controleer je bronnen'):view==='files'?'Kies je foto en video':promptFlow()?'Controleer je fragment':'Waar moet het gebeuren?';
   for(const [index,bar] of [...el('flowProgress').children].entries())bar.dataset.complete=String(index<step);
   primary.hidden=view==='make'||view==='result'&&!continuation;
-  if(view==='start'){primary.textContent=exhausted()?'Je videopogingen zijn gebruikt':'Probeer met je eigen foto';primary.disabled=exhausted();}
-  else if(view==='files'){primary.textContent='Verder';primary.disabled=exhausted()||!inputsReady;}
+  if(view==='start'){primary.textContent=exhausted()?'Je videopogingen zijn gebruikt':newProjectAvailable()?(pairFlow()?'Kies je bestanden':'Probeer met je eigen foto'):'Video maken tijdelijk niet beschikbaar';primary.disabled=exhausted()||!newProjectAvailable();}
+  else if(view==='files'){primary.textContent='Verder';primary.disabled=exhausted()||!inputsReady||!fullIntent&&!newProjectAvailable();}
   else if(view==='where'){
    primary.textContent='Verder';primary.disabled=!ready;
    const qualities=Array.isArray(window.rigVideoQualities)?window.rigVideoQualities:[];
-   el('videoModeTabs').hidden=false;
+   el('videoModeTabs').hidden=promptFlow()||pairFlow();
    el('motionModeButton').hidden=!qualities.some(value=>value==='standard'||value==='pro');
    el('editModeButton').hidden=!qualities.some(value=>value==='edit-standard'||value==='human-recast');
    drawPreviews();
@@ -75,7 +99,7 @@
   el('newVideo').hidden=view!=='result'||processing;
   if(view==='result'){
    if(processing)el('resultTitle').textContent='Je video wordt gemaakt';
-   el('newVideo').disabled=exhausted()||window.rigGenerationBusy?.()===true||!!window.rigScopedStorage?.getItem('rig-generation-job')||!!window.rigScopedStorage?.getItem('rig-generation-pending');
+   el('newVideo').disabled=!newProjectAvailable()||exhausted()||window.rigGenerationBusy?.()===true||!!window.rigScopedStorage?.getItem('rig-generation-job')||!!window.rigScopedStorage?.getItem('rig-generation-pending');
   }
   updateClip();renderPlans();
  }
@@ -95,7 +119,11 @@
  }
  async function loadPrices(sequence){
   const quality=window.rigGenerationQuality?.(),full=seconds(),trial=trialSeconds();
-  if(!current()||!quality||!Number.isInteger(full)||exhausted()||invitation()&&full>invitation().maxDurationSeconds)return;
+  if(!current()||!quality||window.rigCanPriceSelection?.(quality)===false||!Number.isInteger(full)||exhausted()||invitation()&&full>invitation().maxDurationSeconds)return;
+  if(pairFlow()){
+   for(const id of ['flowTrialPrice','flowFullPrice'])el(id).textContent='Na voorbereiding';
+   return;
+  }
   if(el('cleanupEnabled')?.checked){for(const id of ['flowTrialPrice','flowFullPrice'])el(id).textContent='Na maskercontrole';return;}
   await Promise.allSettled([['flowTrialPrice',trial],['flowFullPrice',full]].map(async([id,duration])=>{
    if(id==='flowTrialPrice'&&!trialAllowed())return;

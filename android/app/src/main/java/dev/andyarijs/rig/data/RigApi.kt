@@ -39,11 +39,15 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
             val plain = path.substringBefore('?')
             val query = path.substringAfter('?', "")
             if ('?' in path && query.isEmpty()) return false
-            if (query.isNotEmpty() && !(plain == "/payments/google-play/status" && Regex("^intentId=[a-f0-9-]{36}$").matches(query))) return false
+            if (query.isNotEmpty()) {
+                val knownQuery = plain == "/video-config" && query in setOf("promptEdit=1", "referencePair=1") ||
+                    plain == "/payments/google-play/status" && Regex("^intentId=[a-f0-9-]{36}$").matches(query)
+                if (!knownQuery) return false
+            }
             return plain in setOf("/session", "/start-photo", "/video-config", "/provider-balance", "/assets", "/generation-quotes", "/generations", "/generations/recent", "/video-drafts", "/auth/exchange", "/auth/logout", "/security", "/security/registration/options", "/security/registration/verify", "/security/verification/options", "/owner/security", "/owner/security/verification/options", "/payments/google-play/config", "/payments/google-play/intents", "/payments/google-play/confirm", "/payments/google-play/status") ||
                 Regex("^/generations/[A-Za-z0-9_-]{1,100}(/video|/draft)?$").matches(plain) ||
                 Regex("^/generation-intents/[A-Za-z0-9_-]{1,100}/reconcile$").matches(plain) ||
-                plain == "/account-deletion-requests" ||
+                plain in setOf("/account-deletion-requests", "/tester-credit-codes/redeem") ||
                 Regex("^/generations/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/reports$").matches(plain) ||
                 Regex("^/video-drafts/[A-Za-z0-9_-]{1,100}/assets/[A-Za-z0-9_-]{1,100}$").matches(plain)
         }
@@ -56,9 +60,10 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
     private suspend fun json(method: String, path: String, data: JSONObject? = null, authenticated: Boolean = true, session: NativeAuthSession? = null): JSONObject = withContext(Dispatchers.IO) {
         require(path != "/provider-balance" || method == "GET") { "Het Fal-saldo kan alleen worden gelezen." }
         require(path != "/account-deletion-requests" || method in setOf("GET", "POST"))
+        require(path != "/tester-credit-codes/redeem" || method == "POST")
         require(!path.endsWith("/reports") || method == "POST") { "Een videomelding kan alleen worden verstuurd." }
         val body = data?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())?.let {
-            if (path == "/auth/exchange") OneShotBody(it) else it
+            if (path in setOf("/auth/exchange", "/tester-credit-codes/redeem")) OneShotBody(it) else it
         }
         val request = builder(path, authenticated, session).method(method, body).build()
         var headersStarted = false
@@ -77,7 +82,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         }
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         checkSession(session)
         require(kind in setOf("image", "video", "face", "angle"))
         require(file.isFile && file.length() in 1..16L * 1024 * 1024) { "Je gekozen fragment kon niet worden voorbereid. Het bronbestand wordt niet geüpload." }
@@ -94,7 +99,9 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> val buffer = ByteArray(64 * 1024); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
         val sha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        val request = builder("/assets", session = session).header("X-Rig-Asset-Kind", kind).header("X-Rig-Native-Body-Sha256", sha256).apply {
+        // Ordinary 27-second motion clips have a different normalization limit.
+        val uploadKind = if (referencePair && kind == "video" && durationSeconds == 27) "reference-video" else kind
+        val request = builder("/assets", session = session).header("X-Rig-Asset-Kind", uploadKind).header("X-Rig-Native-Body-Sha256", sha256).apply {
             if (kind == "video") { header("X-Rig-Duration-Seconds", durationSeconds.toString()); header("X-Rig-Keep-Sound", keepSound.toString()) }
         }.post(body).build()
         client.newCall(request).execute().use { response ->
@@ -196,7 +203,17 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         // request payloads or a stack trace in the customer's interface.
         val message = body.optString("error").takeIf { it.length in 1..400 && !it.contains("https://") && !it.contains("http://") }
             ?: if (status == 401) "Meld je opnieuw aan om verder te gaan." else "RIG is tijdelijk niet beschikbaar. Controleer de bestaande opdracht voordat je opnieuw begint."
-        return RigApiException(status, body.optString("code").takeIf { it.isNotBlank() }, message)
+        val code = body.optString("code").takeIf { it.isNotBlank() }
+        val shortfall = if (status == 402 && code == "insufficient_credits" && body.optString("currency") == "EUR" &&
+            request.url.encodedPath == "/api/native/generation-quotes") {
+            runCatching {
+                val cents = body.safeInteger("priceCents")
+                val seconds = body.safeInteger("durationSeconds")
+                require(cents > 0 && seconds in 3L..30L)
+                RigPriceShortfall(cents, seconds.toInt())
+            }.getOrNull()
+        } else null
+        return RigApiException(status, code, message, generationStarted = body.opt("generationStarted") as? Boolean, shortfall = shortfall)
     }
 
 }

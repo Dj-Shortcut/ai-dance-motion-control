@@ -1,0 +1,11 @@
+# Testers vinden en eenmalig tegoed geven
+
+Google Play-inschrijving, een RIG-aanmelding en een tegoedgift zijn afzonderlijke stappen. De gebruikerslijst bevat echte, door de server gekoppelde RIG-identiteiten; importeer Play-contactadressen niet als verzonnen gebruikers en ken geen tegoed toe op basis van een ongeverifieerd e-mailadres.
+
+Een tester meldt zich met zijn eigen ChatGPT-account aan via de website of de Android-aanmelding. Sites registreert daarbij de gedeelde naam en contactmail als profielgegevens, zonder die als autorisatie te gebruiken. De huidige Android-app krijgt die verbetering bij een volgende aanmelding. Een oude bearer-sessie bevat geen naam of e-mailadres; die gegevens kunnen daaruit niet worden gereconstrueerd. Zonder gedeeld profiel kan de tester de eigen RIG-referentie op de website bij Account of op de aangemelde Android-inlogpagina terugvinden.
+
+De eigenaar opent op de website Financiën → Gebruikers, laat het zoekveld leeg en vernieuwt. Onder Testtegoed verschijnt bij een geschikte gebruiker Geef €5 testtegoed. Iedere gift gebruikt een nieuwe apparaatbevestiging die exact aan ontvanger en aanvraag is gebonden. Het tegoed verschijnt meteen na de bewezen ledgerbijschrijving; geen aankoop of aanvaardingsmail is nodig. Het Google Play-reviewaccount wordt apart aangeduid en blijft uitgesloten van deze giften.
+
+De campagne ondersteunt Ad en twaalf andere testers: maximaal dertien eenmalige giften van €5, samen €65. De eerdere twaalf vaste plaatsen en hun bewijsregels blijven ongewijzigd. Migratie 0026 voegt uitsluitend een dertiende plaats met eigen bewijs- en onveranderlijkheidsregels toe. Besteden of een nieuwe dag opent geen nieuwe plaats. De ontvanger beslist zelf op basis van de prijs vóór generatie; een gift start geen Fal-opdracht.
+
+Publicatievolgorde: verifieer een volledige privéback-up; pas uitsluitend de additieve migratie 0026 toe en verifieer alle acht nieuwe objecten en behoud van bestaande gegevens; publiceer daarna de private backend en de Sites-website. De relayroute verandert niet. Backendcode zonder de nieuwe tabel is niet toegestaan omdat de tegoeddekking die tabel controleert. Houd lokale tests, publicatie en door echte testers bevestigde aanmelding/besteding als afzonderlijk bewijs bij.

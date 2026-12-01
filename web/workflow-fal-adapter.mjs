@@ -9,7 +9,7 @@ import {getOverlayCleanupPricePreflight,createOverlayCleanupPlan,overlayCleanupP
 import {RECAST_MODEL,RECAST_QUEUE_FAMILY,RECAST_PROVIDER_CONTRACT,RECAST_SETTINGS,RECAST_QUALITY} from './recast-contract.mjs';
 import {getFalPricePreflight,recastPricePerSecond} from './price-preflight.mjs';
 import {uploadVerifiedAsset,privateResultFetch,TEMPORARY_LINK_POLICY,TEMPORARY_LINK_LIFECYCLE} from './upload.mjs';
-import {providerJSON,providerInputValidation} from './provider-response.mjs';
+import {providerJSON,providerInputValidation,completedStatusFailure,historyConfirmsValidationFailure} from './provider-response.mjs';
 export const WORKFLOW_RESULT_LIMIT=32*1024*1024;
 const UNKNOWN_RESULT_LIMIT=16*1024*1024,QUEUE='https://queue.fal.run',VERSION='rig-workflow-result-v1';
 const ID=/^[A-Za-z0-9_-]{1,100}$/,UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,SHA=/^[a-f0-9]{64}$/;
@@ -98,13 +98,25 @@ export function createWorkflowFalAdapter({falKey,fetchImpl,inputs,assets,private
    const signal=AbortSignal.timeout(60000),saved=await bounded(privateBucket.head(keyFor(args)),signal);
    if(saved){stored(saved,args);return {state:'completed',requestId:args.requestId,result:{stored:true}};}
    const url=`${QUEUE}/${fixed.queueFamily}/requests/${encodeURIComponent(args.requestId)}`;
+   const fetchResult=deadline=>net(url,{method:'GET',redirect:'manual',signal:deadline,headers:authorization});
+   const failure=reason=>({state:'failed',requestId:args.requestId,reason});
+   const review=()=>({state:'pending',requestId:args.requestId,needsReview:true});
+   const historical=async()=>await historyConfirmsValidationFailure({fetchImpl:net,falKey,model:fixed.model,requestId:args.requestId,signal})?failure('provider_input_rejected'):review();
    const status=await net(url+'/status',{method:'GET',redirect:'manual',signal,headers:authorization});
+   if(status.status===404)return historical();
    if(!/^application\/json(?:\s*;|$)/i.test(status.headers.get('content-type')||''))throw Error('Workflow status unavailable');
    const s=await providerJSON(status,{signal,limit:65536});if(s?.request_id!==args.requestId||!['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status))throw Error('Workflow status identity changed');
    if(s.status!=='COMPLETED')return {state:'pending',requestId:args.requestId};
-   if(s.error||s.error_type)return typeof s.error==='string'&&s.error.trim()?{state:'failed',requestId:args.requestId}:{state:'pending',requestId:args.requestId,needsReview:true};
-   const response=await net(url,{method:'GET',redirect:'manual',signal,headers:authorization});
-   if(!response.ok){const reason=await providerInputValidation(response,{signal,requestId:args.requestId});return reason?{state:'failed',requestId:args.requestId}:{state:'pending',requestId:args.requestId,needsReview:true};}
+   if(s.error||s.error_type){
+    const reason=await completedStatusFailure(s,{signal,fetchResult,requestId:args.requestId,model:fixed.model});
+    return reason?failure(reason):review();
+   }
+   const response=await fetchResult(signal);
+   if(!response.ok){
+    const reason=await providerInputValidation(response,{signal,requestId:args.requestId,model:fixed.model});
+    if(reason)return failure(reason);
+    return response.status===404||response.status===422?historical():review();
+   }
    if(!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||''))throw Error('Workflow result metadata unavailable');
    const body=await providerJSON(response,{signal,limit:65536});if(body?.request_id!==undefined&&body.request_id!==args.requestId||!falUrl(body?.video?.url))return {state:'pending',requestId:args.requestId,needsReview:true};
    const result={video:{url:body.video.url}};providerResults.set(result,{userId:args.userId,jobId:args.jobId,stepId:args.stepId,requestId:args.requestId,url:body.video.url});

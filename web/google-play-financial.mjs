@@ -13,10 +13,14 @@ function nanos(money){
  if(!money||money.currencyCode!=='EUR'||typeof money.units!=='string'||! /^-?(?:0|[1-9]\d{0,17})$/.test(money.units)||!Number.isSafeInteger(money.nanos)||Math.abs(money.nanos)>999999999)throw fail();
  return BigInt(money.units)*1000000000n+BigInt(money.nanos);
 }
+export function googlePlayFinancialRecord(proof){
+ const o=orderForGooglePlayProof(proof);
+ return Object.freeze({version:1,source:'google_order_v1',orderId:o.orderId,productId:o.productId,mode:o.mode,currency:'EUR',state:o.state,verifiedAt:o.verifiedAt,total:o.total,tax:o.tax,developerRevenueInBuyerCurrency:o.developerRevenueInBuyerCurrency,lineTotal:o.lineTotal,lineTax:o.lineTax,buyerCountry:o.buyerCountry,taxInclusive:o.taxInclusive,refundEvent:o.refundEvent,partialRefundEvents:o.partialRefundEvents,settlementVerified:false});
+}
 export function googlePlayFinancialDecision(proof,{tokenHash,productId,mode,policy}={}){
  const o=orderForGooglePlayProof(proof),p=policy?.products?.find(p=>p.productId===productId);
  if(!p||o.tokenHash!==tokenHash||o.productId!==productId||o.mode!==mode||o.quantity!==1)throw fail();
- const record=Object.freeze({version:1,source:'google_order_v1',orderId:o.orderId,productId,mode,currency:'EUR',state:o.state,verifiedAt:o.verifiedAt,total:o.total,tax:o.tax,developerRevenueInBuyerCurrency:o.developerRevenueInBuyerCurrency,lineTotal:o.lineTotal,lineTax:o.lineTax,buyerCountry:o.buyerCountry,taxInclusive:o.taxInclusive,refundEvent:o.refundEvent,partialRefundEvents:o.partialRefundEvents,settlementVerified:false});
+ const record=googlePlayFinancialRecord(proof);
  if(o.state==='REFUNDED'||o.state==='CANCELED')return {state:'reversed',record};
  if(o.state!=='PROCESSED'||!o.developerRevenueInBuyerCurrency)return {state:'review',record};
  const gross=nanos(o.total),net=nanos(o.developerRevenueInBuyerCurrency),tax=o.tax?nanos(o.tax):null,line=nanos(o.lineTotal);

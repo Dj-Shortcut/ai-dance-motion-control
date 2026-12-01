@@ -1,0 +1,8 @@
+<resources>
+    <string name="recast_detection_failed">Le service vidéo n’a détecté personne sur cette image de référence.</string>
+    <string name="recast_refine_reference">Ajuster la photo de référence</string>
+    <string name="recast_submitted_photo">Photo envoyée à RIG par l’application</string>
+    <string name="recast_saved_photo">Photo de référence conservée pour cette vidéo</string>
+    <string name="recast_reference_unchanged">Cette photo de référence a déjà été refusée. Ajustez le cadrage ou choisissez une autre image.</string>
+    <string name="recast_recovery_expired">Votre sélection enregistrée a expiré. Sélectionnez à nouveau vos fichiers.</string>
+</resources>

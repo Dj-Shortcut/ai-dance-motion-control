@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** Actual native controls + actual ViewModel/repository, with every HTTP call
  * intercepted in-process. No production account, deletion or video is used. */
 @RunWith(AndroidJUnit4::class)
-class RigAccountRequestsUiTest {
+class RigAccountRequestsUiTest : DutchRigUiTest() {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val jobId = "22222222-2222-4222-8222-222222222222"
     private val receiptId = "33333333-3333-4333-8333-333333333333"
@@ -146,7 +146,15 @@ class RigAccountRequestsUiTest {
                 compose.onNodeWithText("Aanmelden", substring = false).assertIsDisplayed()
                 compose.onNodeWithTag("rig-start-privacy").performScrollTo().performClick()
                 compose.waitUntil(5_000) { captured.get() != null }
-                assertEquals("https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/privacy", captured.get().dataString)
+                val privacyUrl = "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/privacy"
+                assertEquals("$privacyUrl?lang=nl", captured.get().dataString)
+                captured.set(null)
+                compose.onNodeWithText("Taal").performClick()
+                compose.onNodeWithText("English").performClick()
+                compose.onNodeWithText("Sign in").assertIsDisplayed()
+                compose.onNodeWithTag("rig-start-privacy").performScrollTo().performClick()
+                compose.waitUntil(5_000) { captured.get() != null }
+                assertEquals("$privacyUrl?lang=en", captured.get().dataString)
                 assertNull(fixture.store.session())
                 assertFalse(compose.activity.isFinishing)
             }

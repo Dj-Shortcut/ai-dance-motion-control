@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "rig",
+  "version": "0.3.0",
+  "description": "Prepare a RIG video brief, find the right studio for your account, and follow your video after you confirm its price.",
+  "homepage": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site",
+  "repository": "https://github.com/Dj-Shortcut/ai-dance-motion-control",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "apps": "./.app.json",
+      "interface": {
+        "displayName": "RIG",
+        "shortDescription": "Make a video with your photo and a reference clip.",
+        "developerName": "Andy Arijs",
+        "defaultPrompt": [
+          "Help me make a video from my photo and a dance clip.",
+          "Check the status of my last RIG video."
+        ]
+      }
+    }
+  }
+}

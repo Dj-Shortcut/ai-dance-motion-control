@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleNativeSiteLogin} from './native-sites-login.mjs';
 import {nativeApiPath,nativePath} from './native-api.mjs';
+import {sitesPath} from './sites-bridge-protocol.mjs';
 import {nativePkceChallenge,NATIVE_CALLBACK} from './native-auth.mjs';
 import {passkeyOrigin,nativeTransportEnvironment,configuredAndroidOrigin} from './native-passkey.mjs';
 const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',state='s'.repeat(43),challenge=await nativePkceChallenge('v'.repeat(43)),query='?flow=app-link-v1&challenge='+challenge+'&state='+state;
@@ -30,6 +31,14 @@ test('native path mapping has no financial administration, Mollie, callback or a
  assert.equal(nativePath('/api/native/auth/exchange','POST'),true);assert.equal(nativePath('/api/native/auth/logout','POST'),true);assert.equal(nativePath('/api/native/auth/exchange?redirect=bad','POST'),false);
  for(const path of ['/api/native/payments/create','/api/native/owner/finance','/api/native/owner/users','/api/native/internal/account-activity','/api/native/chatgpt/quote-approvals','/api/native/session?userId=other','/api/native/owner/security/registration/options','/api/native/../../owner/finance'])assert.equal(nativeApiPath(path,'POST'),null,path);
  assert.equal(nativeApiPath('/api/native/session','GET'),'/api/session');assert.equal(nativeApiPath('/api/native/owner/security','GET'),'/api/owner/security');assert.equal(nativeApiPath('/api/native/owner/security/verification/options','POST'),'/api/owner/security/verification/options');
+ const pairPath='/api/video-config?referencePair=1';
+ const nativePair='/api/native/video-config?referencePair=1';
+ assert.equal(sitesPath(pairPath,'GET'),true);
+ assert.equal(nativeApiPath(nativePair,'GET'),pairPath);
+ for(const [suffix,method] of [['','POST'],['&unexpected=1','GET'],['&referencePair=1','GET']]){
+  assert.equal(sitesPath(pairPath+suffix,method),false);
+  assert.equal(nativeApiPath(nativePair+suffix,method),null);
+ }
  const intent='/api/native/generation-intents/rigchatgpt_12345678-1234-4123-8123-123456789abc/reconcile';assert.equal(nativeApiPath(intent,'POST'),intent.replace('/api/native/','/api/'));assert.equal(nativeApiPath(intent+'?userId=other','POST'),null);assert.equal(nativeApiPath(intent,'GET'),null);
 });
 

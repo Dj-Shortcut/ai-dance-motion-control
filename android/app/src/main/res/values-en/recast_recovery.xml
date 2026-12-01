@@ -1,0 +1,8 @@
+<resources>
+    <string name="recast_detection_failed">The video service did not detect a person in this reference image.</string>
+    <string name="recast_refine_reference">Adjust reference photo</string>
+    <string name="recast_submitted_photo">Photo the app uploaded to RIG</string>
+    <string name="recast_saved_photo">Saved reference photo for this video</string>
+    <string name="recast_reference_unchanged">This reference photo was already rejected. Adjust the crop or choose a different image or frame.</string>
+    <string name="recast_recovery_expired">Your saved selection has expired. Please select your files again.</string>
+</resources>

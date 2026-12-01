@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rig_sign_in">Se connecter</string>
+    <string name="rig_account">Compte</string>
+    <string name="rig_sign_out">Se déconnecter</string>
+    <string name="rig_close">Fermer</string>
+    <string name="rig_cancel">Annuler</string>
+    <string name="rig_back">Retour</string>
+    <string name="rig_history">Mes vidéos</string>
+    <string name="rig_use_test_code">Utiliser un code de test</string>
+    <string name="rig_test_credit">Crédit de test</string>
+    <string name="rig_test_code">Code de test RIG</string>
+    <string name="rig_test_instructions">Vous avez reçu un code de test RIG ? Collez-le ici pour obtenir votre crédit de test unique de 5 €.</string>
+    <string name="rig_price_notice">Vous voyez le prix avant chaque vidéo et choisissez comment utiliser votre crédit.</string>
+    <string name="rig_test_success">Votre crédit de test a été ajouté. Votre solde actuel s’affiche en haut.</string>
+    <string name="rig_check_balance">Vérifier le solde</string>
+    <string name="rig_redeem_credit">Activer le crédit de test</string>
+    <string name="rig_wallet">Crédit RIG</string>
+    <string name="rig_account_title">Votre compte RIG</string>
+    <string name="rig_privacy_settings">Confidentialité et données</string>
+    <string name="rig_make_video">Créer une vidéo</string>
+    <string name="rig_continue_flow">Continuer</string>
+    <string name="rig_check_status">Vérifier le statut</string>
+    <string name="rig_sign_in_quote">Se connecter pour voir le prix</string>
+    <string name="rig_view_price">Voir le prix</string>
+    <string name="rig_another_video">Créer une autre vidéo</string>
+    <string name="rig_intro_title">Animez votre photo.</string>
+    <string name="rig_intro_body">Choisissez votre image et une vidéo de référence. Vous décidez du résultat.</string>
+    <string name="rig_price_intro">Le prix est fixé avant votre confirmation.</string>
+    <string name="rig_choose_image">Choisissez votre image.</string>
+    <string name="rig_image_help">Une photo ou votre moment préféré dans votre propre vidéo.</string>
+    <string name="rig_save">Enregistrer</string>
+    <string name="rig_share">Partager</string>
+    <string name="rig_report">Signaler un contenu</string>
+    <string name="rig_language">Langue</string>
+    <string name="rig_system_language">Langue de l’appareil</string>
+    <string name="rig_your_image">Votre image</string>
+    <string name="rig_motion">Mouvement</string>
+    <string name="rig_your_video">Votre vidéo</string>
+    <string name="rig_reference_video">Vidéo de référence</string>
+    <string name="rig_privacy">Confidentialité</string>
+    <string name="rig_recast_reference">Votre photo de référence pour Recast</string>
+    <string name="rig_selected_crop">Recadrage sélectionné</string>
+</resources>

@@ -30,7 +30,7 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
-class VideoPlacementLoginTest {
+class VideoPlacementLoginTest : DutchRigUiTest() {
     @get:Rule val compose = createComposeRule()
     private val prompt = "Behoud de scène uit mijn video."
 
@@ -131,6 +131,7 @@ class VideoPlacementLoginTest {
                 val video = File(directory, "voorbeeld.mp4")
                 instrumentation.context.assets.open("native-media-fixture.mp4").use { input -> video.outputStream().use { input.copyTo(it) } }
 
+                fixture.onMain { fixture.model.quality("pro") } // Resume the legacy motion flow.
                 compose.setContent {
                     RigApp(fixture.model, onLogin = { fixture.model.beginLogin() },
                         onConfirm = { fail("No generation may start") }, onRegister = { fail("No registration may start") },

@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {JSDOM} from 'jsdom';import {enableVideoIfAvailable} from './frontend/multiuser/video-capability.mjs';
 function fixture(result){const dom=new JSDOM('<p id="videoAvailabilityNote">nog niet beschikbaar</p>');let active=true,loaded=0,events=0,requested=[];dom.window.document.addEventListener('rig-video-availability',()=>events++);const binding={isActive:()=>active,request:async(path)=>{requested.push(path);return result instanceof Response?result.clone():result}};return {dom,binding,loadScript:async name=>{assert.equal(name,'generation-ui.js');loaded++},stop:()=>{active=false},loaded:()=>loaded,events:()=>events,requested};}
 test('video UI remains disabled for missing, malformed, rejected or inactive capability',async()=>{for(const result of [new Response(null,{status:404}),Response.json({enabled:false}),Response.json({enabled:'true'}),new Response('not json')]){const f=fixture(result);assert.equal(await enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript}),false);assert.equal(f.loaded(),0);assert.notEqual(f.dom.window.rigVideoEnabled,true);assert.equal(f.events(),0);f.dom.window.close()}});
-test('only a confirmed active account loads generation and clearly states real fal cost',async()=>{const f=fixture(Response.json({enabled:true}));assert.equal(await enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript}),true);assert.deepEqual(f.requested,['/api/video-config']);assert.equal(f.loaded(),1);assert.equal(f.events(),1);assert.equal(f.dom.window.rigVideoEnabled,true);assert.match(f.dom.window.document.getElementById('videoAvailabilityNote').textContent,/echt fal-tegoed/);f.dom.window.close()});
+test('an explicitly identified private test owner sees the real provider cost',async()=>{const f=fixture(Response.json({enabled:true,funding:'owner'}));assert.equal(await enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript}),true);assert.deepEqual(f.requested,['/api/video-config?referencePair=1']);assert.equal(f.loaded(),1);assert.equal(f.events(),1);assert.equal(f.dom.window.rigVideoEnabled,true);assert.match(f.dom.window.document.getElementById('videoAvailabilityNote').textContent,/echt fal-tegoed/);f.dom.window.close()});
 test('session loss while capability or script loads never enables video',async()=>{let finish;const f=fixture(null);f.binding.request=()=>new Promise(resolve=>{finish=resolve});const p=enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript});f.stop();finish(Response.json({enabled:true}));assert.equal(await p,false);assert.equal(f.loaded(),0);assert.notEqual(f.dom.window.rigVideoEnabled,true);f.dom.window.close();const g=fixture(Response.json({enabled:true}));assert.equal(await enableVideoIfAvailable({binding:g.binding,window:g.dom.window,document:g.dom.window.document,loadScript:async()=>g.stop()}),false);assert.notEqual(g.dom.window.rigVideoEnabled,true);g.dom.window.close()});
 test('network or script failures leave generation disabled',async()=>{const f=fixture(null);f.binding.request=async()=>{throw Error('network')};assert.equal(await enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript}),false);assert.equal(f.loaded(),0);f.dom.window.close();const g=fixture(Response.json({enabled:true}));assert.equal(await enableVideoIfAvailable({binding:g.binding,window:g.dom.window,document:g.dom.window.document,loadScript:async()=>{throw Error('script')}}),false);assert.notEqual(g.dom.window.rigVideoEnabled,true);g.dom.window.close()});
 
@@ -55,5 +55,28 @@ test('an exhausted invitation loads recovery directly and malformed limits never
  const exhausted=fixture(Response.json(boundedConfig({...boundedInvitation,remainingAttempts:0})));try{assert.equal(await enableVideoIfAvailable({binding:exhausted.binding,window:exhausted.dom.window,document:exhausted.dom.window.document,loadScript:exhausted.loadScript}),false);assert.equal(exhausted.loaded(),1);}finally{exhausted.dom.window.close()}
  for(const limits of [null,{...boundedInvitation,version:'future'},{...boundedInvitation,remainingAttempts:-1},{...boundedInvitation,remainingAttempts:3},{...boundedInvitation,remainingAttempts:'2'},{...boundedInvitation,maxDurationSeconds:30},{...boundedInvitation,referenceImages:2},{...boundedInvitation,orientation:'video'}]){
   const f=fixture(Response.json(boundedConfig(limits)));try{assert.equal(await enableVideoIfAvailable({binding:f.binding,window:f.dom.window,document:f.dom.window.document,loadScript:f.loadScript}),false);assert.equal(f.loaded(),0);assert.equal(f.dom.window.rigVideoInvitationLimits,null);}finally{f.dom.window.close()}
+ }
+});
+
+test('the signed-in prompt Site can recover existing jobs when capabilities are offline',async()=>{
+ const f=fixture(new Response(null,{status:503}));
+ try{
+  const window=f.dom.window;window.rigRequirePromptEdit=true;
+  assert.equal(await enableVideoIfAvailable({binding:f.binding,window,document:window.document,loadScript:f.loadScript}),false);
+  assert.equal(f.loaded(),1);
+  assert.equal(window.rigVideoEnabled,false);
+  assert.deepEqual(window.rigVideoQualities,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('an omitted or unknown funding type cannot turn a legacy tester into an owner',async()=>{
+ for(const config of [{enabled:true},{enabled:true,funding:'future'}]){
+  const f=fixture(Response.json(config)),w=f.dom.window;
+  try{
+   w.rigVideoFunding='owner';
+   assert.equal(await enableVideoIfAvailable({binding:f.binding,window:w,document:w.document,loadScript:f.loadScript}),true);
+   assert.equal(w.rigVideoFunding,null);
+   assert.doesNotMatch(w.document.getElementById('videoAvailabilityNote').textContent,/\bfal\b|usd|\$/i);
+  }finally{w.close();}
  }
 });
