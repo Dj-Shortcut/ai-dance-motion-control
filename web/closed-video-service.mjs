@@ -18,7 +18,7 @@ import {getFalPricePreflight,recastPricePerSecond} from './price-preflight.mjs';
 import {RECAST_QUALITY,RECAST_MODEL,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-contract.mjs';
 import {createSponsoredInvitationStore} from './sponsored-invitation.mjs';
 import {r2InputsConfig} from './rig-r2-inputs.mjs';
-import {loadProfitPolicy,retailPriceCents,validProfitSnapshot,profitable} from './profit-policy.mjs';
+import {loadProfitPolicy,retailPriceCents,RetailPriceLimitError,validProfitSnapshot,profitable} from './profit-policy.mjs';
 import {invitationRenderLimits,validInvitationRenderContract,validInvitationEstimate,invitationPolicyPermitted} from './invitation-render-budget.mjs';
 const id=/^[A-Za-z0-9_-]{1,100}$/;
 const version=/^[A-Za-z0-9_.-]{1,40}$/;
@@ -68,6 +68,19 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){
   }
   try{const state=await createSponsoredInvitationStore(env.DB).eligibility(trustedUserId);return state.state==='eligible'&&state.remainingCents>=priceCents}catch{return false}
  }
+ async function retailPrice(quality,durationSeconds,providerEstimateUsdMicros){
+  if(quality===RECAST_QUALITY&&!recastAvailable)throw Error('Recast unavailable');
+  const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT||quality===REFERENCE_PAIR)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
+  return retailPriceCents(await loadProfitPolicy(env.DB),{quality,billedSeconds:Math.ceil(durationSeconds),rateCents:rate,providerEstimateUsdMicros,
+   fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
+ }
+ // Can this account be quoted this model at this estimate? Only the two limit
+ // refusals rule a model out. Any other failure (for example a price policy that
+ // cannot be read) leaves the choice as it was and surfaces at the quote itself.
+ async function withinAccountLimits(durationSeconds,estimateUsdMicros){
+  try{checkProviderLimit(estimateUsdMicros);await retailPrice(REFERENCE_PAIR,durationSeconds,estimateUsdMicros);return true;}
+  catch(error){return !(error instanceof RetailPriceLimitError||error?.code==='provider_limit_exceeded');}
+ }
  return {
  seedanceReviewedHashes,
  async quoteCurrent(quote){
@@ -75,12 +88,7 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){
   if(env.RIG_MODE==='live'&&await invitationRenderLimits(env.DB,trustedUserId)&&(!invitationPolicyPermitted(policy)||!validInvitationRenderContract(quote)))return false;
   return validProfitSnapshot(snapshot,{policy,fundingKind:quote?.fundingKind,retailPriceCents:quote?.priceCents,providerEstimateUsdMicros:quote?.input?.providerEstimateUsdMicros})&&profitable(snapshot);
  },
- async retailPrice(quality,durationSeconds,providerEstimateUsdMicros){
-  if(quality===RECAST_QUALITY&&!recastAvailable)throw Error('Recast unavailable');
-  const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT||quality===REFERENCE_PAIR)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
-  return retailPriceCents(await loadProfitPolicy(env.DB),{quality,billedSeconds:Math.ceil(durationSeconds),rateCents:rate,providerEstimateUsdMicros,
-   fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
- },
+ retailPrice,
  limitMessage:accessMode==='sponsored'?'Je gratis testtegoed is hiervoor niet voldoende. Kies een kortere video of Standaard.':productionFundingKind(productionContext,trustedUserId)==='owner-provider'?'Deze video valt buiten de ingestelde videolimiet of je account wordt gecontroleerd.':'Je beschikbare RIG-tegoed is hiervoor niet voldoende of je account wordt gecontroleerd.',
  quoteAvailability:availability,
  async permits(request){return await availability(request)===true;},
@@ -93,7 +101,9 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){
    return [model,estimateReferenceModel(model,preflight,request.durationSeconds,request.sources,seedanceReviewedHashes)];
   }));
   const prices=Object.fromEntries(offers.filter(offer=>offer.status==='fulfilled').map(offer=>offer.value));
-  const selected=selectReferenceModel({...inputs,prices});
+  const within=new Map();
+  for(const [model,estimate] of Object.entries(prices))within.set(model,await withinAccountLimits(request.durationSeconds,estimate));
+  const selected=selectReferenceModel({...inputs,prices,sellable:model=>within.get(model)===true});
   checkProviderLimit(selected.estimateUsdMicros);
   return {model:selected.model,estimateUsdMicros:selected.estimateUsdMicros,audit:{
    intent:selected.intent,reason:selected.selectionReason,evidenceId:selected.evidenceId,qualityRank:selected.qualityRank,

@@ -1043,6 +1043,46 @@ test('unchanged photo inputs select different reference models when the prompt c
  }finally{await f.mf.dispose()}
 });
 
+test('a customer whose price ceiling excludes the best reference model is quoted the best model that fits, at its own price',async()=>{
+ const f=await fixture({pairInputs:true,resultSeconds:4});
+ try{
+  await seedVerifiedPaidCredit(f.db,ALICE,1200);
+  const bytes=pairMedia(f,['image','image']),sources=[];
+  const hashes=await Promise.all(bytes.map(async input=>Buffer.from(await crypto.subtle.digest('SHA-256',input)).toString('hex')));
+  for(const image of bytes)sources.push({kind:'image',id:await f.source('image',ALICE,image)});
+  const flags={RIG_REFERENCE_PAIR_ENABLED:'yes',RIG_SEEDANCE_REVIEWED_MEDIA_SHA256:hashes.join(',')};
+  // With room under the ceiling the better-ranked model is still chosen.
+  const roomy=await pricedPair(f,await f.service(ALICE,{...flags,RIG_CLOSED_VIDEO_MAX_CENTS:'1200'}),sources,paintedCharacterPrompt,4);
+  assert.equal(roomy.model,SEEDANCE_REFERENCE);assert.ok(roomy.quote.priceCents>800);
+  // At the EUR 8 ceiling that model cannot be sold with margin. The request is
+  // not refused: the lower-ranked model that fits is quoted instead.
+  const tight=await f.service(ALICE,{...flags,RIG_CLOSED_VIDEO_MAX_CENTS:'800'});
+  const fitted=await pricedPair(f,tight,sources,paintedCharacterPrompt,4);
+  assert.equal(fitted.model,KLING_REFERENCE);
+  assert.equal(fitted.input.providerEstimateUsdMicros,4*235000);
+  assert.ok(fitted.quote.priceCents<=800&&fitted.quote.priceCents<roomy.quote.priceCents);
+  assert.notEqual(fitted.quote.modelLabel,roomy.quote.modelLabel);
+  const audit=fitted.input.modelSelection;
+  assert.deepEqual(audit.candidates.map(record=>record.model).sort(),[KLING_REFERENCE,SEEDANCE_REFERENCE].sort());
+  const [kept,passed]=[KLING_REFERENCE,SEEDANCE_REFERENCE].map(id=>audit.candidates.find(record=>record.model===id));
+  assert.ok(passed.qualityRank>kept.qualityRank,'the audit still shows which model ranked higher');
+  assert.equal(passed.estimateUsdMicros,4*1170000);assert.equal(audit.qualityRank,kept.qualityRank);
+  assert.ok(['specialist-motion','scene-replacement','comparative-quality','price-among-suitable','compatible-inputs'].includes(audit.reason));
+  // A ceiling nothing fits under is still the fragment-limit refusal, with no quote.
+  const quotes=await f.db.prepare('SELECT COUNT(*) AS n FROM rig_generation_quotes').first('n');
+  const none=await f.call(await f.service(ALICE,{...flags,RIG_CLOSED_VIDEO_MAX_CENTS:'150'}),'/api/generation-quotes',{quality:REFERENCE_PAIR,sources,prompt:paintedCharacterPrompt,durationSeconds:4,transferPolicy:pairConsent});
+  assert.equal(none.status,400);assert.equal((await none.json()).code,'provider_limit_exceeded');
+  assert.equal(await f.db.prepare('SELECT COUNT(*) AS n FROM rig_generation_quotes').first('n'),quotes);
+  // The fitted quote is dispatched to the model it was priced for.
+  const accepted=await f.call(tight,'/api/generations',{quoteId:fitted.quote.id,idempotencyKey:'pair-fitted-under-ceiling',transferConsent:pairConsent});
+  assert.equal(accepted.status,202,await accepted.clone().text());
+  assert.equal(f.queueInputs[0].endpoint,'/'+KLING_REFERENCE);
+  const queued=await accepted.json();
+  assert.equal((await(await f.call(tight,'/api/generations/'+queued.id)).json()).state,'completed');
+  assert.equal(await f.balance(),1200-fitted.quote.priceCents);assert.equal(f.stats().dispatches,1);
+ }finally{await f.mf.dispose()}
+});
+
 test('revoking either inspected file before confirmation prevents any Seedance transfer or debit',async()=>{
  const f=await fixture({pairInputs:true});
  try{

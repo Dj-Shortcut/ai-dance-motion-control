@@ -295,15 +295,36 @@ export function referenceModelCandidates({prompt, sources, durationSeconds, scen
   return {intent, ...(roles ? {roles} : {}), candidates};
 }
 
-export function selectReferenceModel({prompt, sources, durationSeconds, prices, sceneEditors, seedanceReviewedHashes}) {
+// `sellable(model, estimateUsdMicros)` is the caller's account-specific ceiling:
+// the provider cost limit and, for a customer, a retail price with margin that
+// fits the per-video cap. The best suitable tier is tried first. Only when none
+// of its models can be sold to this account does the next tier get a turn, so a
+// customer is offered a model that fits instead of a refusal. With nothing
+// sellable the original best choice is returned and the caller's own limit
+// check reports it, exactly as before.
+export function selectReferenceModel({prompt, sources, durationSeconds, prices, sceneEditors, seedanceReviewedHashes, sellable}) {
+  if (sellable !== undefined && typeof sellable !== 'function') throw TypeError('Invalid sellable check');
   const {intent, candidates} = referenceModelCandidates({prompt, sources, durationSeconds, sceneEditors, seedanceReviewedHashes});
-  const best = Math.max(...candidates.map(candidate => candidate.qualityRank));
-  const comparable = candidates.filter(candidate => candidate.qualityRank === best);
-  const offers = comparable.map(candidate => {
+  const priced = candidate => {
     const price = prices && Object.hasOwn(prices, candidate.model) ? prices[candidate.model] : null;
-    if (!Number.isSafeInteger(price) || price <= 0) throw error('reference_model_pricing_unavailable');
-    return {...candidate, intent, estimateUsdMicros: price};
+    return Number.isSafeInteger(price) && price > 0 ? {...candidate, intent, estimateUsdMicros: price} : null;
+  };
+  const ranks = [...new Set(candidates.map(candidate => candidate.qualityRank))].sort((a, b) => b - a);
+  // An unknown price in the best tier still blocks the quote: a temporary price
+  // outage must not silently downgrade the request.
+  const best = candidates.filter(candidate => candidate.qualityRank === ranks[0]).map(candidate => {
+    const offer = priced(candidate);
+    if (!offer) throw error('reference_model_pricing_unavailable');
+    return offer;
   });
+  let offers = best;
+  if (sellable) {
+    for (const rank of ranks) {
+      const tier = rank === ranks[0] ? best : candidates.filter(candidate => candidate.qualityRank === rank).map(priced).filter(Boolean);
+      const within = tier.filter(offer => sellable(offer.model, offer.estimateUsdMicros) === true);
+      if (within.length) { offers = within; break; }
+    }
+  }
   const chosen = offers.sort((a, b) => a.estimateUsdMicros - b.estimateUsdMicros || a.model.localeCompare(b.model))[0];
   let selectionReason = offers.length > 1 ? 'price-among-suitable' : 'compatible-inputs';
   if (chosen.evidenceId === 'source-video-edit' || chosen.evidenceId === 'source-person-recast') selectionReason = 'scene-replacement';
