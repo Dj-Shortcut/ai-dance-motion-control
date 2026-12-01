@@ -10,7 +10,7 @@ export {connectorAuthorizationRequest} from './connector-oauth.mjs';
 const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const copy={
  nl:{
-  title:'Koppelen met Claude',signin:'Meld je aan bij RIG',signinHelp:'Gebruik het account waarmee je RIG al gebruikt. Daarna kies je of je Claude toegang geeft.',withChatGPT:'Inloggen met ChatGPT',
+  title:'Koppelen met Claude',signin:'Meld je aan bij RIG',signinHelp:'Gebruik het account waarmee je RIG al gebruikt. Daarna kies je of je Claude toegang geeft.',withChatGPT:'Aanmelden',
   heading:'RIG koppelen met Claude',can:'Claude kan je RIG-tegoed bekijken, zien wat RIG voor je kan maken en de status van je eigen video’s opvragen.',cannot:'Claude kan niets kopen, geen prijs bevestigen en geen video starten. Dat doe je zelf in RIG Studio.',
   hosted:'Na je keuze ga je terug naar Claude op {host}.',local:'Na je keuze ga je terug naar een programma op deze computer ({host}). Ga alleen door als je dit zelf vanuit Claude Code hebt gestart.',
   allow:'Toegang geven',cancel:'Annuleren',accountReference:'Accountreferentie',
@@ -18,7 +18,7 @@ const copy={
   failed:'Koppelen is niet gelukt',retry:'Start de koppeling opnieuw vanuit Claude.',unavailable:'Even niet beschikbaar',retryLater:'Probeer het straks opnieuw vanuit Claude.',tooMany:'Te veel pogingen',wait:'Wacht even en probeer het daarna opnieuw vanuit Claude.',notFound:'Deze pagina is niet beschikbaar',
  },
  en:{
-  title:'Connect to Claude',signin:'Sign in to RIG',signinHelp:'Use the account you already use for RIG. You then choose whether to give Claude access.',withChatGPT:'Sign in with ChatGPT',
+  title:'Connect to Claude',signin:'Sign in to RIG',signinHelp:'Use the account you already use for RIG. You then choose whether to give Claude access.',withChatGPT:'Sign in',
   heading:'Connect RIG to Claude',can:'Claude can view your RIG credit, see what RIG can make for you and check the status of your own videos.',cannot:'Claude cannot buy anything, confirm a price or start a video. You do that yourself in RIG Studio.',
   hosted:'After you choose, you return to Claude on {host}.',local:'After you choose, you return to a program on this computer ({host}). Only continue if you started this yourself from Claude Code.',
   allow:'Give access',cancel:'Cancel',accountReference:'Account reference',
@@ -26,7 +26,7 @@ const copy={
   failed:'Connecting did not work',retry:'Start connecting again from Claude.',unavailable:'Unavailable for a moment',retryLater:'Try again later from Claude.',tooMany:'Too many attempts',wait:'Wait a moment, then try again from Claude.',notFound:'This page is not available',
  },
  fr:{
-  title:'Connecter à Claude',signin:'Connectez-vous à RIG',signinHelp:'Utilisez le compte que vous utilisez déjà pour RIG. Vous choisissez ensuite de donner accès à Claude.',withChatGPT:'Se connecter avec ChatGPT',
+  title:'Connecter à Claude',signin:'Connectez-vous à RIG',signinHelp:'Utilisez le compte que vous utilisez déjà pour RIG. Vous choisissez ensuite de donner accès à Claude.',withChatGPT:'Se connecter',
   heading:'Connecter RIG à Claude',can:'Claude peut consulter votre crédit RIG, voir ce que RIG peut créer pour vous et suivre l’état de vos propres vidéos.',cannot:'Claude ne peut rien acheter, ni confirmer un prix, ni lancer une vidéo. Vous le faites vous-même dans RIG Studio.',
   hosted:'Après votre choix, vous revenez à Claude sur {host}.',local:'Après votre choix, vous revenez à un programme sur cet ordinateur ({host}). Continuez uniquement si vous avez lancé cette connexion vous-même depuis Claude Code.',
   allow:'Donner l’accès',cancel:'Annuler',accountReference:'Référence du compte',

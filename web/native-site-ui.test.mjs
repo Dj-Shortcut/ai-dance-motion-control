@@ -149,7 +149,7 @@ test('native explicit logout clears only the current account persisted trial slo
 test('native visitor can sign in without loading the studio or requiring Google',async()=>{
  const {dom,w,d}=page();let loaded=0;
  const app=await startNativeSiteApp({window:w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>{loaded++;}});
- try{assert.equal(loaded,0);assert.equal(d.getElementById('authLogin').hidden,false);assert.equal(d.getElementById('rigStudio').hidden,true);assert.match(d.getElementById('authLogin').textContent,/ChatGPT/);}finally{app.dispose();dom.window.close();}
+ try{assert.equal(loaded,0);assert.equal(d.getElementById('authLogin').hidden,false);assert.equal(d.getElementById('rigStudio').hidden,true);assert.equal(d.getElementById('authLogin').textContent,'Aanmelden');}finally{app.dispose();dom.window.close();}
 });
 test('customers offered only editing can open it after selecting a photo, without a create button',async()=>{
  const {dom,w,d}=page(),calls=[];
@@ -398,9 +398,9 @@ test('account references remain absent while signed out and ignore caller-suppli
 
 test('a signed-out visitor can start each configured direct login from the first screen',async()=>{
  for(const [lang,chatgpt,google,apple,methods] of [
-  ['nl','Inloggen met ChatGPT','Inloggen met Google','Inloggen met Apple','Aanmeldmethoden'],
-  ['en','Sign in with ChatGPT','Sign in with Google','Sign in with Apple','Sign-in methods'],
-  ['fr','Se connecter avec ChatGPT','Se connecter avec Google','Se connecter avec Apple','Modes de connexion']
+  ['nl','Aanmelden','Inloggen met Google','Inloggen met Apple','Aanmeldmethoden'],
+  ['en','Sign in','Sign in with Google','Sign in with Apple','Sign-in methods'],
+  ['fr','Se connecter','Se connecter avec Google','Se connecter avec Apple','Modes de connexion']
  ]){
   for(const providers of [['google'],['apple'],['google','apple']]){
    const android=lang==='fr',path=android?'/android/':'/';

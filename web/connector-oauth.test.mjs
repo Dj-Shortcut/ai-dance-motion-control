@@ -27,7 +27,7 @@ test('only Claude callbacks and loopback redirects of the matching client can re
 
 test('the consent page keeps the transaction through platform login and requires explicit same-origin consent',async()=>{
  const anonymous=await handleConnectorSiteLogin(req('/connect/authorize'+query),env,{context:async()=>null,readBytes}),html=await anonymous.text();
- assert.equal(anonymous.status,200);assert.match(html,/Inloggen met ChatGPT/);assert.ok(html.includes(encodeURIComponent('/connect/authorize'+query)));assert.equal(anonymous.headers.get('cache-control'),'private, no-store');assert.match(anonymous.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+ assert.equal(anonymous.status,200);assert.match(html,/>Aanmelden<\/a>/);assert.doesNotMatch(html,/met ChatGPT/);assert.ok(html.includes(encodeURIComponent('/connect/authorize'+query)));assert.equal(anonymous.headers.get('cache-control'),'private, no-store');assert.match(anonymous.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  const calls=[],context=async()=>({userId:USER,session:{mode:'live'},request:async(path,options)=>{calls.push({path,options});return Response.json({code:'c'.repeat(43),expiresAt:Date.now()+300000},{status:201});}});
  const consent=await handleConnectorSiteLogin(req('/connect/authorize'+query),env,{context,readBytes}),page=await consent.text();
  assert.match(page,/RIG koppelen met Claude/);assert.match(page,/niets kopen/);assert.match(page,/claude\.ai/);assert.match(page,/RIG-12345678-1234-4123-8123-123456789ABC/);assert.equal(calls.length,0,'showing the page issues nothing');

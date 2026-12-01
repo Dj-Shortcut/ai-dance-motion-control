@@ -63,7 +63,7 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
  const returnPath=googlePlay?'/android/':'/';
  const confirmLogout=Boolean(direct || el('rigPilotSignout'));
  const logoutRoute=confirmLogout?'/auth/signout':'/signout-with-chatgpt';
- const login=anchor('authLogin','/signin-with-chatgpt?return_to='+encodeURIComponent(returnPath),copy.signIn+' ChatGPT');
+ const login=anchor('authLogin','/signin-with-chatgpt?return_to='+encodeURIComponent(returnPath),copy.hosted);
  const logout=anchor('authLogout',logoutRoute+(googlePlay?'?return_to=%2Fandroid%2F':''),copy.signOut);
  auth??=createNativeSiteAuth({browser,fetchImpl:browser.fetch.bind(browser)});
  loadScript??=(name=>new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=`/multiuser/${name}`;script.onload=resolve;script.onerror=reject;document.body.appendChild(script);}));

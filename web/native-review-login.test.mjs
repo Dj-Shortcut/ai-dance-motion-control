@@ -25,7 +25,7 @@ test('the review form is a secondary closed disclosure only after actual private
  assert.equal(response.status,200);assert.equal(response.headers.get('referrer-policy'),'same-origin');
  assert.equal(response.headers.get('cache-control'),'private, no-store');
  assert.match(response.headers.get('content-security-policy'),/form-action 'self'/);
- assert.ok(html.indexOf('Inloggen met ChatGPT')<html.indexOf('<summary>Google Play review</summary>'));
+ assert.ok(html.indexOf('>Aanmelden</a>')<html.indexOf('<summary>Google Play review</summary>'));
  assert.match(html,/<details class="review-signin" lang="en">/);assert.doesNotMatch(html,/<details[^>]*\bopen(?:[\s=>])/);
  assert.match(html,/<form method="post" action="\/native\/review-authorize">/);
  for(const [name,value]of flow())assert.ok(html.includes('name="'+name+'" value="'+value+'"'));
@@ -46,7 +46,7 @@ for(const [name,reply]of [
  ['offline',()=>{throw Error('offline');}]
 ])test(`review ${name} leaves the existing real ChatGPT sign-in usable without an inert review control`,async()=>{
  const response=await run(get(),reply),html=await response.text();
- assert.equal(response.status,200);assert.match(html,/Inloggen met ChatGPT/);
+ assert.equal(response.status,200);assert.match(html,/>Aanmelden<\/a>/);
  assert.doesNotMatch(html,/Google Play review|review-authorize|private detail/);
 });
 
@@ -66,7 +66,7 @@ for(const review of [false,true])test(`an account-check outage preserves one exp
   assert.equal(actions.length,1);assert.equal(actions[0].textContent,'Opnieuw controleren');assert.equal(actions[0].href,original.url);
   assert.equal(document.querySelector('.review-signin')!==null,review);
   if(review){assert.equal(document.querySelector('.review-signin').open,false);assert.equal(document.querySelector('form').getAttribute('action'),'/native/review-authorize');}
-  assert.doesNotMatch(html,/Inloggen met ChatGPT|signin-with-chatgpt|Doorgaan op je telefoon|http-equiv|<script|native\/callback/);
+  assert.doesNotMatch(html,/>Aanmelden<\/a>|signin-with-chatgpt|Doorgaan op je telefoon|http-equiv|<script|native\/callback/i);
   assert.ok(!html.includes(privateError));assert.equal(document.querySelector('.account-reference'),null);
  }finally{dom.window.close();}
 });
@@ -105,7 +105,7 @@ test('an expired ChatGPT session is treated as anonymous only after the explicit
  const expired=await run(retry,fetchImpl,context),dom=new JSDOM(await expired.text(),{url:retry.url});
  try{
   assert.equal(checks,2);assert.equal(expired.status,200);
-  const links=[...dom.window.document.querySelectorAll('a')];assert.equal(links.length,1);assert.equal(links[0].textContent,'Inloggen met ChatGPT');
+  const links=[...dom.window.document.querySelectorAll('a')];assert.equal(links.length,1);assert.equal(links[0].textContent,'Aanmelden');
   const signin=new URL(links[0].href);assert.equal(signin.origin,SITE);assert.equal(signin.pathname,'/signin-with-chatgpt');
   assert.equal(signin.searchParams.get('return_to'),new URL(original.url).pathname+new URL(original.url).search);
   assert.equal(dom.window.document.querySelector('form'),null);assert.doesNotMatch(dom.window.document.body.textContent,/Doorgaan op je telefoon|Accountreferentie/);

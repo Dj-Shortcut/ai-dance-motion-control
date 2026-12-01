@@ -560,7 +560,7 @@
       link.textContent = text;
       return link;
     }
-    const login = anchor("authLogin", "/signin-with-chatgpt?return_to=%2F", "Inloggen met ChatGPT"), logout = anchor("authLogout", "/signout-with-chatgpt", "Afmelden");
+    const login = anchor("authLogin", "/signin-with-chatgpt?return_to=%2F", "Aanmelden"), logout = anchor("authLogout", "/signout-with-chatgpt", "Afmelden");
     auth ??= createNativeSiteAuth({ browser, fetchImpl: browser.fetch.bind(browser) });
     loadScript ??= ((name) => new Promise((resolve, reject) => {
       const script = document.createElement("script");
