@@ -92,6 +92,23 @@ class LocalizedServerMessagesTest {
         }
     }
 
+    @Test fun dailyAndCreditPreparationRefusalsAreLocalizedAndTheOlderRefusalStillIs() {
+        val refusals = mapOf(
+            "De daglimiet voor bestandsvoorbereiding is bereikt. Probeer het morgen opnieuw of neem contact op via Hulp." to mapOf(
+                "en" to "You’ve reached the daily file preparation limit. Try again tomorrow or contact support through Help.",
+                "fr" to "La limite quotidienne de préparation de fichiers est atteinte. Réessayez demain ou contactez le support depuis la rubrique d’aide."),
+            "De ruimte voor bestandsvoorbereiding bij je tegoed is opgebruikt. Wachten helpt niet: neem contact op via Hulp." to mapOf(
+                "en" to "The file preparation allowance for your credit is used up. Waiting won’t help: contact support through Help.",
+                "fr" to "L’espace de préparation de fichiers lié à votre crédit est épuisé. Attendre ne sert à rien : contactez le support depuis la rubrique d’aide."),
+            "Je limiet voor bestandsvoorbereiding is bereikt. Probeer later opnieuw of neem contact op via Hulp." to mapOf(
+                "en" to "You’ve reached your file preparation limit. Try again later or contact support through Help.",
+                "fr" to "Vous avez atteint votre limite de préparation de fichiers. Réessayez plus tard ou contactez le support depuis la rubrique d’aide."))
+        for ((source, translated) in refusals) {
+            assertEquals(source, translateRigMessage(context("nl"), source))
+            for ((language, expected) in translated) assertEquals(expected, translateRigMessage(context(language), source))
+        }
+    }
+
     @Test fun settlementTextNeedsConfirmationForTheCorrectFundingSource() {
         val en = context("en")
         val fallbackId = R.string.screen_result_failed
