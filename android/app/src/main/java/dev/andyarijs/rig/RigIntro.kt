@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
 // Same colours and letter shape as res/values/colors.xml and drawable/ic_rig_mark.xml.
@@ -69,7 +71,11 @@ fun RigIntro(content: @Composable () -> Unit) {
     }
     var done by rememberSaveable { mutableStateOf(!motionAllowed) }
     Box(Modifier.fillMaxSize()) {
-        content()
+        // While the animation covers the app, taps do not reach it, so screen
+        // readers should not announce its controls either.
+        Box(if (done) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics { }) {
+            content()
+        }
         if (!done) RigIntroOverlay(onDone = { done = true })
     }
 }
@@ -104,9 +110,11 @@ private fun DrawScope.limb(x: Float, top: Float, joint: Float, end: Float, upper
 @Composable
 private fun RigIntroOverlay(onDone: () -> Unit) {
     val letter = remember { PathParser().parsePathString(LETTER).toPath() }
-    val time = remember { Animatable(0f) }
+    // Saved so that rotating the screen continues the animation instead of restarting it.
+    val time = rememberSaveable(saver = Saver({ it.value }, { Animatable(it) })) { Animatable(0f) }
     LaunchedEffect(Unit) {
-        time.animateTo(INTRO_MS, tween(INTRO_MS.toInt(), easing = LinearEasing))
+        val remaining = (INTRO_MS - time.value).coerceAtLeast(0f)
+        time.animateTo(INTRO_MS, tween(remaining.toInt(), easing = LinearEasing))
         onDone()
     }
     val ms = time.value
