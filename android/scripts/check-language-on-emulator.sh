@@ -38,6 +38,9 @@ def adb(*args):
 def launch():
     adb("shell", "am", "force-stop", package)
     adb("shell", "am", "start", "-W", "-n", f"{package}/.MainActivity")
+    # The opening animation covers the app for about three seconds and takes
+    # the first tap to skip itself. Let it finish so that taps reach the app.
+    time.sleep(4.5)
 
 def find(*labels):
     deadline = time.monotonic() + 40
