@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         handleCallback(intent)
-        setContent { RigApp(model, onLogin = {
+        setContent { RigIntro { RigApp(model, onLogin = {
             runCatching {
                 val tab = CustomTabsIntent.Builder().build()
                 tab.intent.putExtra(Browser.EXTRA_HEADERS, Bundle().apply {
@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
                 .onFailure { model.showError(it) }
         }, onConfirm = { lifecycleScope.launch { model.confirm(this@MainActivity) } },
             onRegister = { lifecycleScope.launch { model.register(this@MainActivity) } },
-            onPurchase = { id -> lifecycleScope.launch { model.purchase(this@MainActivity, id) } }) }
+            onPurchase = { id -> lifecycleScope.launch { model.purchase(this@MainActivity, id) } }) } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleCallback(intent) }
     override fun onResume() { super.onResume(); model.resume() }

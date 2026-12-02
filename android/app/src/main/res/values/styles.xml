@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="RigTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/rig_accent</item>
         <item name="android:windowBackground">@color/rig_background</item>
         <item name="android:statusBarColor">@color/rig_background</item>
         <item name="android:navigationBarColor">@color/rig_background</item>
         <item name="android:windowLightStatusBar">false</item>
+        <!-- Android 12 and later draw the launcher icon on the starting window.
+             The opening animation ends on the logo, so the starting window stays
+             empty: otherwise the logo shows twice. -->
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/rig_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@android:color/transparent</item>
     </style>
 </resources>
