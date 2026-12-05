@@ -3,6 +3,7 @@
 import {validateProductionTenant} from './production-tenant.mjs';
 import {prepareOwnerMutation,ownerSecurityHash} from './owner-security.mjs';
 import {d1Limit} from './router.mjs';
+import {redeemOwnerCreditCode} from './owner-credit-codes.mjs';
 
 export const TESTER_CODE_CAMPAIGN='play-closed-20261125';
 const USER=/^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/,HASH=/^[a-f0-9]{64}$/;
@@ -18,7 +19,7 @@ export async function testerCodeSchemaReady(db){
  const row=await db.prepare(`SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name IN(${triggers.map(()=>'?').join(',')})`).bind(...triggers).first();
  return row?.n===triggers.length;
 }
-async function body(req,max){
+export async function body(req,max){
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return null;
  const length=req.headers.get('content-length');if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))return null;
  const reader=req.body?.getReader();if(!reader)return null;let count=0,timer;const parts=[],timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Body timeout')),5000)});
@@ -76,7 +77,7 @@ export async function handleOwnerTesterCreditCodes(req,env,{userId,now=Date.now(
   return req.method==='GET'?await ownerStatus(mapped.DB):await issue(req,env,mapped.DB,userId,now);
  }catch{return temporary()}
 }
-const redeemed=(replayed)=>reply({recorded:true,state:'redeemed',amountCents:500,currency:'EUR',replayed,automaticReload:false});
+const redeemed=(replayed,amountCents=500)=>reply({recorded:true,state:'redeemed',amountCents,currency:'EUR',replayed,automaticReload:false});
 async function redemptionProof(db,hash,userId){return db.prepare(`SELECT r.id FROM rig_tester_credit_code_redemptions r JOIN rig_tester_credit_code_issues i ON i.id=r.issue_id AND i.code_id=r.code_id JOIN rig_ledger l ON l.event_id='promo:tester-code:'||r.code_id AND l.user_id=r.user_id AND l.delta=500 AND l.order_id IS NULL WHERE i.code_hash=? AND r.user_id=? AND r.amount_cents=500 AND r.campaign=?`).bind(hash,userId,TESTER_CODE_CAMPAIGN).first()}
 export async function handleTesterCreditCodeRedeem(req,env,{userId,now=Date.now(),limit=d1Limit}={}){
  if(!USER.test(userId||''))return reply({error:'Meld je aan bij RIG.'},401);
@@ -93,6 +94,8 @@ export async function handleTesterCreditCodeRedeem(req,env,{userId,now=Date.now(
   if(userId===env.RIG_PRODUCTION_OWNER_USER_ID||eligibility?.known!==1||eligibility.frozen!==0||eligibility.reviewer!==0)return unavailable();
   const hash=await ownerSecurityHash(code);
   if(await redemptionProof(mapped.DB,hash,userId))return redeemed(true);
+  const owned=await redeemOwnerCreditCode(mapped.DB,{hash,userId,now});
+  if(owned)return owned.rejected?unavailable():redeemed(owned.replayed,owned.amountCents);
   const id=crypto.randomUUID();
   try{
    await mapped.DB.prepare(`INSERT INTO rig_tester_credit_code_redemptions(id,code_id,issue_id,campaign,site_id,user_id,amount_cents,created_at)

@@ -770,3 +770,28 @@ CREATE TABLE IF NOT EXISTS rig_google_play_issued_backing (
 );
 
 -- Apply migration 0027 for voucher proof, ledger, immutability and shared campaign guards.
+
+-- Owner-chosen credit codes. Apply migration 0031 for owner proof, the
+-- per-account limit, ledger and immutability guards.
+CREATE TABLE IF NOT EXISTS rig_owner_credit_codes (
+ id TEXT PRIMARY KEY CHECK(length(id)=36),
+ idempotency_key TEXT NOT NULL UNIQUE CHECK(length(idempotency_key)=36),
+ code_hash TEXT NOT NULL UNIQUE CHECK(length(code_hash)=64 AND code_hash NOT GLOB '*[^0-9a-f]*'),
+ site_id TEXT NOT NULL CHECK(site_id='appgprj_6aeec13b50448191b88da670dac8aa98'),
+ owner_id TEXT NOT NULL CHECK(length(owner_id)=38),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents BETWEEN 100 AND 5000 AND amount_cents%100=0),
+ max_per_user INTEGER NOT NULL CHECK(max_per_user BETWEEN 1 AND 20),
+ audience TEXT NOT NULL CHECK(audience IN ('tester','customer')),
+ label TEXT NOT NULL CHECK(length(label)<=60),
+ request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
+ security_challenge_id TEXT NOT NULL UNIQUE,
+ payload_hash TEXT NOT NULL CHECK(length(payload_hash)=64),
+ created_at INTEGER NOT NULL CHECK(created_at>=0)
+);
+CREATE TABLE IF NOT EXISTS rig_owner_credit_code_redemptions (
+ id TEXT PRIMARY KEY CHECK(length(id)=36),
+ code_id TEXT NOT NULL UNIQUE REFERENCES rig_owner_credit_codes(id),
+ user_id TEXT NOT NULL CHECK(length(user_id)=38),
+ amount_cents INTEGER NOT NULL CHECK(amount_cents BETWEEN 100 AND 5000),
+ created_at INTEGER NOT NULL CHECK(created_at>=0)
+);
