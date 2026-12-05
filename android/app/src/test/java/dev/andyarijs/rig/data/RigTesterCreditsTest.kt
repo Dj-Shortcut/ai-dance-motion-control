@@ -31,11 +31,13 @@ class RigTesterCreditsTest {
     private val other = "u-87654321-4321-4321-8321-cba987654321"
     private val code = "RIG-" + "AB12".repeat(8)
 
-    @Test fun exactReceiptRequiresARealFixedEuroGrantAndNoAutomaticReload() {
+    @Test fun exactReceiptRequiresAWholeEuroGrantWithinTheOwnerRangeAndNoAutomaticReload() {
         assertFalse(RigTesterCreditReceipt.fromJson(receipt()).replayed)
         assertTrue(RigTesterCreditReceipt.fromJson(receipt().put("replayed", true)).replayed)
+        for (amount in listOf(100, 2500, 5000)) RigTesterCreditReceipt.fromJson(receipt().put("amountCents", amount))
         for (bad in listOf(receipt().put("recorded", "true"), receipt().put("state", "pending"),
-            receipt().put("amountCents", 499), receipt().put("amountCents", "500"), receipt().put("currency", "USD"),
+            receipt().put("amountCents", 499), receipt().put("amountCents", "500"), receipt().put("amountCents", 50),
+            receipt().put("amountCents", 5100), receipt().put("amountCents", 0), receipt().put("currency", "USD"),
             receipt().put("automaticReload", true), receipt().put("replayed", "false"), receipt().apply { remove("recorded") })) {
             assertThrows(IllegalArgumentException::class.java) { RigTesterCreditReceipt.fromJson(bad) }
         }

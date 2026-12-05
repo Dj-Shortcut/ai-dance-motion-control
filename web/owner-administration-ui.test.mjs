@@ -26,7 +26,7 @@ const posts=f=>f.calls.filter(([,init])=>init.method==='POST');
 
 test('mount is closed and makes no requests; owner data loads only when the corresponding disclosure opens',async()=>{
  const f=fixture();try{
-  await new Promise(r=>setTimeout(r,10));assert.equal(f.calls.length,0);assert.equal(f.verifications.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,5);assert.equal([...f.root.children].every(node=>node.open===false),true);
+  await new Promise(r=>setTimeout(r,10));assert.equal(f.calls.length,0);assert.equal(f.verifications.length,0);assert.equal(f.root.querySelectorAll(':scope > details').length,6);assert.equal([...f.root.children].every(node=>node.open===false),true);
   await accounting(f);assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/accounting']);assert.match(f.root.textContent,/niet automatisch verbonden/);assert.match(f.root.textContent,/handmatig door jou geregistreerd/);assert.match(f.root.textContent,/Volledig werkelijk resultaat: nog onbekend/);assert.equal(f.root.querySelectorAll('[data-export-kind]').length,5);assert.equal(f.verifications.length,0);
   await recovery(f);assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/accounting','/api/owner/recovery','/api/owner/support']);assert.equal(posts(f).length,0);
  }finally{f.close();}
@@ -148,5 +148,26 @@ test('cached page transitions preserve manual administration without new mutatio
   assert.equal(f.d.getElementById('ownerAccountingDocumentForm'),form);assert.equal(f.d.getElementById('ownerAccountingReference').value,'ACC-mijn-bewaarde-keuze');assert.equal(f.calls.length,before);assert.equal(posts(f).length,0);
   await recovery(f);assert.ok(f.calls.some(([path])=>path==='/api/owner/recovery'));assert.equal(posts(f).length,0);
   f.win.dispatchEvent(new f.win.PageTransitionEvent('pagehide',{persisted:false}));assert.equal(f.root.children.length,0);
+ }finally{f.close();}
+});
+
+test('credit codes load on opening and issue one owner-chosen code after exact device proof',async()=>{
+ const codes=[];let posted=null;
+ const handler=async(path,init)=>{
+  assert.equal(path,'/api/owner/credit-codes');
+  if(init.method==='POST'){posted=JSON.parse(init.body);const {verification,codeHash,idempotencyKey,...rest}=posted;const item={codeId:rest.codeId,amountCents:rest.amountCents,maxPerUser:rest.maxPerUser,audience:rest.audience,label:rest.label,createdAt:Date.now(),state:'available',redeemedAt:null,userId:null};codes.push(item);return Response.json({recorded:true,replayed:false,currency:'EUR',...item},{status:201});}
+  return Response.json({currency:'EUR',minAmountCents:100,maxAmountCents:5000,maxPerUserLimit:20,redeemedCents:0,reservedCents:codes.reduce((sum,item)=>sum+item.amountCents,0),automaticReload:false,codes});
+ };
+ const f=fixture({handler});Object.defineProperty(f.win,'crypto',{value:globalThis.crypto,configurable:true});try{
+  const details=open(f,'Tegoedcodes');await waitFor(()=>details.querySelector('.finance-status').textContent.includes('ongebruikte codes'));
+  assert.deepEqual(f.calls.map(([path])=>path),['/api/owner/credit-codes']);
+  f.d.getElementById('ownerCreditCodeAmount').value='25';f.d.getElementById('ownerCreditCodeMax').value='4';f.d.getElementById('ownerCreditCodeAudience').value='customer';f.d.getElementById('ownerCreditCodeLabel').value='Facebookgroep';
+  submit(f,details.querySelector('[data-credit-code-form]'));await waitFor(()=>details.querySelector('[data-credit-code-value]'));
+  assert.equal(f.verifications.length,1);assert.equal(f.verifications[0].operation,'owner-credit-code');
+  const {verification,...payload}=posted;assert.deepEqual(payload,f.verifications[0].payload);
+  assert.equal(payload.amountCents,2500);assert.equal(payload.maxPerUser,4);assert.equal(payload.audience,'customer');assert.equal(payload.label,'Facebookgroep');assert.match(payload.codeHash,/^[a-f0-9]{64}$/);
+  const raw=details.querySelector('[data-credit-code-value]').value;assert.match(raw,/^RIG-[A-F0-9]{32}$/);assert.ok(!JSON.stringify(posted).includes(raw));
+  assert.match(details.textContent,/Facebookgroep/);assert.match(details.textContent,/max\. 4/);
+  f.d.getElementById('ownerCreditCodeAmount').value='75';submit(f,details.querySelector('[data-credit-code-form]'));await new Promise(r=>setTimeout(r,20));assert.equal(f.verifications.length,1);
  }finally{f.close();}
 });

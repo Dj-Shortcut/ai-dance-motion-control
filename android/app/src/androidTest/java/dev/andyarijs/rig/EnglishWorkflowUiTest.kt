@@ -210,7 +210,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
         }.use { fixture ->
             selectEnglish(fixture)
             compose.onNodeWithText("Account").performClick()
-            compose.onNodeWithText("Use a test code").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Use a code").assertIsDisplayed().performClick()
             val input = compose.onNodeWithTag("rig-test-code-input")
             input.performTextReplacement("RIG-123")
             compose.onNodeWithText("Redeem test credit").performClick()
