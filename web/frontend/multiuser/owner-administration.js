@@ -323,25 +323,31 @@
  const audiences={tester:'Tester',customer:'Klant'};
  const ownerCodeAmount=value=>Number.isSafeInteger(value)&&value>=100&&value<=5000&&value%100===0;
  function validCreditCode(item){
-  return item&&UUID.test(item.codeId||'')&&ownerCodeAmount(item.amountCents)&&Number.isSafeInteger(item.maxPerUser)&&item.maxPerUser>=1&&item.maxPerUser<=20&&Object.hasOwn(audiences,item.audience)&&typeof item.label==='string'&&item.label.length<=60&&userTimestamp(item.createdAt)
+  return item&&UUID.test(item.codeId||'')&&ownerCodeAmount(item.amountCents)&&Number.isSafeInteger(item.maxPerUser)&&item.maxPerUser>=1&&item.maxPerUser<=20&&Object.hasOwn(audiences,item.audience)&&typeof item.label==='string'&&[...item.label].length<=60&&userTimestamp(item.createdAt)
    &&(item.state==='available'&&item.redeemedAt===null&&item.userId===null||item.state==='redeemed'&&userTimestamp(item.redeemedAt)&&testerUser(item.userId));
  }
  function validCreditCodeStatus(data){
   return data?.currency==='EUR'&&data.minAmountCents===100&&data.maxAmountCents===5000&&data.maxPerUserLimit===20&&Array.isArray(data.codes)&&data.codes.length<=200&&data.codes.every(validCreditCode)
    &&new Set(data.codes.map(item=>item.codeId)).size===data.codes.length
-   &&data.redeemedCents===data.codes.filter(item=>item.state==='redeemed').reduce((sum,item)=>sum+item.amountCents,0)
-   &&data.reservedCents===data.codes.filter(item=>item.state==='available').reduce((sum,item)=>sum+item.amountCents,0);
+   &&Number.isSafeInteger(data.totalCodes)&&data.totalCodes>=data.codes.length&&(data.totalCodes===data.codes.length||data.codes.length===200)
+   &&totalMatches(data.redeemedCents,data.codes,'redeemed',data.totalCodes===data.codes.length)&&totalMatches(data.reservedCents,data.codes,'available',data.totalCodes===data.codes.length);
+ }
+ // With more than 200 codes only the newest are listed; the server totals cover all of them.
+ function totalMatches(total,codes,state,complete){
+  const listed=codes.filter(item=>item.state===state).reduce((sum,item)=>sum+item.amountCents,0);
+  return Number.isSafeInteger(total)&&(complete?total===listed:total>=listed);
  }
  function creditCodeControls(state){
   const busy=state.loading||state.mutating;state.refresh.disabled=Boolean(busy);
-  for(const node of state.form.querySelectorAll('input,select,button'))node.disabled=Boolean(busy||!state.verified);
+  for(const node of state.form.querySelectorAll('input,select,button'))node.disabled=Boolean(busy||!state.verified||state.pending&&node!==state.submit&&node!==state.discard);
+  if(state.discard)state.discard.hidden=!state.pending;
  }
  async function loadCreditCodes(){
   const state=creditCodes;if(!current()||!state||state.loading||state.mutating)return false;
   const token=++state.loadId;state.loading=true;state.verified=false;creditCodeControls(state);message(state,'Tegoedcodes controleren…');
   try{const data=await request('/api/owner/credit-codes');if(token!==state.loadId)return false;if(!validCreditCodeStatus(data))throw Error('De tegoedcodes konden niet worden gecontroleerd.');
    state.data=data;state.loaded=true;state.verified=true;
-   if(state.shown&&!data.codes.some(item=>item.codeId===state.shown.codeId&&item.state==='available'))state.shown=null;
+   if(state.shown&&data.totalCodes===data.codes.length&&!data.codes.some(item=>item.codeId===state.shown.codeId&&item.state==='available'))state.shown=null;
    renderCreditCodes(state);message(state,`${data.codes.filter(item=>item.state==='available').length} ongebruikte codes · ${euro(data.redeemedCents)} ingewisseld.`);return true;
   }catch(error){if(current()&&token===state.loadId)message(state,error.message||'De tegoedcodes konden niet worden opgehaald.',true);return false;}
   finally{if(current()&&token===state.loadId){state.loading=false;creditCodeControls(state);}}
@@ -350,7 +356,7 @@
   const form=state.form;if(!current()||state.loading||state.mutating||!state.verified||!form.isConnected)return;
   if(!state.pending){
    const amountCents=Number(state.amount.value)*100,maxPerUser=Number(state.maxPerUser.value),audience=state.audience.value,label=state.label.value.trim();
-   if(!ownerCodeAmount(amountCents)||!Number.isSafeInteger(maxPerUser)||maxPerUser<1||maxPerUser>20||!Object.hasOwn(audiences,audience)||label.length>60||/[\u0000-\u001f\u007f]/.test(label)){message(state,'Kies €1 tot €50 in hele euro’s, 1 tot 20 codes per persoon en een notitie van hoogstens 60 tekens.',true);return;}
+   if(!ownerCodeAmount(amountCents)||!Number.isSafeInteger(maxPerUser)||maxPerUser<1||maxPerUser>20||!Object.hasOwn(audiences,audience)||[...label].length>60||/[\u0000-\u001f\u007f]/.test(label)){message(state,'Kies €1 tot €50 in hele euro’s, 1 tot 20 codes per persoon en een notitie van hoogstens 60 tekens.',true);return;}
    const raw='RIG-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('').toUpperCase();
    state.pending={raw,payload:{idempotencyKey:crypto.randomUUID(),codeId:crypto.randomUUID(),codeHash:null,amountCents,maxPerUser,audience,label}};
   }
@@ -361,7 +367,7 @@
    const result=await protectedPost(state,form,'owner-credit-code',pending.payload,'/api/owner/credit-codes',()=>state.pending===pending?pending.payload.idempotencyKey:'changed');creditCodeControls(state);
    if(result?.recorded!==true||result.codeId!==pending.payload.codeId||result.amountCents!==pending.payload.amountCents||result.currency!=='EUR'||typeof result.replayed!=='boolean'||!['available','redeemed'].includes(result.state))throw Error('De code-uitgifte is nog niet bevestigd.');
    if(result.state==='available')state.shown={raw:pending.raw,codeId:result.codeId};
-   state.pending=null;const verified=await loadCreditCodes();if(!verified){state.shown=null;renderCreditCodes(state);return;}
+   state.pending=null;const verified=await loadCreditCodes();if(!verified){renderCreditCodes(state);if(state.shown)message(state,'Code klaar, maar het overzicht kon niet worden vernieuwd. Kopieer de code nu: RIG kan hem later niet meer tonen.',true);return;}
    message(state,state.shown?'Code klaar. Kopieer hem en deel hem privé met één persoon.':'Deze uitgifte is verwerkt, maar de code is al ingewisseld.');
    onChanged();
   }catch(error){if(current()){state.verified=false;renderCreditCodes(state);message(state,(error.message||'De uitgifte kon niet worden bevestigd.')+' Vernieuw eerst de tegoedcodes. Probeer daarna dezelfde uitgifte opnieuw.',true);}}
@@ -374,9 +380,14 @@
    copy.addEventListener('click',async()=>{const shown=state.shown;if(!shown||!current())return;try{await navigator.clipboard.writeText(shown.raw);check();if(state.shown===shown)message(state,'Code gekopieerd. Deel hem privé met één persoon.');}catch{if(current()&&input.isConnected){input.focus();input.select();message(state,'De code is geselecteerd. Kopieer hem met je toetsenbord.');}}});
    box.append(label,bar,el('p','Bewaar deze code privé. RIG bewaart alleen een beveiligde afdruk en kan hem later niet meer tonen.','finance-policy-note'));state.output.append(box);
   }
-  if(state.pending)state.submit.textContent='Controleer dezelfde code-uitgifte';else state.submit.textContent='Maak code';
+  if(state.pending){
+   // Retrying must send exactly the confirmed request, so the form shows it instead of new edits.
+   const p=state.pending.payload;state.amount.value=String(p.amountCents/100);state.maxPerUser.value=String(p.maxPerUser);state.audience.value=p.audience;state.label.value=p.label;
+   state.submit.textContent='Controleer dezelfde code-uitgifte';
+  }else state.submit.textContent='Maak code';
+  creditCodeControls(state);
   if(!data)return;
-  state.output.append(el('p',`${euro(data.reservedCents)} in ongebruikte codes · ${euro(data.redeemedCents)} ingewisseld.`,'finance-policy-note'));
+  state.output.append(el('p',`${euro(data.reservedCents)} in ongebruikte codes · ${euro(data.redeemedCents)} ingewisseld.`+(data.totalCodes>data.codes.length?` De nieuwste ${data.codes.length} van ${data.totalCodes} codes staan hieronder.`:''),'finance-policy-note'));
   table(state.output,['Bedrag','Voor','Notitie','Per persoon','Status','Aangemaakt'],data.codes.map(item=>[euro(item.amountCents),audiences[item.audience],item.label||'—',`max. ${item.maxPerUser}`,item.state==='redeemed'?'Ingewisseld '+userDate(item.redeemedAt):'Nog niet gebruikt',userDate(item.createdAt)]),'Nog geen tegoedcodes gemaakt.');
  }
  function mountCreditCodes(container){
@@ -387,7 +398,11 @@
   state.maxPerUser=field(form,'Max. codes per persoon','ownerCreditCodeMax','number');state.maxPerUser.min='1';state.maxPerUser.max='20';state.maxPerUser.step='1';state.maxPerUser.value='3';
   state.audience=field(form,'Voor','ownerCreditCodeAudience','select',audiences);
   state.label=field(form,'Notitie (optioneel)','ownerCreditCodeLabel');state.label.maxLength=60;
-  state.submit=el('button','Maak code');state.submit.type='submit';state.submit.dataset.creditCodeIssue='true';form.append(state.submit);
+  state.submit=el('button','Maak code');state.submit.type='submit';state.submit.dataset.creditCodeIssue='true';
+  state.discard=el('button','Andere code maken');state.discard.type='button';state.discard.dataset.creditCodeDiscard='true';state.discard.hidden=true;
+  state.discard.addEventListener('click',()=>{if(!current()||state.loading||state.mutating||!state.pending)return;
+   state.pending=null;renderCreditCodes(state);message(state,'Vorige uitgifte losgelaten. Was die toch al bevestigd, dan kan niemand die code gebruiken: alleen deze pagina kende de tekst.');});
+  form.append(state.submit,state.discard);
   form.addEventListener('submit',event=>{event.preventDefault();void issueCreditCode(state);});
   state.status.before(form);creditCodeControls(state);
   state.details.addEventListener('toggle',()=>{if(current()&&state.details.open&&!state.loaded&&!state.loading)void loadCreditCodes();});state.refresh.addEventListener('click',()=>void loadCreditCodes());

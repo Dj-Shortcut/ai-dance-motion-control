@@ -26,8 +26,10 @@ async function ownerStatus(db){
  const result=await db.prepare(`SELECT c.*,r.user_id,r.created_at AS redeemed_at FROM rig_owner_credit_codes c LEFT JOIN rig_owner_credit_code_redemptions r ON r.code_id=c.id ORDER BY c.created_at DESC,c.id LIMIT 200`).all();
  if(result.success!==true)throw Error('Status unavailable');
  const codes=(result.results??[]).map(view);
- const sum=state=>codes.filter(code=>code.state===state).reduce((total,code)=>total+code.amountCents,0);
- return reply({currency:'EUR',minAmountCents:100,maxAmountCents:5000,maxPerUserLimit:20,redeemedCents:sum('redeemed'),reservedCents:sum('available'),automaticReload:false,codes});
+ // Totals cover every code, not only the newest 200 that are listed.
+ const totals=await db.prepare(`SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN r.id IS NULL THEN 0 ELSE c.amount_cents END),0) AS redeemed,COALESCE(SUM(CASE WHEN r.id IS NULL THEN c.amount_cents ELSE 0 END),0) AS reserved FROM rig_owner_credit_codes c LEFT JOIN rig_owner_credit_code_redemptions r ON r.code_id=c.id`).first();
+ if(!Number.isSafeInteger(totals?.total)||totals.total<codes.length)throw Error('Status unavailable');
+ return reply({currency:'EUR',minAmountCents:100,maxAmountCents:5000,maxPerUserLimit:20,redeemedCents:totals.redeemed,reservedCents:totals.reserved,totalCodes:totals.total,automaticReload:false,codes});
 }
 async function issue(req,env,db,owner,now){
  const data=await body(req,8192);

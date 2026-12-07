@@ -85,6 +85,25 @@ test('the owner-chosen limit caps how many owner codes one account redeems, alon
  }finally{await f.mf.dispose()}
 });
 
+test('two accounts redeeming one code at the same time get one credit between them',async()=>{
+ const f=await fixture();try{
+  const m=await f.mint({amountCents:700});
+  const statuses=(await Promise.all([f.redeem(m.code,USER),f.redeem(m.code,OTHER)])).map(response=>response.status).sort();
+  assert.deepEqual(statuses,[200,409]);
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_owner_credit_code_redemptions').first()).n,1);
+  assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM rig_ledger WHERE event_id LIKE 'promo:owner-code:%'").first()).n,1);
+  assert.equal(await f.balance(USER)+await f.balance(OTHER),700);
+ }finally{await f.mf.dispose()}
+});
+
+test('status reports totals and the number of codes from the database',async()=>{
+ const f=await fixture();try{
+  const redeemed=await f.mint({amountCents:300});assert.equal((await f.redeem(redeemed.code)).status,200);
+  await f.mint({amountCents:200});
+  const status=await(await f.owner()).json();assert.equal(status.totalCodes,2);assert.equal(status.redeemedCents,300);assert.equal(status.reservedCents,200);
+ }finally{await f.mf.dispose()}
+});
+
 test('the owner, the Play reviewer and a frozen account cannot redeem an owner code',async()=>{
  const f=await fixture();try{
   const m=await f.mint();
