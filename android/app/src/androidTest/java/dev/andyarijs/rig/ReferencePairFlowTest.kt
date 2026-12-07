@@ -227,7 +227,11 @@ class ReferencePairFlowTest : DutchRigUiTest() {
                 compose.runOnIdle { WindowCompat.getInsetsController(window, window.decorView).hide(ime) }
                 compose.waitUntil(5_000) { ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(ime) == false }
                 compose.onNodeWithText("Try a short preview first").performScrollTo()
-                    .assertIsDisplayed().performClick().assertIsSelected()
+                    .assertIsDisplayed().performClick()
+                // The selection reaches the card through the view model, which can lag the click on a slow emulator.
+                compose.waitUntil(5_000) {
+                    runCatching { compose.onNodeWithText("Try a short preview first").assertIsSelected() }.isSuccess
+                }
                 compose.onNodeWithText("See the price").performClick()
                 val priced = fixture.awaitState { !it.busy && (it.quote != null || it.error != null) }
                 assertNull(priced.error)
