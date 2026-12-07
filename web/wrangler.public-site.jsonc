@@ -1,0 +1,10 @@
+{
+  // Public RIG website at https://rig.leaderbot.live. No bindings, secrets or storage.
+  "name": "rig-public-site",
+  "main": "public-site-worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{"pattern": "rig.leaderbot.live", "custom_domain": true}],
+  "observability": {"enabled": true}
+}
