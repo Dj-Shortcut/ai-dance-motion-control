@@ -70,6 +70,19 @@ external Fal account. Code and CI do not activate live billing or prove a real
 payment settled. See the [launch review](../docs/launch-review.md) for the
 commercial review checklist; its historical test notes are not live receipts.
 
+## Public website
+
+`https://rig.leaderbot.live` is RIG's public website, for visitors and for
+payment-provider review. It is the `rig-public-site` Worker
+(`public-site-worker.mjs`, config `wrangler.public-site.jsonc`) on a Cloudflare
+custom domain in the existing `leaderbot.live` zone. It has no bindings,
+secrets, database or storage. The start page describes the service, prices and
+contact details; `/voorwaarden`, `/privacy`, `/hulp` and `/bedrijfsgegevens` are
+read from the existing RIG website, so those texts have one source. Account
+deletion and the app itself redirect to the RIG app origin, which keeps its
+passkey, sign-in and payment routes. Deploy with
+`npx wrangler deploy -c wrangler.public-site.jsonc`.
+
 ## Checkout recovery
 
 After a shopper chooses Bancontact, Mollie's verified `_links.checkout` may point
