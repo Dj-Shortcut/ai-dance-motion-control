@@ -65,6 +65,17 @@ default to `credits` and retain their original accounting. Owner changes block
 new owner dispatch while previously queued jobs remain recoverable. Both routes
 keep explicit price/transfer confirmation, freezes and the single-dispatch guard.
 
+Owner credit codes (`/api/owner/credit-codes`, owner screen "Tegoedcodes") let
+the owner issue one-use codes for customers or testers. The owner picks the
+amount (EUR1-50 in whole euros) and how many owner codes one account may redeem
+in total, including that code; every code needs a fresh owner passkey. Accounts
+redeem them through the existing code dialog in the Android app. A redeemed
+amount counts as credit backing, so the per-account AI-cost ceiling grows with it.
+Apply `production-migrations/0031_owner_credit_codes.sql` before deploying this
+code: the credit backing query reads its tables for every quote. Android builds
+before this change accept only EUR5 receipts; a different amount is still
+credited there, but that older app reports the receipt as unconfirmed.
+
 Neither the EUR RIG wallet nor the owner usage journal is the USD balance of an
 external Fal account. Code and CI do not activate live billing or prove a real
 payment settled. See the [launch review](../docs/launch-review.md) for the

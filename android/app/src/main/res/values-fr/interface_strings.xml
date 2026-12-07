@@ -7,12 +7,12 @@
     <string name="rig_cancel">Annuler</string>
     <string name="rig_back">Retour</string>
     <string name="rig_history">Mes vidéos</string>
-    <string name="rig_use_test_code">Utiliser un code de test</string>
+    <string name="rig_use_test_code">Utiliser un code</string>
     <string name="rig_test_credit">Crédit de test</string>
-    <string name="rig_test_code">Code de test RIG</string>
-    <string name="rig_test_instructions">Vous avez reçu un code de test RIG ? Collez-le ici pour obtenir votre crédit de test unique de 5 €.</string>
+    <string name="rig_test_code">Code RIG</string>
+    <string name="rig_test_instructions">Vous avez reçu un code RIG ? Collez-le ici pour ajouter le crédit à votre compte.</string>
     <string name="rig_price_notice">Vous voyez le prix avant chaque vidéo et choisissez comment utiliser votre crédit.</string>
-    <string name="rig_test_success">Votre crédit de test a été ajouté. Votre solde actuel s’affiche en haut.</string>
+    <string name="rig_test_success">Votre crédit a été ajouté. Votre solde actuel s’affiche en haut.</string>
     <string name="rig_check_balance">Vérifier le solde</string>
     <string name="rig_redeem_credit">Activer le crédit de test</string>
     <string name="rig_wallet">Crédit RIG</string>

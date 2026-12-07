@@ -210,7 +210,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
         }.use { fixture ->
             selectEnglish(fixture)
             compose.onNodeWithText("Account").performClick()
-            compose.onNodeWithText("Use a test code").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Use a code").assertIsDisplayed().performClick()
             val input = compose.onNodeWithTag("rig-test-code-input")
             input.performTextReplacement("RIG-123")
             compose.onNodeWithText("Redeem test credit").performClick()
@@ -220,7 +220,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             input.performTextReplacement("RIG-" + "AB12".repeat(8))
             compose.onNodeWithText("Redeem test credit").performClick()
             compose.waitUntil(10_000) { fixture.model.testerCredits.state.value?.balanceConfirmed == true }
-            compose.onNodeWithText("Your test credit has been added. Your current balance is shown at the top.").assertIsDisplayed()
+            compose.onNodeWithText("Your credit has been added. Your current balance is shown at the top.").assertIsDisplayed()
             saveScreen("english-credit-receipt")
             assertEquals(1, redemptions.get())
         }

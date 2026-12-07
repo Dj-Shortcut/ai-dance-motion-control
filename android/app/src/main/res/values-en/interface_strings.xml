@@ -7,12 +7,12 @@
     <string name="rig_cancel">Cancel</string>
     <string name="rig_back">Back</string>
     <string name="rig_history">My videos</string>
-    <string name="rig_use_test_code">Use a test code</string>
+    <string name="rig_use_test_code">Use a code</string>
     <string name="rig_test_credit">Test credit</string>
-    <string name="rig_test_code">RIG test code</string>
-    <string name="rig_test_instructions">Got a RIG test code? Paste it here to claim your one-time €5 test credit.</string>
+    <string name="rig_test_code">RIG code</string>
+    <string name="rig_test_instructions">Got a RIG code? Paste it here to add the credit to your account.</string>
     <string name="rig_price_notice">You’ll see the price before each video and choose how to spend your credit.</string>
-    <string name="rig_test_success">Your test credit has been added. Your current balance is shown at the top.</string>
+    <string name="rig_test_success">Your credit has been added. Your current balance is shown at the top.</string>
     <string name="rig_check_balance">Check balance</string>
     <string name="rig_redeem_credit">Redeem test credit</string>
     <string name="rig_wallet">RIG credit</string>

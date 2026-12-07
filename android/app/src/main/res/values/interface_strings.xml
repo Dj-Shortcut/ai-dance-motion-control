@@ -7,12 +7,12 @@
     <string name="rig_cancel">Annuleren</string>
     <string name="rig_back">Terug</string>
     <string name="rig_history">Mijn video’s</string>
-    <string name="rig_use_test_code">Testcode gebruiken</string>
+    <string name="rig_use_test_code">Code gebruiken</string>
     <string name="rig_test_credit">Testtegoed</string>
-    <string name="rig_test_code">RIG-testcode</string>
-    <string name="rig_test_instructions">Heb je een RIG-testcode gekregen? Plak die hier voor eenmalig €5 testtegoed.</string>
+    <string name="rig_test_code">RIG-code</string>
+    <string name="rig_test_instructions">Heb je een RIG-code gekregen? Plak die hier om het tegoed aan je account toe te voegen.</string>
     <string name="rig_price_notice">Je ziet de prijs vóór elke video en kiest zelf hoe je je tegoed besteedt.</string>
-    <string name="rig_test_success">Je testtegoed is verwerkt. Je actuele saldo staat bovenaan.</string>
+    <string name="rig_test_success">Je tegoed is verwerkt. Je actuele saldo staat bovenaan.</string>
     <string name="rig_check_balance">Saldo controleren</string>
     <string name="rig_redeem_credit">Testtegoed activeren</string>
     <string name="rig_wallet">RIG-tegoed</string>

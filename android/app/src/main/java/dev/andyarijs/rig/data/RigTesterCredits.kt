@@ -19,7 +19,7 @@ data class RigTesterCreditReceipt(val replayed: Boolean) {
     companion object {
         fun fromJson(value: JSONObject): RigTesterCreditReceipt {
             require(value.opt("recorded") == true && value.opt("state") == "redeemed" &&
-                value.safeInteger("amountCents") == 500L && value.opt("currency") == "EUR" &&
+                value.safeInteger("amountCents").let { it in 100L..5000L && it % 100L == 0L } && value.opt("currency") == "EUR" &&
                 value.opt("automaticReload") == false && value.opt("replayed") is Boolean)
             return RigTesterCreditReceipt(value.getBoolean("replayed"))
         }
