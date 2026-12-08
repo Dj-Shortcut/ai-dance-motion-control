@@ -19,7 +19,7 @@ const base={RIG_PRIVATE_SERVICE_ONLY:'yes',RIG_PRODUCTION_PAYMENTS_ENABLED:'yes'
 const producer={RIG_SITES_PROJECT_ID:PROJECT,RIG_SITES_PRODUCER_ORIGIN:SITE,RIG_SITES_BRIDGE_ORIGIN:BRIDGE,RIG_SITES_BRIDGE_KEY:KEY};
 const bundled=await build({stdin:{contents:`import {createProductionCommerceWorker} from './production-commerce-worker.mjs';
 const worker=createProductionCommerceWorker({videoFactory:async(env,{trustedUserId})=>async req=>{
- const url=new URL(req.url);if(url.pathname==='/api/video-config')return Response.json({enabled:true,funding:'credits'});
+ const url=new URL(req.url);if(url.pathname==='/api/video-config')return Response.json({enabled:true,funding:'credits',...(url.search==='?referencePair=1'?{qualities:['standard','pro','photo-standard','photo-pro','video-swap','owner-only'],fixedProducts:{'photo-standard':{maxDurationSeconds:9,priceCents:250,currency:'EUR'}}}:{})});
  if(url.pathname==='/api/generation-quotes'){
   const id=crypto.randomUUID(),now=Date.now();await env.PRODUCTION_DB.prepare("INSERT INTO rig_generation_quotes(id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at) VALUES(?,?,?,'{}',100,'native-fixture',5,?,?)").bind(id,trustedUserId,'fal-ai/kling-video/v3/pro/motion-control',now+60000,now).run();return Response.json({id,priceCents:100,currency:'EUR'},{status:201});
  }
@@ -226,6 +226,13 @@ test('native sessions retain the exact website account, ignore forged identities
   const auth=await authenticateNativeSession(f.db,'Bearer '+alice.accessToken,{now:alice.expiresAt});assert.equal(auth,null);
   assert.equal((await f.call('/api/native/auth/logout',{}, {token:alice.accessToken})).status,200);assert.equal((await f.call('/api/native/session',undefined,{token:alice.accessToken})).status,401);assert.equal((await f.call('/api/native/session',undefined,{token:bob.accessToken})).status,200);
   await f.db.prepare('UPDATE rig_native_sessions SET user_id=? WHERE user_id=?').bind(OWNER,bob.userId).run();assert.equal((await f.call('/api/native/session',undefined,{token:bob.accessToken})).status,401,'session cannot move to another wallet');
+ }finally{await f.dispose();}
+});
+
+test('Android 0.2.25 receives the fixed photo and swap products it needs to continue',async()=>{
+ const f=await fixture();try{
+  const alice=await f.login(),r=await f.call('/api/native/video-config?referencePair=1',undefined,{token:alice.accessToken});assert.equal(r.status,200,await r.clone().text());
+  const config=await r.json();assert.deepEqual(config.qualities,['standard','pro','photo-standard','photo-pro','video-swap']);assert.equal(config.fixedProducts['photo-standard'].priceCents,250);assert.equal(config.enabled,true);
  }finally{await f.dispose();}
 });
 
