@@ -1,5 +1,7 @@
 package dev.andyarijs.rig
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
@@ -143,7 +145,7 @@ class RigAccountRequestsUiTest : DutchRigUiTest() {
                 fixture.onMain { fixture.store.clearSession(); fixture.model.resume() }
                 fixture.awaitState { it.session == null && !it.busy }
                 show(fixture)
-                compose.onNodeWithText("Aanmelden", substring = false).assertIsDisplayed()
+                compose.onAllNodesWithText("Aanmelden", substring = false).onFirst().assertIsDisplayed()
                 compose.onNodeWithTag("rig-start-privacy").performScrollTo().performClick()
                 compose.waitUntil(5_000) { captured.get() != null }
                 val privacyUrl = "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/privacy"
@@ -151,7 +153,7 @@ class RigAccountRequestsUiTest : DutchRigUiTest() {
                 captured.set(null)
                 compose.onNodeWithText("Taal").performClick()
                 compose.onNodeWithText("English").performClick()
-                compose.onNodeWithText("Sign in").assertIsDisplayed()
+                compose.onAllNodesWithText("Sign in", substring = false).onFirst().assertIsDisplayed()
                 compose.onNodeWithTag("rig-start-privacy").performScrollTo().performClick()
                 compose.waitUntil(5_000) { captured.get() != null }
                 assertEquals("$privacyUrl?lang=en", captured.get().dataString)

@@ -20,7 +20,6 @@ class NativeLogoutTest {
             when (request.url.encodedPath) {
                 "/api/native/generations/recent" -> 200 to JSONObject().put("id", "job-1").put("state", "completed")
                     .put("videoPath", "/api/generations/job-1/video")
-                "/api/native/generations/job-1/draft" -> 200 to JSONObject().put("available", true)
                 "/api/native/auth/logout" -> 503 to JSONObject().put("error", "Afmelden bij de server is tijdelijk niet beschikbaar.")
                 else -> error("Onverwacht verzoek: ${request.url.encodedPath}")
             }
@@ -28,7 +27,7 @@ class NativeLogoutTest {
             f.onMain { f.model.history(true) }
             val job = f.awaitState { it.history.isNotEmpty() && !it.busy }.history.single()
             f.onMain { f.model.open(job) }
-            val result = f.awaitState { it.result != null && it.fullAvailable }
+            val result = f.awaitState { it.result != null }
             assertTrue(result.result!!.length() > 0)
             f.store.savePending(PendingGeneration(f.user, "quote-2", "intent-2"))
             for (key in listOf("draft-${f.user}", "draft-login", "draft-anonymous")) f.store.write(key, JSONObject())

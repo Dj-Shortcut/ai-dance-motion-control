@@ -29,18 +29,20 @@ class NativeAccountStateTest {
                 else -> error("Onverwacht pad: ${request.url.encodedPath}")
             }
         }.use { f ->
-            f.store.write("draft-$nextUser", JSONObject().put("prompt", "Tweede account").put("expiresAt", System.currentTimeMillis() + 600_000))
-            f.onMain { f.model.prompt("Eerste account"); f.model.history(true) }
+            f.store.write("draft-$nextUser", JSONObject().put("version", "fixed-flow-v1").put("mode", MODE_VIDEO)
+                .put("expiresAt", System.currentTimeMillis() + 600_000))
+            f.awaitState { it.config != null }
+            f.onMain { f.model.tier(TIER_PRO); f.model.history(true) }
             val expired = f.awaitState { it.session == null && it.error != null && !it.busy }
-            assertEquals("", expired.prompt)
+            assertEquals(TIER_STANDARD, expired.tier)
             f.onMain { f.model.beginLogin() }
             assertNull(f.store.read("draft-login"))
             val loginState = f.store.read("login")!!.getString("state")
             val callback = Uri.parse("${RigLoginManager.CALLBACK}?code=${"c".repeat(43)}&state=$loginState")
             runBlocking(Dispatchers.Main) { f.model.completeLogin(callback) }
             assertEquals(nextUser, f.model.state.value.session?.userId)
-            assertEquals("Tweede account", f.model.state.value.prompt)
-            assertEquals("Eerste account", f.store.read("draft-${f.user}")?.getString("prompt"))
+            f.awaitState { it.mode == MODE_VIDEO }
+            assertEquals(TIER_PRO, f.store.read("draft-${f.user}")?.getString("tier"))
         }
     }
 
@@ -55,11 +57,11 @@ class NativeAccountStateTest {
             try {
                 f.onMain { f.model.history(true) }
                 assertTrue(entered.await(10, TimeUnit.SECONDS))
-                f.onMain { f.model.showError(IOException("Achtergrondcontrole onderbroken.")); f.model.prompt("Verkeerde bewerking") }
+                f.onMain { f.model.showError(IOException("Achtergrondcontrole onderbroken.")); f.model.tier(TIER_PRO) }
                 val state = f.model.state.value
                 assertTrue(state.busy)
                 assertEquals("Video’s ophalen", state.stage)
-                assertEquals("", state.prompt)
+                assertEquals(TIER_STANDARD, state.tier)
             } finally { release.countDown() }
             f.awaitState { !it.busy }
         }
@@ -91,7 +93,7 @@ class NativeAccountStateTest {
         val unavailable = AtomicBoolean(true)
         NativeViewModelFixture(setupStore = { store ->
             val user = requireNotNull(store.session()).userId
-            store.write("draft-$user", JSONObject().put("prompt", "Mijn bewaarde selectie")
+            store.write("draft-$user", JSONObject().put("version", "fixed-flow-v1").put("mode", MODE_PHOTO).put("tier", TIER_PRO)
                 .put("expiresAt", System.currentTimeMillis() + 60_000))
         }, beforeRead = { name ->
             if (name.startsWith("draft-u-") && unavailable.get()) throw RigStorageUnavailable(IOException("Fixture"))
@@ -99,7 +101,7 @@ class NativeAccountStateTest {
             assertTrue(f.model.state.value.error?.contains("beveiligde gegevens") == true)
             unavailable.set(false)
             f.onMain { f.model.resume() }
-            f.awaitState { it.prompt == "Mijn bewaarde selectie" }
+            f.awaitState { it.tier == TIER_PRO }
         }
     }
 }

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixed-product flow. Dutch must match web/frontend/multiuser exactly. -->
+<resources>
+    <string name="flow_start_title">Zet je foto in beweging</string>
+    <string name="flow_start_body">Eén foto + één video = jouw nieuwe video.</string>
+    <string name="flow_choose_photo">Kies foto</string>
+    <string name="flow_choose_video">Kies video</string>
+    <string name="flow_other_photo">Andere foto</string>
+    <string name="flow_other_video">Andere video</string>
+    <string name="flow_crop_photo">Foto bijsnijden</string>
+    <string name="flow_crop_video">Video bijsnijden</string>
+    <string name="flow_photo_tip">Tip: een duidelijke foto van één persoon, liefst met het hele lichaam.</string>
+    <string name="flow_continue">Verder</string>
+    <string name="flow_not_available">Nog niet beschikbaar</string>
+    <string name="flow_step">Stap %1$d van 3</string>
+    <string name="flow_previous_step">Vorige stap</string>
+    <string name="flow_choose_title">Wat moet er gebeuren?</string>
+    <string name="flow_confirm_title">Klaar om te maken</string>
+    <string name="flow_mode_photo">Op je foto</string>
+    <string name="flow_mode_photo_help">Je foto doet de beweging uit de video na.</string>
+    <string name="flow_mode_video">In de video</string>
+    <string name="flow_mode_video_help">Je foto neemt de plaats in van iemand in de video.</string>
+    <string name="flow_fragment">Fragment</string>
+    <string name="flow_fragment_range">%1$s – %2$s · %3$s s</string>
+    <string name="flow_fragment_trim">Begin en einde van fragment</string>
+    <string name="flow_quality">Kwaliteit</string>
+    <string name="flow_standard">Standaard</string>
+    <string name="flow_pro">Pro</string>
+    <string name="flow_quality_cost">%1$s · kost %2$s</string>
+    <string name="flow_swap_too_small">Deze video is te klein voor ‘In de video’. Kies een video van minstens 720 × 720 pixels, of kies ‘Op je foto’.</string>
+    <string name="flow_swap_fps">Deze video heeft ongeveer %1$d beelden per seconde. ‘In de video’ werkt met video’s van 23 tot 60 beelden per seconde. Kies een andere video, of kies ‘Op je foto’.</string>
+    <string name="flow_your_photo">Je foto</string>
+    <string name="flow_your_video">Je video</string>
+    <string name="flow_summary_mode">Soort</string>
+    <string name="flow_summary_length">Lengte</string>
+    <string name="flow_seconds">%1$s seconden</string>
+    <string name="flow_cost">Kost: %1$s</string>
+    <string name="flow_cost_own_fal">Kost: je eigen fal-account</string>
+    <string name="flow_consent">Ik geef toestemming om mijn foto en gekozen fragment privé naar de videodienst te sturen om deze video te maken. De bestanden en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.</string>
+    <string name="flow_privacy">Privacy</string>
+    <string name="flow_make">Maak mijn video</string>
+    <string name="flow_buy">Koop video\'s</string>
+    <string name="flow_preparing">Bezig met voorbereiden…</string>
+    <string name="flow_start_video">Start mijn video</string>
+    <string name="flow_quote_cost">Kost: %1$s. Je hebt nog %2$s. Mislukt de video door ons, dan krijg je je video terug.</string>
+    <string name="flow_quote_test">Kost: %1$s van je testtegoed.</string>
+    <string name="flow_quote_own_fal">Je gebruikt je eigen fal-account. Fal-raming: %1$s voor %2$d seconden. De werkelijke Fal-kosten kunnen afwijken. Pas na je bevestiging wordt de video gestart.</string>
+    <string name="flow_quote_privacy">Privacy en verwerking van je bestanden</string>
+    <string name="flow_result_title">Je video</string>
+    <string name="flow_result_making">Je video wordt gemaakt</string>
+    <string name="flow_result_making_help">Je video wordt gemaakt. Dit duurt meestal enkele minuten.</string>
+    <string name="flow_result_ready">Je video is klaar</string>
+    <string name="flow_result_ready_help">Je video is klaar. Bewaar of deel hem.</string>
+    <string name="flow_result_failed">Je video is niet gelukt</string>
+    <string name="flow_result_empty">Je video verschijnt hier</string>
+    <string name="flow_save_video">Bewaar video</string>
+    <string name="flow_share">Deel</string>
+    <string name="flow_another">Nog eentje</string>
+    <string name="flow_check_job">Controleer opdracht</string>
+    <string name="flow_videos_one">1 video</string>
+    <string name="flow_videos_many">%1$d video\'s</string>
+    <string name="flow_videos_chip">Video\'s</string>
+    <string name="flow_balance_label">Je hebt %1$s. Koop video\'s</string>
+    <string name="flow_buy_explanation">Eén video maken kost 1 of 2 video\'s, afhankelijk van wat je kiest.</string>
+    <string name="flow_buy_balance">Je hebt %1$s.</string>
+    <string name="flow_package">%1$s · %2$s</string>
+    <string name="flow_refund_note">Mislukt de video door ons, dan krijg je je video terug.</string>
+    <string name="flow_shortfall">Deze video kost %1$s. Je hebt nog %2$s.</string>
+    <string name="msgf_photo_type">Kies een JPG-, PNG- of WebP-foto.</string>
+    <string name="msgf_photo_min">Kies een foto van minstens 340 × 340 pixels.</string>
+    <string name="msgf_video_type">Kies een MP4-, MOV- of WebM-video.</string>
+    <string name="msgf_photo_small">Je foto is te klein. Kies een foto van minstens 340 × 340 pixels.</string>
+    <string name="msgf_photo_ratio">Je foto is te breed of te hoog. Snij je foto bij (Foto bijsnijden) en probeer opnieuw.</string>
+    <string name="msgf_capacity">Deze video kan nu niet gemaakt worden. Kies een korter fragment of probeer later opnieuw.</string>
+    <string name="msgf_insufficient">Je hebt niet genoeg video\'s voor deze video. Koop video\'s om verder te gaan.</string>
+    <string name="msgf_subject_rejected">Deze video is niet gestart: de videodienst herkende geen geschikte persoon op je foto. Kies een andere foto.</string>
+    <string name="msgf_passkey_setup">Stel eerst je passkey in. Start daarna je video opnieuw.</string>
+    <string name="msgf_verification">Je apparaatbevestiging is niet geldig of verlopen. Start je video opnieuw.</string>
+    <string name="msgf_choice_changed">Je keuze is gewijzigd. Druk opnieuw op Maak mijn video.</string>
+    <string name="msgf_job_open">Er loopt nog een opdracht. Bekijk eerst de status via Mijn video\'s.</string>
+    <string name="msgf_consent_first">Geef eerst toestemming om je video te maken.</string>
+    <string name="msgf_unavailable">Deze video is nu niet beschikbaar.</string>
+    <string name="msgf_choose_files">Kies eerst je foto en video.</string>
+    <string name="msgf_choose_other">Kies een andere video, of kies ‘Op je foto’.</string>
+    <string name="msgf_not_started">De opdracht is niet gestart. Je kunt opnieuw beginnen.</string>
+    <string name="msgf_prepare_photo">Je foto voorbereiden…</string>
+    <string name="msgf_prepare_clip">Je fragment voorbereiden… Houd RIG in beeld.</string>
+    <string name="msgf_sending">Je bestanden worden veilig verstuurd…</string>
+    <string name="msgf_starting">Je video wordt gestart…</string>
+    <string name="msgf_quote_failed">Je video kon niet worden klaargezet. Probeer opnieuw.</string>
+    <string name="msgf_transfer_failed">De bestandsoverdracht kon niet worden bevestigd. Probeer opnieuw.</string>
+    <array name="rig_fixed_flow_message_catalog">
+        <item>@string/msgf_photo_type</item>
+        <item>@string/msgf_photo_min</item>
+        <item>@string/msgf_video_type</item>
+        <item>@string/msgf_photo_small</item>
+        <item>@string/msgf_photo_ratio</item>
+        <item>@string/msgf_capacity</item>
+        <item>@string/msgf_insufficient</item>
+        <item>@string/msgf_subject_rejected</item>
+        <item>@string/msgf_passkey_setup</item>
+        <item>@string/msgf_verification</item>
+        <item>@string/msgf_choice_changed</item>
+        <item>@string/msgf_job_open</item>
+        <item>@string/msgf_consent_first</item>
+        <item>@string/msgf_unavailable</item>
+        <item>@string/msgf_choose_files</item>
+        <item>@string/msgf_choose_other</item>
+        <item>@string/msgf_not_started</item>
+        <item>@string/msgf_prepare_photo</item>
+        <item>@string/msgf_prepare_clip</item>
+        <item>@string/msgf_sending</item>
+        <item>@string/msgf_starting</item>
+        <item>@string/msgf_quote_failed</item>
+        <item>@string/msgf_transfer_failed</item>
+    </array>
+    <string name="flow_examples_title">Zo ziet het eruit</string>
+    <string name="flow_examples_note">Linksboven zie je de foto en de video die we gebruikten.</string>
+    <string name="flow_example_photo_label">Voorbeeld Op je foto: de man van de foto doet de dans na.</string>
+    <string name="flow_example_video_label">Voorbeeld In de video: de man van de foto danst in de kamer uit de video.</string>
+    <string name="flow_refund_done">Je video staat weer op je saldo.</string>
+</resources>

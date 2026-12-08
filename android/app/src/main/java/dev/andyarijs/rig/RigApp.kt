@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -42,7 +43,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import dev.andyarijs.rig.data.maxClipSeconds
+import dev.andyarijs.rig.data.FIXED_MIN_SECONDS
+import dev.andyarijs.rig.data.PHOTO_PRO
+import dev.andyarijs.rig.data.PHOTO_STANDARD
+import dev.andyarijs.rig.data.VIDEO_SWAP
+import dev.andyarijs.rig.data.videoCount
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import dev.andyarijs.rig.data.RigJob
 import dev.andyarijs.rig.data.RigQuote
 import dev.andyarijs.rig.data.ACCOUNT_DELETION_REQUEST
@@ -73,10 +82,6 @@ private const val PRIVACY_URL = "https://rig-motion-studio.shortcutcomputerguy.c
 private enum class AccountPage { OVERVIEW, PRIVACY }
 private val scheme = darkColorScheme(primary = Accent, onPrimary = Color(0xff0d1f17), background = Background,
     surface = Surface, onSurface = Ink, onBackground = Ink, outline = Border, secondary = Accent)
-@Composable private fun euro(cents: Long) = NumberFormat.getCurrencyInstance(rigLocale()).apply {
-    currency = Currency.getInstance("EUR")
-}.format(BigDecimal.valueOf(cents, 2))
-
 @Composable private fun usd(amount: BigDecimal): String {
     val format = NumberFormat.getCurrencyInstance(rigLocale())
     format.currency = Currency.getInstance("USD")
@@ -102,13 +107,10 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
     // Drawing callbacks can outlive this composition. Keep its state snapshot
     // instead of rereading the delegate after progress has been cleared.
     val s = model.state.collectAsStateWithLifecycle().value
-    val checkedPhoto by model.dancePhotoCheck.collectAsStateWithLifecycle()
     val testerCreditState by model.testerCredits.state.collectAsStateWithLifecycle()
-    val dancePhotoCheck = checkedPhoto?.takeIf { it.selection == s.dancePhotoSelection() }
     val billingState by model.billing.state.collectAsStateWithLifecycle()
     val billing = billingState.takeIf { it.userId == s.session?.userId } ?: dev.andyarijs.rig.billing.RigBillingState()
     val context = LocalContext.current
-    var options by remember { mutableStateOf(false) }
     var crop by remember(s.session?.userId, s.step) { mutableStateOf<String?>(null) }
     var startPhotoEdit by remember(s.session?.userId) { mutableStateOf<Boolean?>(null) }
     var account by remember(s.session?.userId) { mutableStateOf<AccountPage?>(null) }
@@ -118,16 +120,21 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
         runCatching { CustomTabsIntent.Builder().build().launchUrl(context, privacyPage) }
             .onFailure(model::showError)
     }
-    var referenceTarget by remember { mutableStateOf("face") }
-    val ownPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.select(it, "subject") } }
-    val motionPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.select(it, "motion") } }
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.select(it, referenceTarget) } }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.select(it, "subject") } }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { model.select(it, "motion") } }
+    val choosePhoto = { photoPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) }
+    val chooseVideo = { videoPicker.launch(arrayOf("video/mp4", "video/quicktime", "video/webm")) }
     val startPhotoName = rigString(R.string.screen_start_photo_filename)
     val shareTitle = rigString(R.string.screen_share_video)
     val saveStartPhoto = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri -> uri?.let(model::saveStartPhoto) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri -> uri?.let { model.saveResult(it) } }
-    BackHandler(s.step > 0 || s.showHistory || s.showCredits || options) {
-        when { options -> options = false; s.showHistory -> model.history(false); s.showCredits -> model.credits(false); s.step == 4 -> model.step(0); else -> model.step(s.step - 1) }
+    BackHandler(s.step > RigFlowStep.START || s.showHistory || s.showCredits) {
+        when {
+            s.showHistory -> model.history(false)
+            s.showCredits -> model.credits(false)
+            s.step == RigFlowStep.RESULT -> model.step(RigFlowStep.START)
+            else -> model.step(s.step - 1)
+        }
     }
     CompositionLocalProvider(LocalRigOwnerMessages provides (s.session?.funding == "owner-provider")) {
     MaterialTheme(colorScheme = scheme, typography = Typography()) {
@@ -153,10 +160,14 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("RIG.", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
                     RigLanguageMenu()
-                    if (s.session?.funding == "owner-provider") {
+                    val balance = s.balanceVideos
+                    if (s.ownProvider) {
                         RigOwnerBalance(s.providerBalance, s.providerBalanceLoading)
-                    } else if (s.session != null) TextButton(onClick = { model.credits(true) }) {
-                        Text(euro(s.session!!.balanceCents))
+                    } else if (balance != null) {
+                        val chip = rigVideos(balance)
+                        val label = rigString(R.string.flow_balance_label, chip)
+                        TextButton(onClick = { model.credits(true) }, modifier = Modifier.testTag("rig-balance")
+                            .semantics { contentDescription = label }) { Text(chip) }
                     }
                     TextButton(onClick = { if (s.session == null) onLogin() else account = AccountPage.OVERVIEW }) { Text(if (s.session == null) rigString(R.string.rig_sign_in) else rigString(R.string.rig_account)) }
                 }
@@ -170,47 +181,16 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         if (s.progress == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp))
                         else LinearProgressIndicator(progress = { s.progress!! / 100f }, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
                     }
-                    val label = if (s.pendingSubmission) rigString(R.string.rig_check_status) else when (s.step) {
-                        0 -> rigString(R.string.rig_make_video)
-                        1, 2 -> rigString(R.string.rig_continue_flow)
-                        3 -> if (s.session == null) rigString(R.string.rig_sign_in_quote) else rigString(R.string.rig_view_price)
-                        else -> when {
-                            s.canRefineReference -> rigString(R.string.recast_refine_reference)
-                            s.job?.terminal == false -> rigString(R.string.rig_check_status)
-                            else -> rigString(R.string.rig_another_video)
-                        }
-                    }
-                    val enabled = !s.busy && (s.pendingSubmission || when (s.step) {
-                        1 -> s.subject != null && s.motion != null && !s.needsLegacyPhoto && !s.needsLegacyVideo
-                        2 -> s.placementAvailable && s.fragmentIssue == null
-                        3 -> s.prompt.isNotBlank() && s.placementAvailable
-                        else -> true
-                    })
-                    if (s.step == 4 && s.fullAvailable && !s.pendingSubmission) {
-                        TextButton(onClick = model::continueFull, enabled = enabled, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Text(rigString(R.string.screen_full_version))
-                        }
-                    } else Button(enabled = enabled, onClick = {
-                        if (s.pendingSubmission) model.checkSubmission() else when (s.step) {
-                            0, 1, 2 -> model.step(s.step + 1)
-                            3 -> if (s.session == null) onLogin() else model.prepareQuote()
-                            else -> when {
-                                s.canRefineReference -> model.refineReference()
-                                s.job?.terminal == false -> model.checkStatus()
-                                else -> model.newVideo()
-                            }
-                        }
-                    }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp)) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                    PrimaryAction(s, model, onLogin)
                 }
             }
         }) { padding ->
-            val screenScroll = key(s.step, s.showHistory, s.showCredits) { rememberScrollState() }
+            val screenScroll = remember(s.step, s.showHistory, s.showCredits) { ScrollState(0) }
+            LaunchedEffect(s.error, screenScroll) { if (s.error != null && s.quote == null) screenScroll.animateScrollTo(0) }
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(screenScroll).padding(horizontal = 20.dp)) {
                 if (s.error != null && s.quote == null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     Column(Modifier.padding(16.dp)) {
-                        val shortfall = s.priceShortfall
-                        Text(if (shortfall == null) rigMessage(s.error!!) else rigString(R.string.pair_insufficient,
-                            shortfall.durationSeconds, euro(shortfall.priceCents)), color = Ink)
+                        Text(rigMessage(s.error!!), color = Ink, modifier = Modifier.testTag("rig-error"))
                         TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) }
                     }
                 }
@@ -223,198 +203,28 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                             date ?: rigString(R.string.screen_open_job), null, { model.open(job) })
                     }
                 } else if (s.showCredits) {
-                    PageTitle(if (billing.licenseTest) rigString(R.string.screen_play_test) else rigString(R.string.rig_wallet), when {
-                        billing.licenseTest -> rigString(if (s.session?.funding == "owner-provider") R.string.screen_play_test_help else R.string.customer_play_test_help)
-                        s.session?.funding == "owner-provider" -> rigString(R.string.screen_wallet_owner_help)
-                        else -> rigString(R.string.screen_wallet_price_help)
-                    }, { model.credits(false) })
-                    if (s.session?.funding != "owner-provider" || billing.licenseTest) {
-                        Text(rigMessage(billing.message), color = Muted, modifier = Modifier.padding(bottom = 16.dp))
-                        billing.packages.forEach { pack -> ChoiceCard(
-                            rigString(if (billing.licenseTest) R.string.screen_test_pack else R.string.screen_credit_pack, euro(pack.creditsCents)),
-                            rigString(R.string.screen_via_play, pack.formattedPrice), false, { onPurchase(pack.productId) }, enabled = billing.available && !billing.loading) }
-                        TextButton(onClick = { model.credits(true) }, enabled = !billing.loading) { Text(rigString(R.string.screen_check_purchase)) }
-                        if (billing.loading) CircularProgressIndicator(Modifier.size(24.dp))
+                    BuySheet(s, billing, model, onPurchase)
+                } else when (s.step) {
+                    RigFlowStep.START -> StartScreen(s, choosePhoto, chooseVideo, { crop = it }, { startPhotoEdit = it }, openPrivacy)
+                    RigFlowStep.CHOOSE -> {
+                        FlowHeader(2, R.string.flow_choose_title) { model.step(RigFlowStep.START) }
+                        ChooseScreen(s, model)
                     }
-                    s.session?.takeIf { it.funding != "owner-provider" }?.let { current ->
-                        TextButton(onClick = { model.testerCredits.open(current) }, modifier = Modifier.testTag("rig-credits-test-code")) {
-                            Text(rigString(R.string.rig_use_test_code))
-                        }
+                    RigFlowStep.CONFIRM -> {
+                        FlowHeader(3, R.string.flow_confirm_title) { model.step(RigFlowStep.CHOOSE) }
+                        ConfirmScreen(s, model::consent, openPrivacy)
                     }
-                } else when(s.step) {
-                    0 -> {
-                        Spacer(Modifier.height(30.dp))
-                        Text(rigString(if (s.paired) R.string.pair_intro_title else R.string.rig_intro_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp)
-                        Text(rigString(if (s.paired) R.string.pair_intro_body else R.string.rig_intro_body), color = Muted, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 20.dp))
-                        Row(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StartCard("01", rigString(if (s.paired) R.string.pair_source_a else R.string.rig_your_image), Modifier.weight(1f))
-                            StartCard("02", rigString(if (s.paired) R.string.pair_source_b else R.string.rig_reference_video), Modifier.weight(1f))
-                            StartCard("03", rigString(R.string.rig_your_video), Modifier.weight(1f))
-                        }
-                        val priceNotice = if (s.session?.funding == "owner-provider") R.string.screen_owner_price_intro else R.string.rig_price_intro
-                        Text(rigString(priceNotice), color = Accent, fontSize = 14.sp)
-                        if (s.session == null) TextButton(onClick = openPrivacy,
-                            modifier = Modifier.testTag("rig-start-privacy")) { Text(rigString(R.string.rig_privacy), color = Muted, fontSize = 13.sp) }
-                    }
-                    1 -> {
-                        Progress(1)
-                        PageTitle(rigString(if (s.paired) R.string.pair_choose else R.string.rig_choose_image), rigString(if (s.paired) R.string.pair_choose_help else R.string.rig_image_help), { model.step(0) })
-                        MediaCard(rigString(if (s.paired) R.string.pair_source_a else R.string.rig_your_image), s.subject, if (s.paired) s.sourceAStartMs else s.frameMs,
-                            { uri, ms -> if (!s.paired) model.playbackFrame(uri, ms) },
-                            { ownPicker.launch(arrayOf("image/*", "video/*")) }, s.subjectCrop,
-                            if (!s.paired && s.subject?.isVideo == false && !s.busy) ({ crop = "subject" }) else null)
-                        if (s.needsLegacyPhoto) Text(rigString(R.string.pair_need_photo_a), color = Muted)
-                        if (dancePhotoCheck != null) DancePhotoAdvice(dancePhotoCheck)
-                        val showEditPhoto = s.startPhotoOffer.canEdit && s.subject?.isVideo == false
-                        if (s.startPhotoOffer.canCreate || showEditPhoto) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (s.startPhotoOffer.canCreate) TextButton(onClick = { startPhotoEdit = false }, enabled = !s.busy) {
-                                    Text(rigString(R.string.screen_create_character))
-                                }
-                                if (showEditPhoto) TextButton(onClick = { startPhotoEdit = true }, enabled = !s.busy) {
-                                    Text(rigString(R.string.screen_edit_photo))
-                                }
-                            }
-                        }
-                        if (!s.paired && !s.needsLegacyPhoto && s.subject?.isVideo == true) Text(rigString(R.string.screen_pause_to_select), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-                        Spacer(Modifier.height(20.dp))
-                        MediaCard(rigString(if (s.paired) R.string.pair_source_b else R.string.rig_reference_video), s.motion, s.startMs, { _, _ -> },
-                            { motionPicker.launch(if (s.paired) arrayOf("image/*", "video/*") else arrayOf("video/*")) }, s.motionCrop)
-                        if (s.needsLegacyVideo) Text(rigString(R.string.pair_need_video_b), color = Muted)
-                        if (!s.showPromptClip && !s.paired && !s.needsLegacyVideo) ClipControls(s, model::timing)
-                        TextButton(onClick = { options = true }, modifier = Modifier.padding(vertical = 12.dp)) { Text(rigString(R.string.screen_more_actions)) }
-                    }
-                    2 -> {
-                        Progress(2)
-                        if (s.legacyPairSelection) Text(rigString(R.string.pair_account_choice), color = Muted)
-                        if (s.paired) {
-                            PageTitle(rigString(R.string.pair_settings), rigString(R.string.pair_settings_help), { model.step(1) })
-                            listOf(s.subject, s.motion).forEachIndexed { i, source ->
-                                if (source?.isVideo == true) {
-                                    Text(rigString(if (i == 0) R.string.pair_source_a else R.string.pair_source_b), color = Ink, fontWeight = FontWeight.SemiBold)
-                                    val start = if (i == 0) s.sourceAStartMs else s.startMs
-                                    val length = if (i == 0) s.sourceASeconds else s.sourceBSeconds
-                                    val other = if (i == 0) s.motion else s.subject
-                                    val otherSeconds = if (i == 0) s.sourceBSeconds else s.sourceASeconds
-                                    MediaThumbnail(source, start, Modifier.fillMaxWidth().height(140.dp), if (i == 0) s.subjectCrop else s.motionCrop)
-                                    BoundedClipControls(source, start, length, 3, 30 - if (other?.isVideo == true) otherSeconds else 0, referencePair = true) {
-                                        offset, seconds -> model.sourceTiming(i == 0, offset, seconds)
-                                    }
-                                }
-                            }
-                            Text(rigString(R.string.pair_output_seconds, s.duration), color = Ink, modifier = Modifier.padding(top = 12.dp))
-                            Slider(s.duration.toFloat(), { model.outputDuration(it.roundToInt()) }, valueRange = 3f..30f, steps = 26)
-                            if (!s.placementAvailable) Text(rigString(R.string.screen_generation_unavailable), color = Muted)
-                        } else if (s.showPromptClip) {
-                            PageTitle(rigString(R.string.prompt_clip_title), rigString(R.string.prompt_clip_help), { model.step(1) })
-                            s.motion?.let { motion ->
-                                MediaThumbnail(motion, s.startMs, Modifier.fillMaxWidth().height(200.dp), s.motionCrop)
-                            }
-                            ClipControls(s, model::timing)
-                            if (!s.placementAvailable) Text(rigString(R.string.screen_generation_unavailable), color = Muted)
-                            TextButton(onClick = { options = true }) { Text(rigString(R.string.screen_more_actions)) }
-                        } else {
-                            val config = s.config
-                            val help = if (s.prompted) R.string.prompt_legacy_choices else R.string.screen_placement_help
-                            PageTitle(rigString(R.string.screen_placement_title), rigString(help), { model.step(1) })
-                            val motionQuality = if (config == null) "pro" else listOf("pro", "standard").firstOrNull { config.enabled && it in config.qualities }
-                            val editing = s.quality?.takeIf { s.inVideo && s.placementAvailable } ?: config?.videoEditQuality
-                            ChoiceCard(rigString(R.string.screen_on_photo), rigString(R.string.screen_on_photo_help),
-                                !s.inVideo, { model.quality(motionQuality) }, s.subject, enabled = motionQuality != null,
-                                frameMs = s.frameMs, crop = s.subjectCrop)
-                            val description = when {
-                                config == null -> rigString(R.string.screen_video_scene_help)
-                                !config.enabled -> rigString(R.string.screen_generation_unavailable)
-                                editing == null -> rigString(R.string.screen_editing_unavailable)
-                                editing == "human-recast" -> rigString(R.string.screen_recast_help)
-                                else -> rigString(R.string.screen_edit_scene_help)
-                            }
-                            ChoiceCard(rigString(R.string.screen_in_video), description, s.inVideo && s.quality != null && !s.prompted, { model.quality(editing) }, s.motion,
-                                enabled = config == null || editing != null, frameMs = s.startMs, crop = s.motionCrop)
-                            if (s.inVideo && s.quality != null && !s.prompted && !s.placementAvailable && editing != null) {
-                                Text(rigString(R.string.screen_previous_edit_unavailable), color = Muted, fontSize = 14.sp)
-                            }
-                            s.fragmentIssue?.let { issue ->
-                                Text(rigMessage(issue), color = Ink, fontSize = 14.sp)
-                                val length = s.motion?.durationMs ?: 0L
-                                if (length >= 6_000L) {
-                                    TextButton(onClick = { model.timing(length - 6_000L, 6) }) { Text(rigString(R.string.screen_last_six)) }
-                                } else {
-                                    TextButton(onClick = { motionPicker.launch(arrayOf("video/*")) }) { Text(rigString(R.string.screen_choose_other_motion)) }
-                                }
-                            }
-                        }
-                    }
-                    3 -> {
-                        Progress(3)
-                        PageTitle(rigString(R.string.screen_make_title), rigString(R.string.screen_make_help), { model.step(2) })
-                        if (!s.inVideo && s.subject != null && dancePhotoCheck?.assessment != DancePhotoAssessment.FULL_BODY) {
-                            DancePhotoAdvice(dancePhotoCheck)
-                        }
-                        OutlinedTextField(s.prompt, model::prompt, modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp), placeholder = { Text(rigString(if (s.paired) R.string.pair_prompt else if (s.prompted) R.string.prompt_edit_hint else R.string.screen_prompt_hint)) }, shape = RoundedCornerShape(16.dp), enabled = !s.busy)
-                        if (!s.prompted && !s.paired) Text(when (s.quality) {
-                            "pro" -> rigString(R.string.screen_motion_pro)
-                            "standard" -> rigString(R.string.rig_motion)
-                            "human-recast" -> rigString(R.string.screen_recast_resolution)
-                            else -> rigString(R.string.screen_in_video)
-                        }, color = Accent, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
-                        val trialSeconds = if(s.quality == null || s.quality == "human-recast") 6 else 5
-                        if (s.duration > trialSeconds) ChoiceCard(rigString(R.string.screen_trial_first),
-                            if (s.quality == null) rigString(R.string.screen_unknown_trial) else rigString(R.string.screen_trial_cost, trialSeconds),
-                            s.trial, { model.trial(true) })
-                        ChoiceCard(rigString(R.string.screen_full_clip), rigString(R.string.screen_full_duration, s.duration), !s.trial, { model.trial(false) })
-                        TextButton(onClick = { options = true }) { Text(rigString(R.string.screen_more_actions)) }
-                    }
-                    else -> {
-                        val job = s.job
-                        PageTitle(if(job?.completed == true) rigString(R.string.screen_result_ready) else rigString(R.string.screen_result_title), if(job == null) rigString(R.string.screen_check_job) else jobLabel(job), null)
-                        s.result?.let { file ->
-                            NativeVideo(Uri.fromFile(file), 0, { _, _ -> }, Modifier.fillMaxWidth().height(360.dp))
-                            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                OutlinedButton(onClick = { save.launch("RIG-${job?.id ?: "video"}.mp4") }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.rig_save)) }
-                                OutlinedButton(onClick = {
-                                    runCatching {
-                                        val uri = FileProvider.getUriForFile(context, "dev.andyarijs.rig.files", file)
-                                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), shareTitle))
-                                    }.onFailure(model::showError)
-                                }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.rig_share)) }
-                            }
-                        }
-                        if (job?.terminal == false && job.state != "failed") {
-                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 24.dp))
-                            Text(rigString(R.string.screen_lock_screen_help), color = Muted, lineHeight = 22.sp)
-                        }
-                        if (job?.state == "failed") {
-                            val message = if (s.canRefineReference && !job.raw.has("failureReason")) {
-                                rigString(R.string.recast_detection_failed)
-                            } else rigFailure(job, R.string.screen_result_failed)
-                            Text(message, color = Muted)
-                            val ready = job.raw.opt("refundConfirmed") == true
-                            val hasSeparateReason = job.raw.has("failureReason") || ready && job.raw.optString("failureCode") in
-                                setOf("generation_capacity", "provider_subject_not_detected", "provider_input_unavailable", "provider_billing_locked")
-                            if (hasSeparateReason && job.raw.optString("funding", "credits") != "owner-provider") {
-                                Text(rigString(if (ready) R.string.msg_server_credit_returned else R.string.prompt_refund_pending), color = Ink)
-                            }
-                        }
-                        s.rejectedReference?.let { reference ->
-                            Text(rigString(if (s.rejectedReferenceIsUpload) R.string.recast_submitted_photo else R.string.recast_saved_photo), color = Muted, modifier = Modifier.padding(top = 12.dp))
-                            MediaThumbnail(reference, 0, Modifier.fillMaxWidth().height(192.dp))
-                        }
-                        if (s.fullAvailable) Text(rigString(R.string.screen_full_saved), color = Muted, modifier = Modifier.padding(top = 12.dp))
-                        if (s.draftLookupFailed) {
-                            Text(rigString(R.string.screen_full_check_failed), color = Muted)
-                            TextButton(onClick = model::retryDraftLookup, enabled = !s.busy) { Text(rigString(R.string.screen_check_selection)) }
-                        }
-                        if (job?.completed == true) TextButton(onClick = model::openVideoReport,
-                            enabled = !s.busy, modifier = Modifier.testTag("rig-report-video")) {
-                            Text(rigString(R.string.rig_report), color = Muted, fontSize = 13.sp)
-                        }
+                    else -> ResultScreen(s, model, { job -> save.launch("RIG-${job?.id ?: "video"}.mp4") }) { file ->
+                        runCatching {
+                            val uri = FileProvider.getUriForFile(context, "dev.andyarijs.rig.files", file)
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), shareTitle))
+                        }.onFailure(model::showError)
                     }
                 }
                 Spacer(Modifier.height(20.dp))
             }
         }
-        if (s.quote != null) QuoteDialog(s.quote!!, s.quotedReference.takeUnless { s.paired }, s.needsRegistration, s.busy, s.error, model::closeQuote, onRegister, onConfirm)
+        if (s.quote != null) QuoteDialog(s.quote!!, s.quoteBalanceCents, s.needsRegistration, s.busy, s.error, model::closeQuote, onRegister, onConfirm, openPrivacy)
         val session = s.session
         if (account == AccountPage.OVERVIEW && session != null) AccountOverviewDialog(
             session.balanceCents.takeUnless { session.funding == "owner-provider" },
@@ -450,42 +260,278 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
             AccountRequestDialog(request, model::closeAccountRequest, model::submitAccountRequest,
                 model::reportReason, model::reportDetails)
         }
-        if (options) ModalBottomSheet(
-            onDismissRequest = { options = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Surface,
-        ) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                Text(rigString(R.string.screen_more_options), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                s.subject?.let { TextButton(onClick = { crop = "subject"; options = false }) { Text(rigString(if (s.paired) R.string.pair_crop_a else R.string.screen_crop_subject)) } }
-                s.motion?.let { TextButton(onClick = { crop = "motion"; options = false }) { Text(rigString(if (s.paired) R.string.pair_crop_b else R.string.screen_crop_motion)) } }
-                if(s.quality == null) Text(rigString(R.string.screen_audio_signin), color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
-                else if(s.quality == "human-recast") Text(rigString(R.string.screen_audio_from_video), color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
-                else if (!s.paired) Row(verticalAlignment = Alignment.CenterVertically) { Text(rigString(R.string.screen_keep_audio), modifier = Modifier.weight(1f)); Switch(s.keepSound, model::keepSound) }
-                if (s.quality == "pro") {
-                    HorizontalDivider(Modifier.padding(vertical = 16.dp))
-                    Text(rigString(R.string.screen_face_angles), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(rigString(R.string.screen_face_angles_help), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-                    Row { TextButton(onClick = { referenceTarget = "face"; referencePicker.launch(arrayOf("image/*")) }) { Text(if(s.face==null) rigString(R.string.screen_choose_close_up) else rigString(R.string.screen_replace_close_up)) }
-                        if (s.subject?.isVideo == true) TextButton(onClick = { model.referenceFrame(true) }) { Text(rigString(R.string.screen_use_frame)) } }
-                    s.face?.let { ref -> ReferenceRow(rigString(R.string.screen_close_up), ref) { model.removeReference(-1) } }
-                    s.angles.forEachIndexed { index, ref -> ReferenceRow(rigString(R.string.screen_angle, index + 1), ref) { model.removeReference(index) } }
-                    if (s.face != null && s.angles.size < 3) Row {
-                        TextButton(onClick = { referenceTarget = "angle"; referencePicker.launch(arrayOf("image/*")) }) { Text(rigString(R.string.screen_choose_angle)) }
-                        if (s.subject?.isVideo == true) TextButton(onClick = { model.referenceFrame(false) }) { Text(rigString(R.string.screen_use_frame)) }
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
         crop?.let { target ->
             val source = if(target == "subject") s.subject else s.motion
-            if (source != null) NativeCropDialog(source = source, framePositionMs = if (target != "subject") s.startMs else if (s.paired) s.sourceAStartMs else s.frameMs,
+            if (source != null) NativeCropDialog(source = source, framePositionMs = if (target == "subject") 0 else s.startMs,
                 initialCrop = if(target == "subject") s.subjectCrop else s.motionCrop,
-                suggestPortrait = target == "subject" && s.quality == "human-recast",
+                suggestPortrait = false,
                 onDismiss = { crop = null }, onApply = { model.crop(target == "subject", it); crop = null })
         }
     }
+    }
+}
+
+/** The single sticky main action, as in the web footer. */
+@Composable
+private fun PrimaryAction(s: RigScreenState, model: RigViewModel, onLogin: () -> Unit) {
+    val (label, enabled, action) = when {
+        s.pendingSubmission -> Triple(rigString(R.string.rig_check_status), !s.busy, model::checkSubmission)
+        s.step == RigFlowStep.START -> when {
+            s.session == null -> Triple(rigString(R.string.rig_sign_in), !s.busy, onLogin)
+            !s.canStartNewProject -> Triple(rigString(R.string.flow_not_available), false, {})
+            else -> Triple(rigString(R.string.flow_continue), !s.busy && s.filesReady) { model.step(RigFlowStep.CHOOSE) }
+        }
+        s.step == RigFlowStep.CHOOSE -> Triple(rigString(R.string.flow_continue), s.canContinueChoose) { model.step(RigFlowStep.CONFIRM) }
+        s.step == RigFlowStep.CONFIRM -> when {
+            s.busy -> Triple(rigString(R.string.flow_preparing), false, {})
+            s.balanceTooLow -> Triple(rigString(R.string.flow_buy), s.enabled, model::buyVideos)
+            else -> Triple(rigString(R.string.flow_make), s.enabled && s.consent && !s.openJob, model::prepareQuote)
+        }
+        s.job?.terminal == false -> Triple(rigString(R.string.flow_check_job), !s.busy, model::checkStatus)
+        else -> Triple(rigString(R.string.flow_another), !s.busy && !s.openJob, model::newVideo)
+    }
+    Button(enabled = enabled, onClick = action, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("rig-primary"),
+        shape = RoundedCornerShape(16.dp)) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+private fun StartScreen(s: RigScreenState, choosePhoto: () -> Unit, chooseVideo: () -> Unit, crop: (String) -> Unit,
+    startPhoto: (Boolean) -> Unit, openPrivacy: () -> Unit) {
+    Spacer(Modifier.height(24.dp))
+    Text(rigString(R.string.flow_start_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
+    Text(rigString(R.string.flow_start_body), color = Muted, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 12.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PickTile(s.subject, rigString(R.string.flow_choose_photo), rigString(R.string.flow_other_photo), !s.busy, choosePhoto,
+            Modifier.weight(1f).testTag("rig-pick-photo"), s.subjectCrop, 0)
+        PickTile(s.motion, rigString(R.string.flow_choose_video), rigString(R.string.flow_other_video), !s.busy, chooseVideo,
+            Modifier.weight(1f).testTag("rig-pick-video"), s.motionCrop, s.startMs)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s.subject != null) TextButton(onClick = { crop("subject") }, enabled = !s.busy) { Text(rigString(R.string.flow_crop_photo)) }
+        if (s.motion != null) TextButton(onClick = { crop("motion") }, enabled = !s.busy) { Text(rigString(R.string.flow_crop_video)) }
+    }
+    val showEditPhoto = s.startPhotoOffer.canEdit && s.subject?.isVideo == false
+    if (s.startPhotoOffer.canCreate || showEditPhoto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s.startPhotoOffer.canCreate) TextButton(onClick = { startPhoto(false) }, enabled = !s.busy) {
+            Text(rigString(R.string.screen_create_character))
+        }
+        if (showEditPhoto) TextButton(onClick = { startPhoto(true) }, enabled = !s.busy) {
+            Text(rigString(R.string.screen_edit_photo))
+        }
+    }
+    Text(rigString(R.string.flow_photo_tip), color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+    StartExamples()
+    if (s.session == null) TextButton(onClick = openPrivacy,
+        modifier = Modifier.testTag("rig-start-privacy")) { Text(rigString(R.string.rig_privacy), color = Muted, fontSize = 13.sp) }
+}
+
+@Composable
+private fun PickTile(source: NativeMediaSource?, choose: String, change: String, enabled: Boolean, onClick: () -> Unit,
+    modifier: Modifier, crop: NormalizedCrop, frameMs: Long) {
+    Column(modifier) {
+        Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(18.dp), color = Surface,
+            border = BorderStroke(1.dp, Border), modifier = Modifier.fillMaxWidth().height(190.dp)) {
+            if (source == null) Box(contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("+", fontSize = 32.sp, color = Accent)
+                    Text(choose, color = Ink, fontWeight = FontWeight.SemiBold)
+                }
+            } else MediaThumbnail(source, frameMs, Modifier.fillMaxSize(), crop)
+        }
+        if (source != null) TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text(change, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun FlowHeader(step: Int, title: Int, onBack: () -> Unit) {
+    val back = rigString(R.string.flow_previous_step)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = back }) {
+            Text("‹", fontSize = 26.sp, color = Ink, modifier = Modifier.clearAndSetSemantics {})
+        }
+        Text(rigString(R.string.flow_step, step), color = Muted, fontSize = 14.sp)
+    }
+    Progress(step)
+    Text(rigString(title), color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp,
+        modifier = Modifier.padding(bottom = 20.dp))
+}
+
+private fun clock(ms: Long): String { val t = (ms + 500) / 1000; return "%d:%02d".format(Locale.ROOT, t / 60, t % 60) }
+
+@Composable
+private fun ChooseScreen(s: RigScreenState, model: RigViewModel) {
+    val photo = s.mode == MODE_PHOTO
+    Column(Modifier.selectableGroup()) {
+        ModeCard(rigString(R.string.flow_mode_photo), rigString(R.string.flow_mode_photo_help), photo,
+            !s.busy && s.photoOffered, "rig-mode-photo") { model.mode(MODE_PHOTO) }
+        ModeCard(rigString(R.string.flow_mode_video), rigString(R.string.flow_mode_video_help), !photo,
+            !s.busy && s.offered(VIDEO_SWAP), "rig-mode-video") { model.mode(MODE_VIDEO) }
+    }
+    when (val issue = s.swapIssue) {
+        RigSwapIssue.TooSmall -> Text(rigString(R.string.flow_swap_too_small), color = Ink, fontSize = 14.sp,
+            modifier = Modifier.padding(bottom = 12.dp).testTag("rig-mode-issue"))
+        is RigSwapIssue.FrameRate -> Text(rigString(R.string.flow_swap_fps, issue.fps), color = Ink, fontSize = 14.sp,
+            modifier = Modifier.padding(bottom = 12.dp).testTag("rig-mode-issue"))
+        null -> {}
+    }
+    val motion = s.motion
+    val valid = motion != null && motion.durationMs >= FIXED_MIN_SECONDS * 1000L
+    val end = s.startMs + s.duration * 1000L
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(rigString(R.string.flow_fragment), color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 10.dp))
+        Text(if (valid) rigString(R.string.flow_fragment_range, clock(s.startMs), clock(end), s.duration.toString()) else "—",
+            color = Muted, fontSize = 14.sp, modifier = Modifier.testTag("rig-fragment-length"))
+    }
+    val total = (motion?.durationMs ?: 0L).toFloat().coerceAtLeast(1f)
+    val trim = rigString(R.string.flow_fragment_trim)
+    RangeSlider(
+        value = s.startMs.toFloat().coerceIn(0f, total)..end.toFloat().coerceIn(0f, total),
+        onValueChange = { range ->
+            val start = range.start.toLong()
+            val last = range.endInclusive.toLong()
+            if (start != s.startMs) model.fragmentStart(start) else if (last != end) model.fragmentEnd(last)
+        },
+        enabled = valid && !s.busy, valueRange = 0f..total,
+        modifier = Modifier.fillMaxWidth().testTag("rig-fragment").semantics { contentDescription = trim },
+    )
+    if (photo) {
+        Text(rigString(R.string.flow_quality), color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 20.dp))
+        val pro = s.tier == TIER_PRO
+        val tierName = rigString(if (pro) R.string.flow_pro else R.string.flow_standard)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(rigString(R.string.flow_standard), color = Muted, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics {})
+            Slider(if (pro) 1f else 0f, { model.tier(if (it >= .5f) TIER_PRO else TIER_STANDARD) },
+                enabled = !s.busy && s.offered(PHOTO_STANDARD) && s.offered(PHOTO_PRO), valueRange = 0f..1f, steps = 0,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp).testTag("rig-quality")
+                    .semantics { stateDescription = tierName })
+            Text(rigString(R.string.flow_pro), color = Muted, fontSize = 14.sp, modifier = Modifier.clearAndSetSemantics {})
+        }
+        Text(rigString(R.string.flow_quality_cost, tierName, rigVideos(s.costVideos.toLong())), color = Muted, fontSize = 14.sp,
+            modifier = Modifier.testTag("rig-quality-cost"))
+    }
+}
+
+@Composable
+private fun ModeCard(title: String, subtitle: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    Surface(color = if (selected) Color(0xff1d2c26) else Surface, shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) Accent else Border),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag(tag)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)) {
+        Column(Modifier.padding(18.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = if (enabled || selected) Ink else Muted)
+            Text(subtitle, color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable
+private fun ConfirmScreen(s: RigScreenState, consent: (Boolean) -> Unit, openPrivacy: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf(Triple(s.subject, s.subjectCrop, R.string.flow_your_photo), Triple(s.motion, s.motionCrop, R.string.flow_your_video))
+            .forEach { (source, crop, caption) ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (source != null) MediaThumbnail(source, if (source.isVideo) s.startMs else 0, Modifier.fillMaxWidth().height(180.dp), crop)
+                    Text(rigString(caption), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+    }
+    val photo = s.mode == MODE_PHOTO
+    Column(Modifier.padding(vertical = 18.dp)) {
+        SummaryRow(R.string.flow_summary_mode, rigString(if (photo) R.string.flow_mode_photo else R.string.flow_mode_video))
+        if (photo) SummaryRow(R.string.flow_quality, rigString(if (s.tier == TIER_PRO) R.string.flow_pro else R.string.flow_standard))
+        SummaryRow(R.string.flow_summary_length, rigString(R.string.flow_seconds, s.duration.toString()))
+    }
+    Text(if (s.ownProvider) rigString(R.string.flow_cost_own_fal) else rigString(R.string.flow_cost, rigVideos(s.costVideos.toLong())),
+        color = Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("rig-confirm-cost"))
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 16.dp)) {
+        Checkbox(s.consent, consent, enabled = !s.busy, modifier = Modifier.testTag("rig-consent"))
+        Column {
+            Text(rigString(R.string.flow_consent), color = Ink, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 12.dp))
+            TextButton(onClick = openPrivacy, contentPadding = PaddingValues(0.dp)) { Text(rigString(R.string.flow_privacy), fontSize = 13.sp) }
+        }
+    }
+}
+
+@Composable
+private fun SummaryRow(label: Int, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(rigString(label), color = Muted, modifier = Modifier.weight(1f))
+        Text(value, color = Ink, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?) -> Unit, share: (java.io.File) -> Unit) {
+    val job = s.job
+    val title = when {
+        job?.completed == true -> R.string.flow_result_ready
+        job?.state == "failed" || job?.state == "canceled" -> R.string.flow_result_failed
+        job != null -> R.string.flow_result_making
+        else -> R.string.flow_result_title
+    }
+    Text(rigString(title), color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp,
+        modifier = Modifier.padding(top = 24.dp).testTag("rig-result-title"))
+    Text(if (job == null) rigString(R.string.screen_check_job) else jobLabel(job), color = Muted, fontSize = 15.sp,
+        modifier = Modifier.padding(top = 6.dp, bottom = 16.dp).testTag("rig-result-status"))
+    val file = s.result
+    if (file != null) {
+        NativeVideo(Uri.fromFile(file), 0, { _, _ -> }, Modifier.fillMaxWidth().height(360.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { save(job) }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.flow_save_video)) }
+            OutlinedButton(onClick = { share(file) }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.flow_share)) }
+        }
+        Text(rigString(R.string.flow_result_ready_help), color = Muted)
+    } else Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp, Border),
+        modifier = Modifier.fillMaxWidth().height(240.dp)) {
+        Box(contentAlignment = Alignment.Center) { Text(rigString(R.string.flow_result_empty), color = Muted) }
+    }
+    if (job?.terminal == false && job.state != "failed") {
+        LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 24.dp))
+        Text(rigString(R.string.flow_result_making_help), color = Muted, lineHeight = 22.sp)
+        Text(rigString(R.string.screen_lock_screen_help), color = Muted, lineHeight = 22.sp, modifier = Modifier.padding(top = 8.dp))
+    }
+    if (job?.state == "failed") {
+        Text(rigFailure(job, R.string.screen_result_failed), color = Muted, modifier = Modifier.padding(top = 16.dp))
+        val ready = job.raw.opt("refundConfirmed") == true
+        val hasSeparateReason = job.raw.has("failureReason") || ready && job.raw.optString("failureCode") in
+            setOf("generation_capacity", "provider_subject_not_detected", "provider_input_unavailable", "provider_billing_locked")
+        if (hasSeparateReason && job.raw.optString("funding", "credits") != "owner-provider") {
+            Text(rigString(if (ready) R.string.flow_refund_done else R.string.prompt_refund_pending), color = Ink)
+        }
+    }
+    if (job?.completed == true) TextButton(onClick = model::openVideoReport,
+        enabled = !s.busy, modifier = Modifier.testTag("rig-report-video")) {
+        Text(rigString(R.string.rig_report), color = Muted, fontSize = 13.sp)
+    }
+}
+
+/** Buy sheet: packages counted in videos; payment stays Google Play. */
+@Composable
+private fun BuySheet(s: RigScreenState, billing: dev.andyarijs.rig.billing.RigBillingState, model: RigViewModel, onPurchase: (String) -> Unit) {
+    val owner = s.session?.funding == "owner-provider"
+    PageTitle(if (billing.licenseTest) rigString(R.string.screen_play_test) else rigString(R.string.flow_buy), when {
+        billing.licenseTest -> rigString(if (owner) R.string.screen_play_test_help else R.string.customer_play_test_help)
+        owner -> rigString(R.string.screen_wallet_owner_help)
+        else -> rigString(R.string.flow_buy_explanation)
+    }, { model.credits(false) })
+    s.balanceVideos?.let { Text(rigString(R.string.flow_buy_balance, rigVideos(it)), color = Ink, modifier = Modifier.padding(bottom = 12.dp).testTag("rig-buy-balance")) }
+    if (!owner || billing.licenseTest) {
+        Text(rigMessage(billing.message), color = Muted, modifier = Modifier.padding(bottom = 16.dp))
+        billing.packages.forEach { pack ->
+            val videos = videoCount(pack.creditsCents)
+            if (videos >= 1) ChoiceCard(rigString(R.string.flow_package, rigVideos(videos), pack.formattedPrice),
+                rigString(R.string.screen_via_play, pack.formattedPrice), false, { onPurchase(pack.productId) }, enabled = billing.available && !billing.loading)
+        }
+        if (!owner) Text(rigString(R.string.flow_refund_note), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+        TextButton(onClick = { model.credits(true) }, enabled = !billing.loading) { Text(rigString(R.string.screen_check_purchase)) }
+        if (billing.loading) CircularProgressIndicator(Modifier.size(24.dp))
+    }
+    s.session?.takeIf { it.funding != "owner-provider" }?.let { current ->
+        TextButton(onClick = { model.testerCredits.open(current) }, modifier = Modifier.testTag("rig-credits-test-code")) {
+            Text(rigString(R.string.rig_use_test_code))
+        }
     }
 }
 
@@ -565,7 +611,7 @@ private fun AccountOverviewDialog(
                         }
                     } else {
                         TextButton(onClick = openCredits, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                            Text(euro(creditsCents), fontSize = 20.sp)
+                            Text(rigVideos(videoCount(creditsCents)), fontSize = 20.sp)
                         }
                         Text(rigString(R.string.screen_credits_on_web), color = Muted)
                     }
@@ -661,37 +707,7 @@ private fun AccountOverviewDialog(
         fontWeight = FontWeight.SemiBold, modifier = modifier)
 }
 
-@Composable private fun StartCard(number: String, label: String, modifier: Modifier) {
-    Surface(modifier.height(145.dp), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Border), color = Surface) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) { Text(number, fontSize = 26.sp, color = Accent); Text(label, color = Ink, fontSize = 13.sp) }
-    }
-}
 @Composable private fun Progress(step: Int) { Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { repeat(3) { n -> Box(Modifier.weight(1f).height(4.dp).background(if(n < step) Accent else Border, RoundedCornerShape(2.dp))) } } }
-@Composable
-private fun ClipControls(s: RigScreenState, timing: (Long, Int) -> Unit) {
-    s.motion?.let { motion ->
-        BoundedClipControls(motion, s.startMs, s.duration, if (s.quality == "human-recast") 6 else 3,
-            maxClipSeconds(s.quality), s.fragmentIssue, referencePair = s.legacyPairSelection, timing = timing)
-    }
-}
-
-@Composable
-private fun BoundedClipControls(source: NativeMediaSource, start: Long, duration: Int, minimum: Int, limit: Int,
-    issue: String? = null, referencePair: Boolean = false, timing: (Long, Int) -> Unit) {
-    Text(issue?.let { rigMessage(it) } ?: rigString(R.string.screen_fragment_range, seconds(start), seconds(start + duration * 1000L)),
-        color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp))
-    val sourceLengthMs = if (referencePair) duration * 1000L else RigMediaLimits.exportLengthMs(duration)
-    val maxStart = (source.durationMs - sourceLengthMs).coerceAtLeast(0)
-    Text(rigString(R.string.screen_start_time), color = Muted, fontSize = 12.sp)
-    Slider(start.toFloat().coerceIn(0f, maxStart.toFloat()), { timing(it.toLong().coerceAtMost(maxStart), duration) },
-        enabled = maxStart > 0, valueRange = 0f..maxStart.toFloat().coerceAtLeast(1f))
-    val maxDuration = minOf(limit, ((source.durationMs - start) / 1000).toInt()).coerceAtLeast(minimum)
-    Text(rigString(R.string.screen_duration, duration), color = Muted, fontSize = 12.sp)
-    Slider(duration.toFloat().coerceIn(minimum.toFloat(), maxDuration.toFloat()), { timing(start, it.roundToInt()) },
-        enabled = maxDuration > minimum, valueRange = minimum.toFloat()..maxDuration.toFloat().coerceAtLeast(minimum + .01f),
-        steps = (maxDuration - minimum - 1).coerceAtLeast(0))
-}
-
 @Composable private fun PageTitle(title: String, subtitle: String, onBack: (() -> Unit)?) {
     if(onBack != null) TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("‹  " + rigString(R.string.rig_back), color = Muted) }
     Text(title, color = Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
@@ -765,37 +781,6 @@ private fun StartPhotoPromptDialog(edit: Boolean, dismiss: () -> Unit, openCrop:
     )
 }
 
-@Composable private fun DancePhotoAdvice(result: DancePhotoCheckResult?) {
-    val message = when (result?.assessment) {
-        DancePhotoAssessment.FULL_BODY -> rigString(R.string.screen_pose_full)
-        DancePhotoAssessment.SMALL_SUBJECT -> rigString(R.string.screen_pose_small)
-        DancePhotoAssessment.PARTIAL_BODY -> rigString(R.string.screen_pose_partial)
-        DancePhotoAssessment.NO_CLEAR_PERSON -> rigString(R.string.screen_pose_missing)
-        null -> if (result == null) rigString(R.string.screen_pose_checking) else rigString(R.string.screen_pose_unavailable)
-    }
-    Column(Modifier.padding(vertical = 10.dp).testTag("rig-dance-photo-check").semantics { liveRegion = LiveRegionMode.Polite }) {
-        Text(rigString(R.string.screen_pose_title), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(message, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
-    }
-}
-
-@Composable private fun MediaCard(title: String, source: NativeMediaSource?, position: Long, onPosition: (Uri, Long) -> Unit, choose: () -> Unit,
-    crop: NormalizedCrop = NormalizedCrop.FULL, onCrop: (() -> Unit)? = null) {
-    Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp,Border), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(title, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); TextButton(onClick = choose) { Text(if(source==null) rigString(R.string.screen_choose) else rigString(R.string.screen_change)) } }
-            if(source==null) Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) { Text("+", fontSize = 32.sp, color = Accent) }
-            else if(source.isVideo) NativeVideo(source.uri, position, onPosition, Modifier.fillMaxWidth().height(230.dp))
-            else MediaThumbnail(source, 0, Modifier.fillMaxWidth().height(230.dp), crop)
-            if (source?.isVideo == true && crop != NormalizedCrop.FULL) {
-                Text(rigString(R.string.rig_selected_crop), color = Muted, fontSize = 13.sp)
-                MediaThumbnail(source, position, Modifier.fillMaxWidth().height(100.dp), crop)
-            }
-            if (onCrop != null) TextButton(onClick = onCrop) { Text(rigString(R.string.screen_crop_photo)) }
-            source?.let { Text(if (it.displayName == "Gekozen bestand") rigMessage(it.displayName) else it.displayName, color = Muted, fontSize = 12.sp, maxLines = 2, modifier = Modifier.padding(top=8.dp)) }
-        }
-    }
-}
 @Composable
 private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: NormalizedCrop = NormalizedCrop.FULL,
     maxSide: Int = 1280): Result<Bitmap>? {
@@ -820,9 +805,52 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
         Text(if (preview == null) rigString(R.string.screen_image_loading) else rigString(R.string.screen_preview_failed), color = Muted, fontSize = 12.sp)
     }
 }
-@Composable private fun ReferenceRow(title: String, source: NativeMediaSource, remove: () -> Unit) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { MediaThumbnail(source,0,Modifier.size(54.dp)); Text(title,modifier=Modifier.weight(1f).padding(12.dp),color=Ink); TextButton(onClick=remove) { Text(rigString(R.string.screen_remove)) } }
+/** Two fixed examples on the start screen; the same videos as the website. */
+@Composable
+private fun StartExamples() {
+    Text(rigString(R.string.flow_examples_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+        modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
+    Row(Modifier.fillMaxWidth().testTag("rig-start-examples"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ExampleCard(R.raw.rig_voorbeeld_op_je_foto, rigString(R.string.flow_example_photo_label),
+            rigString(R.string.flow_mode_photo), rigString(R.string.flow_mode_photo_help), Modifier.weight(1f))
+        ExampleCard(R.raw.rig_voorbeeld_in_de_video, rigString(R.string.flow_example_video_label),
+            rigString(R.string.flow_mode_video), rigString(R.string.flow_mode_video_help), Modifier.weight(1f))
+    }
+    Text(rigString(R.string.flow_examples_note), color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 10.dp))
 }
+
+@Composable
+private fun ExampleCard(rawId: Int, label: String, title: String, help: String, modifier: Modifier) {
+    Column(modifier) {
+        ExampleVideo(rawId, Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF07090A)).clearAndSetSemantics { contentDescription = label })
+        Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        Text(help, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+/** Muted, looping, no controls. The player exists only while the screen is started. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun ExampleVideo(rawId: Int, modifier: Modifier) {
+    val context = LocalContext.current
+    var player by remember(rawId) { mutableStateOf<ExoPlayer?>(null) }
+    LifecycleStartEffect(rawId) {
+        val active = ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.parse("android.resource://${context.packageName}/$rawId")))
+            volume = 0f
+            repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            prepare()
+        }
+        player = active
+        onStopOrDispose { player = null; active.release() }
+    }
+    AndroidView(factory = { PlayerView(it).apply { useController = false
+        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM; this.player = player } },
+        update = { it.player = player }, modifier = modifier)
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable internal fun NativeVideo(uri: Uri, positionMs: Long, onPosition: (Uri, Long) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -872,42 +900,35 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
         AndroidView(factory = { PlayerView(controlContext).apply { this.player=player; useController=true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },update={it.player=player},modifier=modifier)
     }
 }
-@Composable private fun QuoteDialog(quote: RigQuote, reference: NativeMediaSource?, registration: Boolean, busy: Boolean, error: String?, dismiss: () -> Unit, register: () -> Unit, confirm: () -> Unit) {
-    var consent by remember(quote.id) { mutableStateOf(false) }
+@Composable private fun QuoteDialog(quote: RigQuote, balanceCents: Long?, registration: Boolean, busy: Boolean, error: String?,
+    dismiss: () -> Unit, register: () -> Unit, confirm: () -> Unit, openPrivacy: () -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(error) { if (error != null) scroll.scrollTo(0) }
-    AlertDialog(onDismissRequest={if(!busy)dismiss()},title={Text(rigString(R.string.screen_confirm_video))},text={
-        Column(Modifier.verticalScroll(scroll)) {
-            if (error != null) Text(rigMessage(error), color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(bottom = 12.dp).testTag("rig-quote-error").semantics { liveRegion = LiveRegionMode.Polite })
-            reference?.let {
-                Text(rigString(R.string.rig_recast_reference), color = Muted)
-                MediaThumbnail(it, 0, Modifier.fillMaxWidth().height(140.dp))
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() },
+        title = { Text(rigString(if (quote.quality == VIDEO_SWAP) R.string.flow_mode_video else R.string.flow_mode_photo)) },
+        text = {
+            Column(Modifier.verticalScroll(scroll)) {
+                if (error != null) Text(rigMessage(error), color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 12.dp).testTag("rig-quote-error").semantics { liveRegion = LiveRegionMode.Polite })
+                val message = when {
+                    quote.funding == "owner-provider" -> rigString(R.string.flow_quote_own_fal,
+                        usd(BigDecimal.valueOf(quote.raw.getLong("providerEstimateUsdMicros"), 6)), kotlin.math.ceil(quote.durationSeconds).toInt())
+                    balanceCents != null -> rigString(R.string.flow_quote_cost, rigVideos(quote.videos ?: 0), rigVideos(videoCount(balanceCents)))
+                    else -> rigString(R.string.flow_quote_test, rigVideos(quote.videos ?: 0))
+                }
+                Text(message, color = Ink, modifier = Modifier.testTag("rig-quote-message"))
+                if (registration) Text(rigString(R.string.screen_device_confirmation_help), modifier = Modifier.padding(top = 12.dp), fontSize = 13.sp)
+                TextButton(onClick = openPrivacy, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    Text(rigString(R.string.flow_quote_privacy), fontSize = 13.sp)
+                }
             }
-            val estimate = if (quote.funding == "owner-provider") {
-                val amount = BigDecimal.valueOf(quote.raw.getLong("providerEstimateUsdMicros"), 6)
-                rigString(R.string.screen_fal_estimate, usd(amount))
-            } else euro(quote.priceCents!!)
-            quote.modelSelection?.let { selection ->
-                Text(selection.label, color = Ink, fontWeight = FontWeight.Medium, modifier = Modifier.testTag("rig-selected-model"))
-                Text(rigString(when (selection.reason) {
-                    "specialist-motion" -> R.string.pair_reason_motion
-                    "scene-replacement" -> R.string.pair_reason_scene
-                    "comparative-quality" -> R.string.pair_reason_quality
-                    "price-among-suitable" -> R.string.pair_reason_price
-                    else -> R.string.pair_reason_compatible
-                }), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp).testTag("rig-model-reason"))
-            }
-            Text(estimate,fontSize=26.sp,fontWeight=FontWeight.Bold,color=Accent)
-            Text(rigString(R.string.screen_quote_duration, quote.durationSeconds),modifier=Modifier.padding(vertical=12.dp))
-            if(quote.funding=="owner-provider") Text(rigString(R.string.screen_own_fal_charge),fontSize=13.sp,color=Muted)
-            else Text(rigString(R.string.screen_credit_charge),fontSize=13.sp,color=Muted)
-            if(quote.transferPolicy!=null) Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(consent,{consent=it},enabled=!busy); Text(rigString(if (quote.funding == "owner-provider") R.string.screen_temporary_links else R.string.customer_temporary_links),fontSize=13.sp) }
-            if(registration) Text(rigString(R.string.screen_device_confirmation_help),modifier=Modifier.padding(top=12.dp),fontSize=13.sp)
-        }
-    },confirmButton={TextButton(onClick=if(registration)register else confirm,enabled=!busy&&(quote.transferPolicy==null||consent)) { Text(if(registration)rigString(R.string.screen_set_up_device) else rigString(R.string.screen_confirm_generate)) }},dismissButton={TextButton(onClick=dismiss,enabled=!busy){Text(rigString(R.string.rig_back))}})
+        },
+        confirmButton = { TextButton(onClick = if (registration) register else confirm, enabled = !busy,
+            modifier = Modifier.testTag("rig-start-video")) {
+            Text(if (registration) rigString(R.string.screen_set_up_device) else rigString(R.string.flow_start_video))
+        } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text(rigString(R.string.rig_close)) } })
 }
-private fun seconds(ms: Long) = "%d:%02d".format(Locale.ROOT, ms/60000,(ms/1000)%60)
 /** The legacy recent-job response has no timestamp. Never display raw server data as a date. */
 internal fun historyDate(value: Any?, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? {
     return try {

@@ -28,13 +28,12 @@ import java.util.concurrent.ConcurrentHashMap
 /** The production ViewModel and repository run with an isolated store and in-process HTTP responses. */
 internal class NativeViewModelFixture(
     funding: String = "credits",
-    qualities: List<String> = listOf("pro", "standard"),
+    qualities: List<String> = listOf("photo-standard", "photo-pro", "video-swap"),
     signedIn: Boolean = true,
     legacyConfigOnly: Boolean = false,
     setupStore: (RigStore) -> Unit = {},
     beforeRead: (String) -> Unit = {},
     download: (Request) -> ByteArray? = { null },
-    private val assessPhoto: AssessDancePhoto? = null,
     startPhoto: ByteArray? = null,
     startPhotoOffer: JSONObject? = null,
     playConfig: JSONObject = JSONObject().put("enabled", false),
@@ -93,17 +92,17 @@ internal class NativeViewModelFixture(
     fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     fun awaitState(predicate: (RigScreenState) -> Boolean): RigScreenState = runBlocking {
-        try { withTimeout(30_000) { model.state.first(predicate) } }
+        try { withTimeout(60_000) { model.state.first(predicate) } }
         catch (e: TimeoutCancellationException) {
             val state = model.state.value
-            throw AssertionError("State wait timed out: step=${state.step}, quality=${state.quality}, busy=${state.busy}, stage=${state.stage}, error=${state.error}, quote=${state.quote != null}, job=${state.job?.state}, result=${state.result != null}", e)
+            throw AssertionError("State wait timed out: step=${state.step}, quality=${state.quality}, duration=${state.duration}, busy=${state.busy}, stage=${state.stage}, error=${state.error}, quote=${state.quote != null}, job=${state.job?.state}, result=${state.result != null}", e)
         }
     }
 
     fun recreate() {
         onMain {
             if (::model.isInitialized) disposeModel()
-            model = RigViewModel(app, repository, assessPhoto, playGateway, credentialAssertion)
+            model = RigViewModel(app, repository, playGateway, credentialAssertion)
         }
         val expectedUser = store.session()?.userId
         awaitState { it.session?.userId == expectedUser && !it.busy }
