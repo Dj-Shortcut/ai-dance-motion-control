@@ -95,7 +95,7 @@ if [[ -n ${3:-} ]]; then
             failed=1
         fi
     }
-    run_group "$app_tests.FixedFlowTest" fixed-flow 8
+    run_group "$app_tests.FixedFlowTest" fixed-flow 9
     run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 3
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
     run_group "$english_tests" english-workflows 15
