@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.andyarijs.rig.data.PHOTO_PRO
@@ -148,7 +149,7 @@ class FixedFlowTest : DutchRigUiTest() {
         fixture.onMain { fixture.model.tier(TIER_PRO) }
         compose.onNodeWithText("Verder").performClick()
         compose.onNodeWithText("Maak mijn video").assertIsNotEnabled()
-        compose.onNodeWithTag("rig-consent").performClick()
+        compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
         compose.saveScreen("fixed-confirm")
         compose.onNodeWithText("Maak mijn video").assertIsEnabled().performClick()
         fixture.awaitState { it.quote != null && !it.busy }
@@ -169,7 +170,7 @@ class FixedFlowTest : DutchRigUiTest() {
         compose.onNodeWithTag("rig-mode-video").performClick()
         assertNull(fixture.model.state.value.swapIssue)
         compose.onNodeWithText("Verder").performClick()
-        compose.onNodeWithTag("rig-consent").performClick()
+        compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
         compose.onNodeWithText("Maak mijn video").performClick()
         val quoted = fixture.awaitState { it.quote != null && !it.busy }
         assertEquals("fal-temporary-links-v1", quoted.quote?.transferPolicy)
@@ -184,7 +185,7 @@ class FixedFlowTest : DutchRigUiTest() {
         402 to JSONObject().put("error", "Onvoldoende tegoed.").put("code", "insufficient_credits")
     }) { fixture ->
         toConfirm()
-        compose.onNodeWithTag("rig-consent").performClick()
+        compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
         compose.onNodeWithText("Maak mijn video").performClick()
         val state = fixture.awaitState { it.showCredits && !it.busy }
         assertNull(state.quote)
@@ -195,7 +196,7 @@ class FixedFlowTest : DutchRigUiTest() {
         409 to JSONObject().put("error", "Provider limit.").put("code", "provider_limit_exceeded")
     }) { fixture ->
         toConfirm()
-        compose.onNodeWithTag("rig-consent").performClick()
+        compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
         compose.onNodeWithText("Maak mijn video").performClick()
         val state = fixture.awaitState { it.error != null && !it.busy }
         assertEquals(CAPACITY_MESSAGE, state.error)

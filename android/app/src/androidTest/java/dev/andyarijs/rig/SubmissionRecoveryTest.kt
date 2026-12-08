@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.net.Uri
 import androidx.compose.ui.test.onNodeWithTag
@@ -75,7 +76,7 @@ class SubmissionRecoveryTest : DutchRigUiTest() {
             fixture.awaitState { it.motion != null && !it.busy }
             fixture.onMain { model.step(RigFlowStep.CONFIRM) }
             fixture.awaitState { it.step == RigFlowStep.CONFIRM }
-            compose.onNodeWithTag("rig-consent").performClick()
+            compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
             compose.onNodeWithText(price).performClick()
             fixture.awaitState { it.quote != null && !it.busy }
             compose.onNodeWithText(confirm).performClick()

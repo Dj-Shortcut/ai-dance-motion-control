@@ -63,7 +63,7 @@ class CustomerProviderCopyUiTest : DutchRigUiTest() {
                 "fr" -> "J’accepte que ma photo et l’extrait choisi soient envoyés en privé au service vidéo pour créer cette vidéo. Les fichiers et le résultat reçoivent des liens temporaires (24 heures) que toute personne disposant du lien peut ouvrir."
                 else -> "Ik geef toestemming om mijn foto en gekozen fragment privé naar de videodienst te sturen om deze video te maken. De bestanden en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen."
             }).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("rig-consent").performClick()
+            compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
             compose.onNodeWithText(make).assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
             compose.onNodeWithTag("rig-quote-message").assertTextEquals(when(language) {

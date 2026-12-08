@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.andyarijs.rig.data.PHOTO_PRO
 import dev.andyarijs.rig.data.PHOTO_STANDARD
@@ -53,7 +54,7 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
         withSignedInSelection(listOf(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP)) { fixture, _, quotes ->
             compose.onNodeWithTag("rig-mode-photo").assertIsSelected()
             fixture.onMain { fixture.model.tier(TIER_PRO) }
-            compose.onNodeWithText("Pro · kost 2 video's").assertIsDisplayed()
+            compose.onNodeWithText("Pro · kost 2 video's").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Verder").performClick()
             quote(fixture)
             val request = quotes.single()
@@ -77,7 +78,7 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
     private fun quote(fixture: NativeViewModelFixture) {
         compose.onNodeWithText("Klaar om te maken").assertIsDisplayed()
         compose.onNodeWithText("Maak mijn video").assertIsNotEnabled()
-        compose.onNodeWithTag("rig-consent").performClick()
+        compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
         compose.onNodeWithText("Maak mijn video").assertIsEnabled().performClick()
         val priced = fixture.awaitState { !it.busy && (it.quote != null || it.error != null) }
         assertNull(priced.error)

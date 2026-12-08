@@ -185,7 +185,8 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 }
             }
         }) { padding ->
-            val screenScroll = key(s.step, s.showHistory, s.showCredits) { rememberScrollState() }
+            val screenScroll = remember(s.step, s.showHistory, s.showCredits) { ScrollState(0) }
+            LaunchedEffect(s.error, screenScroll) { if (s.error != null && s.quote == null) screenScroll.animateScrollTo(0) }
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(screenScroll).padding(horizontal = 20.dp)) {
                 if (s.error != null && s.quote == null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     Column(Modifier.padding(16.dp)) {

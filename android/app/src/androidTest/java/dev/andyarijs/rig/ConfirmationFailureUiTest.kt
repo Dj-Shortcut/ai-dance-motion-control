@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import android.net.Uri
@@ -108,7 +109,7 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
             compose.waitForIdle()
             setRenderProgress(model, null, busy = false)
             compose.waitForIdle()
-            compose.onNodeWithTag("rig-consent").performClick()
+            compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
             compose.onNodeWithText(makeButton).assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
             // Both the confirm summary and the open price dialog name the product.
