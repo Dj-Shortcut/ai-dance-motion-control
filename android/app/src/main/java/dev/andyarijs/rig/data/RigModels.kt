@@ -31,126 +31,68 @@ data class RigSession(
     }
 }
 
-internal const val PROMPT_EDIT = "prompt-edit"
-internal const val REFERENCE_PAIR = "reference-pair"
+// Fixed-price products. Keep in sync with web/fixed-products.mjs and
+// web/frontend/multiuser/app.js. Customers count whole videos, never euros.
+internal const val PHOTO_STANDARD = "photo-standard"
+internal const val PHOTO_PRO = "photo-pro"
+internal const val VIDEO_SWAP = "video-swap"
+internal const val FIXED_MIN_SECONDS = 3
+internal const val VIDEO_UNIT_CENTS = 250L
+internal const val SWAP_MIN_SIDE = 720
+internal const val SWAP_MIN_FPS = 23.0
+internal const val SWAP_MAX_FPS = 60.0
+// Photo products receive the web's fixed motion instruction; the swap uses
+// one fixed server-side instruction and must be sent without a prompt.
+internal const val PHOTO_PROMPT = "Laat de persoon op mijn foto de bewegingen uit de video natuurlijk nadoen. Behoud het uiterlijk van mijn foto."
 
-data class RigSourceRef(val id: String, val kind: String) {
-    init { require(RIG_ID.matches(id) && kind in setOf("image", "video")) }
-    fun toJson() = JSONObject().put("id", id).put("kind", kind)
+data class RigFixedProduct(val priceCents: Long, val maxSeconds: Int) {
+    val videos: Int get() = (priceCents / VIDEO_UNIT_CENTS).toInt()
 }
 
-internal fun maxClipSeconds(quality: String?) = if (quality in setOf("pro", PROMPT_EDIT, REFERENCE_PAIR)) 30 else 15
+internal val FIXED_PRODUCTS = mapOf(
+    PHOTO_STANDARD to RigFixedProduct(250, 9),
+    PHOTO_PRO to RigFixedProduct(500, 10),
+    VIDEO_SWAP to RigFixedProduct(500, 10),
+)
+
+internal fun isFixedQuality(quality: String?) = quality in FIXED_PRODUCTS
+internal fun fixedProduct(quality: String): RigFixedProduct = requireNotNull(FIXED_PRODUCTS[quality]) { "Deze video is nu niet beschikbaar." }
+/** Whole videos in a credit balance: floor(balanceCents / 250). */
+internal fun videoCount(cents: Long): Long = if (cents > 0) cents / VIDEO_UNIT_CENTS else 0
 
 data class RigVideoConfig(val enabled: Boolean, val funding: String, val qualities: List<String>, val raw: JSONObject) {
-    val videoEditQuality: String? get() = when {
-        !enabled -> null
-        "human-recast" in qualities -> "human-recast"
-        "edit-standard" in qualities -> "edit-standard"
-        else -> null
-    }
+    fun offers(quality: String): Boolean = enabled && quality in qualities
+    val photoOffered: Boolean get() = offers(PHOTO_STANDARD) || offers(PHOTO_PRO)
+    /** A server with only older qualities opens no new video in the customer flow. */
+    val canStartNewProject: Boolean get() = photoOffered || offers(VIDEO_SWAP)
 
     companion object {
         fun fromJson(value: JSONObject): RigVideoConfig = RigVideoConfig(
             value.optBoolean("enabled"), value.optString("funding", "credits"),
-            value.optJSONArray("qualities").strings().filter { it in setOf("standard", "pro", "edit-standard", "human-recast", PROMPT_EDIT, REFERENCE_PAIR) }, value,
+            value.optJSONArray("qualities").strings().filter { it in FIXED_PRODUCTS }, value,
         )
     }
 }
 
+/** The request the web sends for a fixed product (generation-ui.js). */
 data class RigQuoteRequest(
     val imageId: String,
     val videoId: String,
-    val quality: String = "pro",
-    val prompt: String,
+    val quality: String,
     val keepSound: Boolean = true,
-    val steadyCamera: Boolean = false,
-    val faceId: String? = null,
-    val angleIds: List<String> = emptyList(),
-    val sources: List<RigSourceRef> = emptyList(),
-    val durationSeconds: Int? = null,
 ) {
+    val swap: Boolean get() = quality == VIDEO_SWAP
+    val prompt: String get() = if (swap) "" else PHOTO_PROMPT
+
     fun toJson(): JSONObject {
-        if (quality == REFERENCE_PAIR) {
-            require(sources.size == 2 && sources[0].id != sources[1].id && durationSeconds != null && durationSeconds in 3..30)
-            require(prompt.trim().length in 1..1900)
-            return JSONObject().put("quality", REFERENCE_PAIR).put("sources", JSONArray(sources.map { it.toJson() }))
-                .put("prompt", prompt.trim()).put("durationSeconds", durationSeconds).put("transferPolicy", TEMPORARY_TRANSFER)
-        }
-        require(RIG_ID.matches(imageId) && RIG_ID.matches(videoId))
-        require(faceId == null || RIG_ID.matches(faceId))
-        require(angleIds.size <= 3 && angleIds.all(RIG_ID::matches) && (angleIds.isEmpty() || faceId != null))
-        require(prompt.trim().length in 1..1900)
-        require(quality in setOf("standard", "pro", "edit-standard", "human-recast", PROMPT_EDIT))
-        require(quality != "edit-standard" || angleIds.size <= 2)
-        val edit = quality in setOf("edit-standard", "human-recast", PROMPT_EDIT)
-        require(quality != PROMPT_EDIT || (faceId == null && angleIds.isEmpty()))
-        require(!edit || !steadyCamera)
-        require(quality != "human-recast" || (keepSound && faceId == null && angleIds.isEmpty()))
+        require(RIG_ID.matches(imageId) && RIG_ID.matches(videoId) && imageId != videoId)
+        require(isFixedQuality(quality))
         return JSONObject().put("imageId", imageId).put("videoId", videoId)
-            .apply {
-                if (quality != PROMPT_EDIT) put("faceId", faceId ?: JSONObject.NULL).put("angleIds", JSONArray(angleIds))
-            }
-            .put("quality", quality).put("prompt", prompt.trim()).put("keepSound", keepSound)
-            .apply {
-                if (edit) put("transferPolicy", TEMPORARY_TRANSFER)
-                if (!edit || quality == PROMPT_EDIT) put("steadyCamera", steadyCamera)
-            }
-    }
-
-    fun fullDraft(quoteId: String, fullVideoId: String, selectedSeconds: Int, startMs: Long): JSONObject =
-        toJson().apply {
-            remove("videoId")
-            put("quoteId", quoteId)
-            put("fullVideoId", fullVideoId)
-            put("selectedSeconds", selectedSeconds)
-            put("originalStartSeconds", startMs / 1000.0)
-            put("cleanup", false)
-        }
-
-    companion object {
-        fun pair(sources: List<RigSourceRef>, prompt: String, seconds: Int) =
-            RigQuoteRequest("", "", REFERENCE_PAIR, prompt, sources = sources, durationSeconds = seconds)
-
-        fun fromJson(value: JSONObject): RigQuoteRequest {
-            if (value.optString("quality") == REFERENCE_PAIR) {
-                require(value.getString("transferPolicy") == TEMPORARY_TRANSFER)
-                val sources = value.getJSONArray("sources")
-                require(sources.length() == 2)
-                return pair((0..1).map {
-                    val source = sources.getJSONObject(it)
-                    RigSourceRef(source.getString("id"), source.getString("kind"))
-                }, value.getString("prompt"), value.getInt("durationSeconds")).also { it.toJson() }
-            }
-            return RigQuoteRequest(
-                imageId = value.getString("imageId"),
-                videoId = value.getString("videoId"),
-                quality = value.getString("quality"),
-                prompt = value.getString("prompt"),
-                keepSound = value.getBoolean("keepSound"),
-                steadyCamera = value.optBoolean("steadyCamera"),
-                faceId = if (value.isNull("faceId")) null else value.getString("faceId"),
-                angleIds = value.optJSONArray("angleIds").strings(),
-            )
-        }
+            .put("faceId", JSONObject.NULL).put("angleIds", JSONArray())
+            .put("quality", quality).put("keepSound", keepSound).put("prompt", prompt)
+            .apply { if (swap) put("transferPolicy", TEMPORARY_TRANSFER) else put("steadyCamera", false) }
     }
 }
-
-data class RigModelSelection(val label: String, val reason: String) {
-    companion object {
-        private val reasons = setOf("specialist-motion", "scene-replacement", "comparative-quality", "price-among-suitable", "compatible-inputs")
-        fun fromJson(value: JSONObject): RigModelSelection {
-            val label = value.opt("modelLabel") as? String
-            val reason = value.opt("selectionReason") as? String
-            check(label != null && Regex("[A-Za-z0-9][A-Za-z0-9 .()/_+\\-]{0,79}").matches(label) &&
-                !Regex("\\bfal\\b", RegexOption.IGNORE_CASE).containsMatchIn(label) && reason in reasons) {
-                "De modelkeuze kon niet worden gecontroleerd. Vraag de prijs opnieuw op."
-            }
-            return RigModelSelection(label, requireNotNull(reason))
-        }
-    }
-}
-
-data class RigReferencePhoto(val assetId: String, val sourceIndex: Int)
 
 data class RigQuote(
     val id: String,
@@ -162,11 +104,12 @@ data class RigQuote(
     val durationSeconds: Double,
     val expiresAt: Long?,
     val transferPolicy: String?,
+    val quality: String,
     val raw: JSONObject,
-    val referencePhoto: RigReferencePhoto? = null,
-    val modelSelection: RigModelSelection? = null,
 ) {
     val providerEstimateUsdMicros: Long? get() = if (funding == "owner-provider") raw.safeInteger("providerEstimateUsdMicros") else null
+    /** Whole videos this quote costs; null for the owner's own provider account. */
+    val videos: Long? get() = priceCents?.let(::videoCount)
     fun confirmationPayload(): JSONObject = JSONObject().put("quoteId", id).put("idempotencyKey", idempotencyKey)
         .apply { if (transferPolicy == TEMPORARY_TRANSFER) put("transferConsent", TEMPORARY_TRANSFER) }
 
@@ -176,36 +119,24 @@ data class RigQuote(
             val approval = value.getString("approvalToken")
             val intent = value.getString("idempotencyKey")
             val duration = value.getDouble("durationSeconds")
-            val edit = request.quality in setOf("edit-standard", "human-recast", PROMPT_EDIT, REFERENCE_PAIR)
+            val product = fixedProduct(request.quality)
             require(configuredFunding in setOf("credits", "owner-provider", "sponsored"))
             val funding = value.optString("funding", configuredFunding)
             require(funding == configuredFunding)
             require(RIG_ID.matches(id) && RIG_ID.matches(intent) && Regex("^[A-Za-z0-9_-]{43}$").matches(approval))
-            require(duration.isFinite() && duration >= 3 && duration <= if (request.quality in setOf("edit-standard", "human-recast")) 15 else 30)
-            require(request.quality != "human-recast" || duration >= 5)
-            require(value.getInt("billedSeconds") == kotlin.math.ceil(duration).toInt())
-            require(request.quality != REFERENCE_PAIR || duration == request.durationSeconds?.toDouble())
-            require(if (request.quality in setOf(PROMPT_EDIT, REFERENCE_PAIR)) value.optString("quality") == request.quality else !value.has("quality") || value.getString("quality") == request.quality)
-            require(!edit || value.optString("transferPolicy") == TEMPORARY_TRANSFER)
-            require(edit || !value.has("transferPolicy"))
-            require(request.quality != "human-recast" || value.optString("outputResolution") == "1080P")
-            // Direct Recast is a normal generation. A cleanup workflow also
-            // needs client processing; never treat that as a one-call request.
+            require(duration.isFinite() && duration > 0 && duration <= product.maxSeconds + 0.5) { "Je video kon niet worden klaargezet. Probeer opnieuw." }
+            require(!value.has("quality") || value.getString("quality") == request.quality) { "Je video kon niet worden klaargezet. Probeer opnieuw." }
+            require(if (request.swap) value.optString("transferPolicy") == TEMPORARY_TRANSFER else !value.has("transferPolicy")) {
+                "De bestandsoverdracht kon niet worden bevestigd. Probeer opnieuw."
+            }
+            // A cleanup workflow needs client processing; never treat it as a one-call request.
             require(value.optString("workflowVersion") != "rig-workflow-v2")
             val ownProvider = funding == "owner-provider"
             val cents = if (ownProvider) null else value.safeInteger("priceCents")
             require(if (ownProvider) !value.has("priceCents") && !value.has("currency") && value.optString("providerCurrency") == "USD" && value.safeInteger("providerEstimateUsdMicros") > 0 else cents != null && cents > 0 && value.getString("currency") == "EUR")
-            // A photo-specific failure is attributable only if the request identifies one photo.
-            val referencePhoto = when (request.quality) {
-                "human-recast" -> RigReferencePhoto(request.imageId, 0)
-                REFERENCE_PAIR -> request.sources.withIndex().singleOrNull { it.value.kind == "image" }
-                    ?.let { RigReferencePhoto(it.value.id, it.index) }
-                else -> null
-            }
             return RigQuote(id, cents, if (ownProvider) null else "EUR", funding, approval, intent, duration,
                 if (value.has("expiresAt")) value.safeInteger("expiresAt") else null,
-                if (edit) TEMPORARY_TRANSFER else null, value, referencePhoto,
-                if (request.quality == REFERENCE_PAIR) RigModelSelection.fromJson(value) else null)
+                if (request.swap) TEMPORARY_TRANSFER else null, request.quality, value)
         }
     }
 }
@@ -244,9 +175,6 @@ internal fun JSONObject.safeInteger(name: String): Long {
     return value.toLong()
 }
 
-data class RigPriceShortfall(val priceCents: Long, val durationSeconds: Int)
-
-class RigApiException(val status: Int, val code: String?, message: String, val generationStarted: Boolean? = null,
-    val shortfall: RigPriceShortfall? = null) : Exception(message) {
+class RigApiException(val status: Int, val code: String?, message: String, val generationStarted: Boolean? = null) : Exception(message) {
     val capacityRefusedBeforeStart: Boolean get() = status == 409 && code == "generation_capacity" && generationStarted == false
 }

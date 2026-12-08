@@ -1,25 +1,23 @@
 package dev.andyarijs.rig
 
-import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import dev.andyarijs.rig.data.RigQuoteRequest
-import dev.andyarijs.rig.data.TEMPORARY_TRANSFER
+import android.net.Uri
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
+import dev.andyarijs.rig.data.PHOTO_STANDARD
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /** Real customer quote/consent UI with synthetic, intercepted HTTP only. No
  * payment, provider generation or device confirmation can run in this test. */
@@ -31,19 +29,12 @@ class CustomerProviderCopyUiTest : DutchRigUiTest() {
     @Test fun frenchCustomerSeesOnlyRigPriceAndTruthfulFileSharingConsent() = checkLanguage("fr")
 
     private fun checkLanguage(language: String) {
-        val selection = RigQuoteRequest("image-fixture", "video-fixture", quality = "edit-standard", prompt = "Keep the original movement.")
-        NativeViewModelFixture(qualities = listOf("pro", "edit-standard"), setupStore = { store ->
-            val user = requireNotNull(store.session()).userId
-            store.write("draft-$user", JSONObject().put("step", 3).put("duration", 6).put("quality", "edit-standard")
-                .put("prompt", selection.prompt).put("keepSound", true).put("expiresAt", System.currentTimeMillis() + 60000)
-                .put("fullRequest", selection.toJson()))
-        }) { request ->
+        val media = FixedFlowMedia()
+        NativeViewModelFixture { request ->
             when (request.url.encodedPath) {
-                "/api/native/generation-quotes" -> 200 to JSONObject().put("id", "quote-fixture")
-                    .put("idempotencyKey", "intent-fixture").put("approvalToken", "a".repeat(43))
-                    .put("funding", "credits").put("currency", "EUR").put("priceCents", 125)
-                    .put("durationSeconds", 6).put("billedSeconds", 6).put("quality", "edit-standard")
-                    .put("transferPolicy", TEMPORARY_TRANSFER).put("expiresAt", System.currentTimeMillis() + 60000)
+                "/api/native/assets" -> 201 to media.asset(request)
+                "/api/native/generation-quotes" -> 200 to fixedQuote(PHOTO_STANDARD, 250, 8)
+                    .put("expiresAt", System.currentTimeMillis() + 60000)
                 "/api/native/security" -> 200 to JSONObject().put("configured", true)
                 else -> error("Unexpected HTTP request: ${request.method} ${request.url.encodedPath}")
             }
@@ -54,30 +45,38 @@ class CustomerProviderCopyUiTest : DutchRigUiTest() {
                 compose.onNodeWithText(if (language == "en") "English" else "Français").performClick()
             }
             if (language == "en") {
-                fixture.onMain { fixture.model.step(0) }
-                compose.onNodeWithText("The price is fixed before you confirm.").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Bring your photo to life").assertIsDisplayed()
                 assertEquals(0, compose.onAllNodes(hasText("Fal", substring = true, ignoreCase = true)).fetchSemanticsNodes().size)
-                compose.waitForIdle()
-                val instrumentation = InstrumentationRegistry.getInstrumentation()
-                val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-                try {
-                    File(instrumentation.targetContext.cacheDir, "customer-home-english.png").outputStream().use {
-                        image.compress(Bitmap.CompressFormat.PNG, 100, it)
-                    }
-                } finally { image.recycle() }
-                fixture.onMain { fixture.model.step(3) }
+                compose.saveScreen("customer-home-english")
             }
-            val price = when(language) { "en" -> "See the price"; "fr" -> "Voir le prix"; else -> "Bekijk de prijs" }
-            val confirm = when(language) { "en" -> "Confirm and generate"; "fr" -> "Confirmer et générer"; else -> "Bevestig en genereer" }
-            compose.onNodeWithText(price).performClick()
+            fixture.onMain { fixture.model.select(Uri.fromFile(media.photo), "subject") }
+            fixture.awaitState { it.subject != null && !it.busy }
+            fixture.onMain { fixture.model.select(Uri.fromFile(media.video), "motion") }
+            fixture.awaitState { it.motion != null && !it.busy }
+            fixture.onMain { fixture.model.step(RigFlowStep.CONFIRM) }
+            fixture.awaitState { it.step == RigFlowStep.CONFIRM }
+            val make = when(language) { "en" -> "Make my video"; "fr" -> "Créer ma vidéo"; else -> "Maak mijn video" }
+            val start = when(language) { "en" -> "Start my video"; "fr" -> "Lancer ma vidéo"; else -> "Start mijn video" }
+            compose.onNodeWithText(make).assertIsNotEnabled()
+            compose.onNodeWithText(when(language) {
+                "en" -> "I consent to my photo and chosen clip being sent privately to the video service to make this video. The files and the result get temporary links (24 hours) that anyone with the link can open."
+                "fr" -> "J’accepte que ma photo et l’extrait choisi soient envoyés en privé au service vidéo pour créer cette vidéo. Les fichiers et le résultat reçoivent des liens temporaires (24 heures) que toute personne disposant du lien peut ouvrir."
+                else -> "Ik geef toestemming om mijn foto en gekozen fragment privé naar de videodienst te sturen om deze video te maken. De bestanden en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen."
+            }).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("rig-consent").performClick()
+            compose.onNodeWithText(make).assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
-            compose.onNodeWithText(confirm).assertIsNotEnabled()
-            compose.onNodeWithText(when(language) { "en" -> "I agree to temporary links for my photos, video clip and result for 24 hours. Anyone with a link can open the file it points to."; "fr" -> "J’accepte les liens temporaires pour mes photos, mon extrait vidéo et le résultat pendant 24 heures. Toute personne détenant un lien peut ouvrir le fichier concerné."; else -> "Akkoord met tijdelijke links voor mijn foto’s, videofragment en resultaat (24 uur). Iedereen met zo’n link kan het bestand openen." }).assertIsDisplayed()
+            compose.onNodeWithTag("rig-quote-message").assertTextEquals(when(language) {
+                "en" -> "Cost: 1 video. You have 2 videos left. If the video fails because of us, you get your video back."
+                "fr" -> "Coût : 1 vidéo. Il te reste 2 vidéos. Si la vidéo échoue de notre fait, tu récupères ta vidéo."
+                else -> "Kost: 1 video. Je hebt nog 2 video's. Mislukt de video door ons, dan krijg je je video terug."
+            })
             assertEquals(0, compose.onAllNodes(hasText("Fal", substring = true, ignoreCase = true)).fetchSemanticsNodes().size)
             assertEquals(0, compose.onAllNodes(hasText("USD", substring = true)).fetchSemanticsNodes().size)
-            compose.onNode(isToggleable()).performClick()
-            compose.onNodeWithText(confirm).assertIsEnabled()
-            assertEquals(125L, fixture.model.state.value.quote?.priceCents)
+            compose.onNodeWithText(start).assertIsEnabled()
+            assertEquals(250L, fixture.model.state.value.quote?.priceCents)
+            assertEquals(PHOTO_STANDARD, fixture.model.state.value.quote?.quality)
         }
+        media.close()
     }
 }

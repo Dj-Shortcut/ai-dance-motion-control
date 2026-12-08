@@ -6,15 +6,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.andyarijs.rig.data.RigQuoteRequest
-import dev.andyarijs.rig.data.TEMPORARY_TRANSFER
+import android.net.Uri
+import dev.andyarijs.rig.data.VIDEO_SWAP
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -43,35 +42,30 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
     @Test fun englishVerificationErrorIsVisibleOnTheOpenPriceDialog() = checkOwnerChallenge(true)
 
     private fun checkOwnerChallenge(english: Boolean) {
-        val priceButton = if (english) "See the price" else "Bekijk de prijs"
-        val quoteTitle = if (english) "Confirm your video" else "Je video bevestigen"
-        val confirm = if (english) "Confirm and generate" else "Bevestig en genereer"
-        val estimate = if (english) "Estimated Fal cost" else "geraamd Fal-verbruik"
+        val makeButton = if (english) "Make my video" else "Maak mijn video"
+        val quoteTitle = if (english) "In the video" else "In de video"
+        val confirm = if (english) "Start my video" else "Start mijn video"
+        val estimate = if (english) "Fal estimate" else "Fal-raming"
         val amount = if (english) "1.80" else "1,80"
         val reason = if (english) "Device confirmation is temporarily unavailable." else ERROR
         val challengeRequests = AtomicInteger()
         val generationRequests = AtomicInteger()
         val unexpected = ConcurrentLinkedQueue<String>()
-        val selection = RigQuoteRequest("image-fixture", "video-fixture", quality = "human-recast",
-            prompt = "Vervang de persoon door mij en behoud de beweging.")
-        NativeViewModelFixture(funding = "owner-provider", qualities = listOf("pro", "human-recast"), setupStore = { store ->
-            val user = requireNotNull(store.session()).userId
-            store.write("draft-$user", JSONObject().put("step", 3).put("duration", 6)
-                .put("quality", "human-recast").put("prompt", selection.prompt).put("keepSound", true)
-                .put("expiresAt", System.currentTimeMillis() + 60_000).put("fullRequest", selection.toJson()))
-        }) { request ->
+        val quotes = ConcurrentLinkedQueue<JSONObject>()
+        val media = FixedFlowMedia()
+        NativeViewModelFixture(funding = "owner-provider") { request ->
             when (request.url.encodedPath) {
                 "/api/native/provider-balance" -> {
                     val now = System.currentTimeMillis()
                     200 to JSONObject().put("availableUsdMicros", 12_340_000).put("currency", "USD")
                         .put("fetchedAt", now).put("expiresAt", now + 30_000)
                 }
-                "/api/native/generation-quotes" -> 200 to JSONObject().put("id", "quote-fixture")
-                    .put("idempotencyKey", "intent-fixture").put("approvalToken", "a".repeat(43))
-                    .put("funding", "owner-provider").put("providerCurrency", "USD")
-                    .put("providerEstimateUsdMicros", 1_800_000).put("durationSeconds", 6)
-                    .put("billedSeconds", 6).put("quality", "human-recast").put("outputResolution", "1080P")
-                    .put("transferPolicy", TEMPORARY_TRANSFER).put("expiresAt", System.currentTimeMillis() + 60_000)
+                "/api/native/assets" -> 201 to media.asset(request)
+                "/api/native/generation-quotes" -> {
+                    quotes.add(requestJson(request))
+                    200 to fixedQuote(VIDEO_SWAP, 0, 8, funding = "owner-provider")
+                        .put("providerEstimateUsdMicros", 1_800_000).put("expiresAt", System.currentTimeMillis() + 60_000)
+                }
                 "/api/native/owner/security" -> 200 to JSONObject().put("configured", true)
                 "/api/native/owner/security/verification/options" -> {
                     challengeRequests.incrementAndGet()
@@ -97,21 +91,26 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
             if (english) {
                 compose.onNodeWithText("Taal").performClick()
                 compose.onNodeWithText("English").performClick()
-                compose.onNodeWithText(selection.prompt).assertIsDisplayed()
             }
+            fixture.onMain { model.select(Uri.fromFile(media.photo), "subject") }
+            fixture.awaitState { it.subject != null && !it.busy }
+            fixture.onMain { model.select(Uri.fromFile(media.video), "motion") }
+            fixture.awaitState { it.motion != null && !it.busy }
+            fixture.onMain { model.mode(MODE_VIDEO); model.step(RigFlowStep.CONFIRM) }
+            fixture.awaitState { it.step == RigFlowStep.CONFIRM }
             // Exercise the real determinate-to-indeterminate footer transition,
-            // then the transition back to the priced confirmation flow.
+            // then the transition back to the confirmation step.
             setRenderProgress(model, 100, busy = true)
             compose.waitForIdle()
             setRenderProgress(model, null, busy = true)
             compose.waitForIdle()
             setRenderProgress(model, null, busy = false)
             compose.waitForIdle()
-            compose.onNodeWithText(priceButton).assertIsEnabled().performClick()
+            compose.onNodeWithTag("rig-consent").performClick()
+            compose.onNodeWithText(makeButton).assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
             compose.onNodeWithText(quoteTitle).assertIsDisplayed()
             compose.onNode(hasText(amount, substring = true) and hasText(estimate, substring = true)).assertIsDisplayed()
-            compose.onNode(isToggleable()).performClick()
             screenshot(if (english) "english-owner-price" else "confirmation-price-before-challenge")
             compose.onNodeWithText(confirm).assertIsEnabled().performClick()
             fixture.awaitState { it.error == ERROR && !it.busy }
@@ -119,27 +118,28 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
             assertEquals(1, challengeRequests.get())
             assertEquals(0, generationRequests.get())
             assertTrue("All HTTP must stay within the explicit fixture routes: $unexpected", unexpected.isEmpty())
+            assertEquals(VIDEO_SWAP, quotes.single().getString("quality"))
+            assertEquals("", quotes.single().getString("prompt"))
             assertNull(fixture.store.pending(fixture.user))
             assertFalse(model.state.value.pendingSubmission)
             assertNotNull(model.state.value.session)
-            assertEquals("quote-fixture", model.state.value.quote?.id)
-            assertEquals(selection.prompt, model.state.value.prompt)
-            assertEquals("human-recast", model.state.value.quality)
+            assertEquals("quote-video-swap", model.state.value.quote?.id)
+            assertEquals(VIDEO_SWAP, model.state.value.quality)
             assertFalse(activity.isFinishing)
             assertFalse(activity.isDestroyed)
             compose.onNode(hasText(amount, substring = true) and hasText(estimate, substring = true)).assertIsDisplayed()
-            compose.onNodeWithText(quoteTitle).assertIsDisplayed()
             compose.onNodeWithTag("rig-quote-error").assertIsDisplayed()
             compose.onNodeWithText(reason).assertIsDisplayed()
             if (english) {
                 compose.onNodeWithText(ERROR).assertDoesNotExist()
                 screenshot("english-device-confirmation-error")
             }
-            compose.onNodeWithText(if (english) "Back" else "Terug").performClick()
+            compose.onNodeWithText(if (english) "Close" else "Sluiten").performClick()
             compose.onNodeWithText(reason).assertIsDisplayed()
-            compose.onNodeWithText(priceButton).assertIsEnabled()
+            compose.onNodeWithText(makeButton).assertIsEnabled()
             if (!english) screenshot("confirmation-challenge-error-keeps-app-open")
         }
+        media.close()
     }
 
     /** Test-only render setup, not a production setter or a simulated price.

@@ -1,49 +1,133 @@
 package dev.andyarijs.rig.data
 
-import dev.andyarijs.rig.RigScreenState
+import dev.andyarijs.rig.*
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class RigContractsTest {
     private val user = "u-12345678-1234-4123-8123-123456789abc"
-    private val request = RigQuoteRequest("image-1", "video-1", "pro", "Neem de beweging van de bronvideo over.")
-    private fun quote() = JSONObject().put("id", "quote-1").put("priceCents", 150).put("currency", "EUR")
-        .put("approvalToken", "a".repeat(43)).put("idempotencyKey", "intent-1").put("durationSeconds", 5.5).put("billedSeconds", 6).put("quality", "pro")
+    private val request = RigQuoteRequest("image-1", "video-1", PHOTO_STANDARD)
+    private fun quote() = JSONObject().put("id", "quote-1").put("priceCents", 250).put("currency", "EUR")
+        .put("approvalToken", "a".repeat(43)).put("idempotencyKey", "intent-1").put("durationSeconds", 9).put("billedSeconds", 9).put("quality", PHOTO_STANDARD)
+    private fun config(vararg qualities: String, funding: String = "credits") = RigVideoConfig(true, funding, qualities.toList(), JSONObject())
+    private fun session(cents: Long, funding: String = "credits") =
+        RigSession.fromJson(JSONObject().put("userId", user).put("balanceCents", cents).put("currency", "EUR").put("mode", "live").put("funding", funding))
 
-    @Test fun freePairsAreTheDefaultAndLegacyPromptEditsRequireAnAvailablePlacement() {
-        val pair = RigScreenState()
-        val prompt = RigVideoConfig(true, "credits", listOf("pro", PROMPT_EDIT), JSONObject())
-        assertEquals(REFERENCE_PAIR, pair.quality)
-        assertTrue(pair.copy(config = prompt.copy(qualities = listOf(REFERENCE_PAIR))).placementAvailable)
-        assertFalse(pair.copy(config = prompt).placementAvailable)
-        val requested = pair.withQuality(PROMPT_EDIT)
-        assertTrue(requested.copy(config = prompt).showPromptClip)
-        assertTrue(requested.copy(config = prompt).placementAvailable)
-        val legacy = requested.copy(config = prompt.copy(qualities = listOf("standard")))
-        assertEquals(PROMPT_EDIT, legacy.quality)
-        assertFalse(legacy.showPromptClip)
-        assertFalse(legacy.placementAvailable)
-        assertTrue(legacy.withQuality("standard").placementAvailable)
-        val unavailable = requested.copy(config = prompt.copy(qualities = emptyList()))
-        assertTrue(unavailable.showPromptClip)
-        assertFalse(unavailable.placementAvailable)
+    @Test fun fixedProductsMatchTheWebTable() {
+        assertEquals(RigFixedProduct(250, 9), FIXED_PRODUCTS[PHOTO_STANDARD])
+        assertEquals(RigFixedProduct(500, 10), FIXED_PRODUCTS[PHOTO_PRO])
+        assertEquals(RigFixedProduct(500, 10), FIXED_PRODUCTS[VIDEO_SWAP])
+        assertEquals(listOf(1, 2, 2), listOf(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP).map { fixedProduct(it).videos })
     }
 
-    @Test fun promptEditsBindOneImageAndOneClipWithTheTemporaryPolicyAndConfirmedPrice() {
-        val creative = RigQuoteRequest("photo", "clip", quality = PROMPT_EDIT, prompt = "Place my apple on the table.")
-        val request = creative.toJson()
-        assertTrue(RigApi.validPath("/video-config?promptEdit=1"))
-        assertFalse(RigApi.validPath("/video-config?promptEdit=2"))
-        assertFalse(request.has("faceId"))
-        assertFalse(request.has("angleIds"))
-        assertEquals(TEMPORARY_TRANSFER, request.getString("transferPolicy"))
-        assertEquals(creative, RigQuoteRequest.fromJson(request))
-        assertThrows(Exception::class.java) { creative.copy(faceId = "extra-photo").toJson() }
-        val raw = quote().put("quality", PROMPT_EDIT).put("durationSeconds", 30).put("billedSeconds", 30)
-            .put("transferPolicy", TEMPORARY_TRANSFER)
-        assertEquals(TEMPORARY_TRANSFER, RigQuote.fromJson(raw, creative).confirmationPayload().getString("transferConsent"))
-        assertThrows(Exception::class.java) { RigQuote.fromJson(raw.put("quality", "pro"), creative) }
+    @Test fun balanceIsCountedInWholeVideos() {
+        assertEquals(0L, videoCount(0)); assertEquals(0L, videoCount(249)); assertEquals(1L, videoCount(250))
+        assertEquals(1L, videoCount(499)); assertEquals(2L, videoCount(500)); assertEquals(4L, videoCount(1000)); assertEquals(0L, videoCount(-5))
+        assertEquals(2L, RigScreenState(session = session(620)).balanceVideos)
+        assertNull(RigScreenState(session = session(620, "owner-provider")).balanceVideos)
+    }
+
+    @Test fun eachChoiceSendsItsFixedQuality() {
+        val state = RigScreenState(config = config(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP))
+        assertEquals(PHOTO_STANDARD, state.quality)
+        assertEquals(PHOTO_PRO, state.copy(tier = TIER_PRO).quality)
+        assertEquals(VIDEO_SWAP, state.copy(mode = MODE_VIDEO).quality)
+        // Pro is a photo tier: 'In de video' is always the swap.
+        assertEquals(VIDEO_SWAP, state.copy(mode = MODE_VIDEO, tier = TIER_PRO).quality)
+    }
+
+    @Test fun qualitySliderMovesBetweenOneAndTwoVideos() {
+        val state = RigScreenState(config = config(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP))
+        assertEquals(1, state.costVideos)
+        assertEquals(2, state.withChoice(MODE_PHOTO, TIER_PRO).costVideos)
+        assertEquals(1, state.withChoice(MODE_PHOTO, TIER_PRO).withChoice(MODE_PHOTO, TIER_STANDARD).costVideos)
+        assertEquals(2, state.withChoice(MODE_VIDEO, TIER_STANDARD).costVideos)
+    }
+
+    @Test fun trimmerMaximumFollowsTheProduct() {
+        val motionMs = 23_000L
+        assertEquals(9, fragmentMax(fixedProduct(PHOTO_STANDARD).maxSeconds, motionMs, 0))
+        assertEquals(10, fragmentMax(fixedProduct(PHOTO_PRO).maxSeconds, motionMs, 0))
+        assertEquals(10, fragmentMax(fixedProduct(VIDEO_SWAP).maxSeconds, motionMs, 0))
+        assertEquals(6, fragmentMax(10, motionMs, 17_000))
+        // A fragment at the maximum follows the new product; a trimmed one is kept.
+        assertEquals(10, refitFragment(motionMs, 0, 9, 9, 10))
+        assertEquals(9, refitFragment(motionMs, 0, 10, 10, 9))
+        assertEquals(5, refitFragment(motionMs, 0, 5, 9, 10))
+        // The end edge never exceeds the product maximum nor goes below 3 s.
+        assertEquals(9, trimFragmentEnd(motionMs, 0, 20_000, 9))
+        assertEquals(10, trimFragmentEnd(motionMs, 0, 20_000, 10))
+        assertEquals(3, trimFragmentEnd(motionMs, 0, 1_000, 10))
+        // The start edge keeps the end and rounds to 0.1 s.
+        assertEquals(2_000L to 7, trimFragmentStart(motionMs, 0, 9, 2_040, 9))
+        assertEquals(20_000L to 3, trimFragmentStart(motionMs, 0, 9, 22_000, 9))
+        assertNull(trimFragmentEnd(2_000, 0, 2_000, 9))
+    }
+
+    @Test fun lowBalanceTurnsTheMainActionIntoBuying() {
+        val offer = config(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP)
+        val state = RigScreenState(session = session(250), config = offer)
+        assertFalse(state.balanceTooLow)
+        assertTrue(state.copy(tier = TIER_PRO).balanceTooLow)
+        assertTrue(state.copy(mode = MODE_VIDEO).balanceTooLow)
+        assertTrue(state.copy(session = session(0)).balanceTooLow)
+        assertFalse(state.copy(session = session(500), mode = MODE_VIDEO).balanceTooLow)
+        // The owner's own fal account has no video balance to buy.
+        assertFalse(RigScreenState(session = session(0, "owner-provider"), config = offer).balanceTooLow)
+    }
+
+    @Test fun onlyServerOfferedFixedProductsAreSelectable() {
+        val legacy = RigVideoConfig.fromJson(JSONObject().put("enabled", true).put("qualities", org.json.JSONArray(listOf("standard", "pro", "edit-standard", "reference-pair", "prompt-edit"))))
+        assertEquals(emptyList<String>(), legacy.qualities)
+        assertFalse(legacy.canStartNewProject)
+        val fixed = RigVideoConfig.fromJson(JSONObject().put("enabled", true).put("qualities", org.json.JSONArray(listOf("pro", PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP))))
+        assertEquals(listOf(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP), fixed.qualities)
+        assertTrue(fixed.canStartNewProject)
+        val swapOnly = RigScreenState(config = config(VIDEO_SWAP)).fitToOffer()
+        assertEquals(MODE_VIDEO, swapOnly.mode)
+        val proOnly = RigScreenState(config = config(PHOTO_PRO)).fitToOffer()
+        assertEquals(PHOTO_PRO, proOnly.quality)
+        assertFalse(RigScreenState(config = config(PHOTO_STANDARD)).copy(mode = MODE_VIDEO).enabled)
+    }
+
+    @Test fun photoRequestsMirrorTheWebPayload() {
+        val json = request.toJson()
+        assertEquals(PHOTO_STANDARD, json.getString("quality"))
+        assertTrue(json.isNull("faceId"))
+        assertEquals(0, json.getJSONArray("angleIds").length())
+        assertEquals(PHOTO_PROMPT, json.getString("prompt"))
+        assertFalse(json.getBoolean("steadyCamera"))
+        assertTrue(json.getBoolean("keepSound"))
+        assertFalse(json.has("transferPolicy"))
+        assertEquals(PHOTO_PRO, RigQuoteRequest("image-1", "video-1", PHOTO_PRO).toJson().getString("quality"))
+        assertThrows(Exception::class.java) { RigQuoteRequest("image-1", "video-1", "pro").toJson() }
+        assertThrows(Exception::class.java) { RigQuoteRequest("same", "same", PHOTO_PRO).toJson() }
+    }
+
+    @Test fun videoSwapSendsNoPromptAndTheTemporaryTransferConsent() {
+        val swap = RigQuoteRequest("image-1", "video-1", VIDEO_SWAP)
+        val json = swap.toJson()
+        assertEquals("", json.getString("prompt"))
+        assertEquals(TEMPORARY_TRANSFER, json.getString("transferPolicy"))
+        assertFalse(json.has("steadyCamera"))
+        val raw = quote().put("quality", VIDEO_SWAP).put("priceCents", 500).put("durationSeconds", 10).put("billedSeconds", 10)
+        val result = RigQuote.fromJson(JSONObject(raw.toString()).put("transferPolicy", TEMPORARY_TRANSFER), swap)
+        assertEquals(TEMPORARY_TRANSFER, result.confirmationPayload().getString("transferConsent"))
+        assertEquals(2L, result.videos)
+        // A quote without the policy cannot be confirmed.
+        assertThrows(Exception::class.java) { RigQuote.fromJson(raw, swap) }
+    }
+
+    @Test fun quoteMustMatchTheQualityDurationAndApproval() {
+        val result = RigQuote.fromJson(quote(), request)
+        assertEquals(1L, result.videos)
+        assertFalse(result.confirmationPayload().has("transferConsent"))
+        for (bad in listOf(quote().put("quality", PHOTO_PRO), quote().put("durationSeconds", 9.6), quote().put("transferPolicy", TEMPORARY_TRANSFER),
+            quote().put("approvalToken", "short"), quote().put("workflowVersion", "rig-workflow-v2"), quote().put("currency", "USD"), quote().put("priceCents", 0))) {
+            assertThrows(Exception::class.java) { RigQuote.fromJson(bad, request) }
+        }
+        assertEquals(10.0, RigQuote.fromJson(quote().put("quality", PHOTO_PRO).put("durationSeconds", 10), RigQuoteRequest("image-1", "video-1", PHOTO_PRO)).durationSeconds, 0.0)
     }
 
     @Test fun tokenTransportHasNoArbitraryHostOrOwnerAdminPath() {
@@ -58,106 +142,8 @@ class RigContractsTest {
         assertFalse(RigApi.validPath("/generations/../session"))
         assertFalse(RigApi.validPath("/generations/%2e%2e/video"))
         assertFalse(RigApi.validPath("/session?accessToken=secret"))
-    }
-
-    @Test fun freshQuoteMustHaveExactApprovalAndBilledDuration() {
-        val result = RigQuote.fromJson(quote(), request)
-        assertEquals(150L, result.priceCents)
-        assertEquals("intent-1", result.confirmationPayload().getString("idempotencyKey"))
-        assertFalse(result.confirmationPayload().has("approvalToken"))
-        assertFalse(result.confirmationPayload().has("transferConsent"))
-        for (bad in listOf(quote().put("approvalToken", "bad"), quote().put("billedSeconds", 5), quote().put("currency", "USD"), quote().put("quality", "standard"))) {
-            assertThrows(Exception::class.java) { RigQuote.fromJson(bad, request) }
-        }
-    }
-
-    @Test fun plannedPairRequiresBoundedModelAndKnownReasonBeforeShowingItsOwnCustomerPrice() {
-        val pair = RigQuoteRequest.pair(listOf(RigSourceRef("dog-photo", "image"), RigSourceRef("orchestra", "video")),
-            "Replace every dog with the dog in A and preserve the movement from B.", 5)
-        fun response() = quote().put("quality", REFERENCE_PAIR).put("durationSeconds", 5).put("billedSeconds", 5)
-            .put("transferPolicy", TEMPORARY_TRANSFER).put("modelLabel", "Seedance 2.5").put("selectionReason", "compatible-inputs")
-        val verified = RigQuote.fromJson(response(), pair)
-        assertEquals(RigModelSelection("Seedance 2.5", "compatible-inputs"), verified.modelSelection)
-        assertEquals(150L, verified.priceCents)
-        assertNull(verified.providerEstimateUsdMicros)
-        assertEquals(pair.prompt, pair.toJson().getString("prompt"))
-        for (reason in listOf("specialist-motion", "scene-replacement", "comparative-quality", "price-among-suitable", "compatible-inputs")) {
-            assertEquals(reason, RigQuote.fromJson(response().put("selectionReason", reason), pair).modelSelection?.reason)
-        }
-        for (bad in listOf(response().put("selectionReason", "cheap-fallback"), response().put("modelLabel", "Fal USD 0.70"),
-            response().put("modelLabel", "https://private.example"), response().put("modelLabel", "bad\nlabel"),
-            response().apply { remove("selectionReason") }, response().apply { remove("modelLabel") })) {
-            assertThrows(Exception::class.java) { RigQuote.fromJson(bad, pair) }
-        }
-        // Historical explicit quotes are not silently assigned new metadata/model.
-        assertNull(RigQuote.fromJson(quote(), request).modelSelection)
-    }
-
-    @Test fun editRequiresTemporaryLinkConsentAndPreservesMotionMode() {
-        val edit = request.copy(quality = "edit-standard")
-        val json = edit.toJson()
-        assertEquals(TEMPORARY_TRANSFER, json.getString("transferPolicy"))
-        assertFalse(json.has("steadyCamera"))
-        val result = RigQuote.fromJson(quote().put("quality", "edit-standard").put("transferPolicy", TEMPORARY_TRANSFER), edit)
-        assertEquals(TEMPORARY_TRANSFER, result.confirmationPayload().getString("transferConsent"))
-        assertThrows(Exception::class.java) { RigQuote.fromJson(quote().put("quality", "edit-standard"), edit) }
-        assertThrows(Exception::class.java) { edit.copy(steadyCamera = true).toJson() }
-    }
-
-    @Test fun trialAndFullDraftSendIdenticalNormalizedSettings() {
-        for (quality in listOf("pro", "standard", "edit-standard", "human-recast")) {
-            val trial = request.copy(quality = quality, prompt = " \n  Behoud het licht.  \t")
-            val quotePayload = trial.toJson()
-            val draft = trial.fullDraft("trial-quote", "full-video", 15, 1250)
-            assertEquals("Behoud het licht.", draft.getString("prompt"))
-            assertEquals("full-video", draft.getString("fullVideoId"))
-            assertEquals(15, draft.getInt("selectedSeconds"))
-            assertEquals(1.25, draft.getDouble("originalStartSeconds"), 0.0)
-            assertFalse(draft.has("videoId"))
-            for (key in quotePayload.keys().asSequence().filter { it != "videoId" }) {
-                assertEquals(key, quotePayload.get(key).toString(), draft.get(key).toString())
-            }
-            assertEquals(quotePayload.has("transferPolicy"), draft.has("transferPolicy"))
-            assertEquals(quotePayload.has("steadyCamera"), draft.has("steadyCamera"))
-        }
-    }
-
-    @Test fun humanRecastRequires1080pOnePortraitAndOriginalSound() {
-        val recast = request.copy(quality = "human-recast")
-        val json = quote().put("quality", "human-recast").put("durationSeconds", 6).put("billedSeconds", 6)
-            .put("outputResolution", "1080P").put("transferPolicy", TEMPORARY_TRANSFER)
-        assertEquals(6.0, RigQuote.fromJson(json, recast).durationSeconds, 0.0)
-        assertThrows(Exception::class.java) { RigQuote.fromJson(json.put("outputResolution", "720P"), recast) }
-        assertThrows(Exception::class.java) { recast.copy(keepSound = false).toJson() }
-        assertThrows(Exception::class.java) { recast.copy(faceId = "face-1").toJson() }
-    }
-
-    @Test fun configuredDirectRecastUsesOnePortraitWithoutCleanupOrClientModelOverrides() {
-        val config = RigVideoConfig.fromJson(JSONObject().put("enabled", true).put("funding", "owner-provider")
-            .put("qualities", org.json.JSONArray(listOf("pro", "human-recast"))))
-        assertTrue("human-recast" in config.qualities)
-        assertFalse("edit-standard" in config.qualities)
-        val recast = request.copy(quality = "human-recast", keepSound = true, faceId = null, angleIds = emptyList())
-        val payload = recast.toJson()
-        assertEquals("human-recast", payload.getString("quality"))
-        assertTrue(payload.getBoolean("keepSound"))
-        assertTrue(payload.isNull("faceId"))
-        assertEquals(0, payload.getJSONArray("angleIds").length())
-        assertEquals(TEMPORARY_TRANSFER, payload.getString("transferPolicy"))
-        for (serverOnly in listOf("resolution", "enhance_realism", "enable_safety_checker", "workflowVersion", "cleanupMaskId")) assertFalse(payload.has(serverOnly))
-        val raw = quote().apply { remove("priceCents"); remove("currency") }.put("quality", "human-recast")
-            .put("durationSeconds", 5.98).put("billedSeconds", 6).put("outputResolution", "1080P")
-            .put("funding", "owner-provider").put("providerCurrency", "USD").put("providerEstimateUsdMicros", 2_700_000)
-            .put("transferPolicy", TEMPORARY_TRANSFER)
-        val direct = RigQuote.fromJson(raw, recast, "owner-provider")
-        assertEquals(2_700_000L, direct.providerEstimateUsdMicros)
-        assertEquals(TEMPORARY_TRANSFER, direct.confirmationPayload().getString("transferConsent"))
-        assertThrows(Exception::class.java) { RigQuote.fromJson(JSONObject(raw.toString()).put("durationSeconds", 4.99).put("billedSeconds", 5), recast, "owner-provider") }
-        assertThrows(Exception::class.java) { RigQuote.fromJson(JSONObject(raw.toString()).put("workflowVersion", "rig-workflow-v2"), recast, "owner-provider") }
-    }
-
-    @Test fun unsupportedCleanupWorkflowIsNeverPresentedAsOneCallGeneration() {
-        assertThrows(Exception::class.java) { RigQuote.fromJson(quote().put("workflowVersion", "rig-workflow-v2"), request) }
+        assertTrue(RigApi.validPath("/video-config?referencePair=1"))
+        assertFalse(RigApi.validPath("/video-drafts"))
     }
 
     @Test fun giftAndOwnFalFundingComeFromCapabilitiesRatherThanAClientGuess() {

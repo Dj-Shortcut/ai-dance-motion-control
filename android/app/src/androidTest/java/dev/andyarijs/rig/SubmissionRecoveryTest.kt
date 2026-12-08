@@ -7,7 +7,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.andyarijs.rig.data.RigQuoteRequest
+import android.net.Uri
+import androidx.compose.ui.test.onNodeWithTag
+import dev.andyarijs.rig.data.PHOTO_STANDARD
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -30,22 +32,19 @@ class SubmissionRecoveryTest : DutchRigUiTest() {
     @Test fun englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled() = checkRecovery(canceled = true, english = true)
 
     private fun checkRecovery(canceled: Boolean, english: Boolean = false) {
-        val price = if (english) "See the price" else "Bekijk de prijs"
-        val confirm = if (english) "Confirm and generate" else "Bevestig en genereer"
+        val price = if (english) "Make my video" else "Maak mijn video"
+        val confirm = if (english) "Start my video" else "Start mijn video"
         val checkStatus = if (english) "Check status" else "Controleer status"
         val submissions = AtomicInteger()
         val checks = AtomicInteger()
         val unavailable = JSONObject().put("error", "Tijdelijk niet beschikbaar.")
-        NativeViewModelFixture(funding = "sponsored", setupStore = { store ->
-            val selection = RigQuoteRequest("image-1", "video-1", prompt = "Neem mijn beweging over.")
-            val draft = JSONObject().put("step", 3).put("duration", 5).put("prompt", selection.prompt)
-                .put("expiresAt", System.currentTimeMillis() + 60_000L).put("fullRequest", selection.toJson())
-            store.write("draft-" + requireNotNull(store.session()).userId, draft)
-        }) { request ->
+        val media = FixedFlowMedia()
+        NativeViewModelFixture(funding = "sponsored") { request ->
             when (request.url.encodedPath) {
+                "/api/native/assets" -> 201 to media.asset(request)
                 "/api/native/generation-quotes" -> 200 to JSONObject()
                     .put("id", "quote-1").put("idempotencyKey", "intent-1").put("approvalToken", "a".repeat(43))
-                    .put("priceCents", 100).put("currency", "EUR").put("durationSeconds", 5).put("billedSeconds", 5)
+                    .put("priceCents", 250).put("currency", "EUR").put("durationSeconds", 8).put("quality", PHOTO_STANDARD)
                 "/api/native/generations" -> {
                     submissions.incrementAndGet()
                     503 to unavailable
@@ -69,14 +68,20 @@ class SubmissionRecoveryTest : DutchRigUiTest() {
             if (english) {
                 compose.onNodeWithText("Taal").performClick()
                 compose.onNodeWithText("English").performClick()
-                compose.onNodeWithText("Neem mijn beweging over.").assertIsDisplayed()
             }
+            fixture.onMain { model.select(Uri.fromFile(media.photo), "subject") }
+            fixture.awaitState { it.subject != null && !it.busy }
+            fixture.onMain { model.select(Uri.fromFile(media.video), "motion") }
+            fixture.awaitState { it.motion != null && !it.busy }
+            fixture.onMain { model.step(RigFlowStep.CONFIRM) }
+            fixture.awaitState { it.step == RigFlowStep.CONFIRM }
+            compose.onNodeWithTag("rig-consent").performClick()
             compose.onNodeWithText(price).performClick()
             fixture.awaitState { it.quote != null && !it.busy }
             compose.onNodeWithText(confirm).performClick()
             fixture.awaitState { it.pendingSubmission && !it.busy }
             assertNull(model.state.value.quote)
-            assertEquals(3, model.state.value.step)
+            assertEquals(RigFlowStep.CONFIRM, model.state.value.step)
             compose.onNodeWithText(checkStatus).performClick()
             fixture.awaitState { checks.get() == 1 && it.pendingSubmission && !it.busy }
             compose.onNodeWithText(checkStatus).performClick()
@@ -86,12 +91,13 @@ class SubmissionRecoveryTest : DutchRigUiTest() {
                 assertNull(fixture.store.pending(fixture.user))
                 compose.onNodeWithText(price).assertIsDisplayed()
             } else {
-                assertEquals(4, model.state.value.step)
+                assertEquals(RigFlowStep.RESULT, model.state.value.step)
                 assertEquals("job-1", model.state.value.job?.id)
                 if (english) compose.onNodeWithText("Queued").assertIsDisplayed()
             }
             assertEquals(2, checks.get())
             assertEquals(1, submissions.get())
         }
+        media.close()
     }
 }

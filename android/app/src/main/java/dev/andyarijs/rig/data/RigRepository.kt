@@ -11,7 +11,6 @@ import java.util.UUID
 /** All balances, prices and job states come from RIG. Sending and recovery are
  * separate operations: a lost response must never start another paid video. */
 class RigRepository internal constructor(private val filesDirectory: File, private val cacheDirectory: File, val store: RigStore, val api: RigApi = RigApi(store)) {
-    internal val recastRecovery = RecastRecovery(store)
     constructor(context: Context) : this(context.applicationContext.filesDir, context.applicationContext.cacheDir, RigSecureStore(context.applicationContext))
     val login = RigLoginManager(store, api)
     private val submitLock = Mutex()
@@ -25,20 +24,19 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return value
     }
 
-    suspend fun videoConfig(session: NativeAuthSession = requireSession(), discoverPairs: Boolean = true): RigVideoConfig {
-        suspend fun legacy(): RigVideoConfig {
-            val response = try { api.get("/video-config?promptEdit=1", session) }
-            catch (error: RigApiException) {
+    /** The fixed products are advertised on the modern config paths only. */
+    suspend fun videoConfig(session: NativeAuthSession = requireSession()): RigVideoConfig {
+        val response = try { api.get("/video-config?referencePair=1", session) }
+        catch (error: RigApiException) {
+            if (error.status != 400 && error.status != 404) throw error
+            try { api.get("/video-config?promptEdit=1", session) }
+            catch (older: RigApiException) {
                 // Older relays serve the same account without discovery queries.
-                if (error.status != 404) throw error
+                if (older.status != 404) throw older
                 api.get("/video-config", session)
             }
-            return RigVideoConfig.fromJson(response)
         }
-        if (!discoverPairs) return legacy()
-        val config = try { RigVideoConfig.fromJson(api.get("/video-config?referencePair=1", session)) }
-        catch (error: RigApiException) { if (error.status == 400 || error.status == 404) return legacy() else throw error }
-        return if (REFERENCE_PAIR in config.qualities || PROMPT_EDIT in config.qualities || !config.enabled) config else legacy()
+        return RigVideoConfig.fromJson(response)
     }
 
     suspend fun startPhotoOffer(session: NativeAuthSession): RigStartPhotoOffer {
@@ -68,8 +66,8 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         return RigProviderBalance.fromJson(value)
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): String {
-        val result = api.upload(kind, file, durationSeconds, keepSound, session, referencePair)
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): String {
+        val result = api.upload(kind, file, durationSeconds, keepSound, session)
         val id = result.getString("id")
         require(RIG_ID.matches(id))
         // The current media service normalizes synchronously and exposes no
@@ -81,24 +79,17 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
 
     suspend fun quote(request: RigQuoteRequest, session: NativeAuthSession = requireSession()): RigQuote {
         check(store.pending(session.userId) == null) { "Controleer eerst je bestaande video. Zo betaal je niet per ongeluk twee keer." }
-        val config = videoConfig(session, discoverPairs = request.quality == REFERENCE_PAIR)
-        check(config.enabled && request.quality in config.qualities) { "Dit videotype is momenteel niet beschikbaar." }
+        val config = videoConfig(session)
+        check(config.offers(request.quality)) { "Deze video is nu niet beschikbaar." }
         val result = RigQuote.fromJson(api.post("/generation-quotes", request.toJson(), session), request, config.funding)
         api.checkSession(session)
-        return result
-    }
-
-    suspend fun saveDraft(request: JSONObject, session: NativeAuthSession = requireSession()): JSONObject {
-        val result = api.post("/video-drafts", request, session)
-        api.checkSession(session)
-        check(result.optBoolean("saved") && result.optLong("expiresAt") > System.currentTimeMillis()) { "Je volledige fragment kon niet worden bewaard. Start je proefje nog niet." }
         return result
     }
 
     suspend fun submit(quote: RigQuote, verification: JSONObject?): RigJob = submitLock.withLock {
         val user = requireSession().userId
         check(store.pending(user) == null) { "Controleer eerst je bestaande opdracht." }
-        check(quote.expiresAt == null || quote.expiresAt > System.currentTimeMillis()) { "Deze prijs is verlopen. Bekijk de prijs opnieuw." }
+        check(quote.expiresAt == null || quote.expiresAt > System.currentTimeMillis()) { "Je keuze is gewijzigd. Druk opnieuw op Maak mijn video." }
         if (quote.funding in setOf("credits", "owner-provider")) check(verification != null) { "Bevestig deze video eerst op je apparaat." }
         val payload = quote.confirmationPayload().put("approvalToken", quote.approvalToken)
             .apply { if (verification != null) put("verification", verification) }
@@ -155,24 +146,11 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         else (raw.optJSONObject("job") ?: raw.optJSONObject("generation"))?.let { listOf(RigJob.fromJson(it)) } ?: emptyList()
     }
 
-    suspend fun draft(jobId: String, session: NativeAuthSession = requireSession()): JSONObject {
-        require(RIG_ID.matches(jobId))
-        return api.get("/generations/$jobId/draft", session).also { api.checkSession(session) }
-    }
-
     suspend fun download(job: RigJob): File {
         check(job.completed && job.videoPath != null) { "Je video is nog niet klaar." }
         val session = requireSession()
         val directory = File(filesDirectory, "videos/${session.userId}").apply { mkdirs() }
         val file = api.download("/generations/${job.id}/video", File(directory, "RIG-${job.id}.mp4"), session = session)
-        api.checkSession(session)
-        return file
-    }
-
-    suspend fun downloadDraftAsset(draftId: String, assetId: String, kind: String, session: NativeAuthSession = requireSession()): File {
-        require(RIG_ID.matches(draftId) && RIG_ID.matches(assetId) && kind in setOf("image", "face", "angle", "video"))
-        val directory = File(cacheDirectory, "drafts/${session.userId}").apply { mkdirs() }
-        val file = api.download("/video-drafts/$draftId/assets/$assetId", File(directory, "$assetId.${if (kind == "video") "mp4" else "jpg"}"), 16L * 1024 * 1024, session)
         api.checkSession(session)
         return file
     }
@@ -227,7 +205,6 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
     }
 
     private fun recordJob(user: String, quote: String, intent: String, job: RigJob) {
-        recastRecovery.record(user, quote, job)
         if (job.terminal) store.clearPending(user) else store.savePending(PendingGeneration(user, quote, intent, job.id))
     }
 

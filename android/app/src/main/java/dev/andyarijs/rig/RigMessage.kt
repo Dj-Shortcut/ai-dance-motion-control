@@ -36,7 +36,8 @@ private object RigMessageCatalog {
         }
         val dutch = context.createConfigurationContext(configuration).resources
         return MessageIds(
-            dutch.messageIds(R.array.rig_message_catalog) + dutch.messageIds(R.array.rig_customer_message_catalog),
+            dutch.messageIds(R.array.rig_message_catalog) + dutch.messageIds(R.array.rig_customer_message_catalog) +
+                dutch.messageIds(R.array.rig_fixed_flow_message_catalog),
             dutch.messageIds(R.array.rig_media_error_reasons),
             dutch.messageIds(R.array.rig_media_check_labels),
         )
@@ -57,6 +58,7 @@ private object RigMessageCatalog {
     }
 }
 
+private val videoShortfall = Regex("""Deze video kost ([0-9]{1,6}) video(?:'s)?\. Je hebt nog ([0-9]{1,12}) video(?:'s)?\.""")
 private val durationRange = Regex("""Kies een fragment van 3 tot ([0-9]{1,3}) seconden\.""")
 private val minDimensions = Regex("""Kies een video of uitsnede van minstens ([0-9]{1,5}) × ([0-9]{1,5}) pixels\.""")
 private val playFailure = Regex("""(.+?) Koop niet opnieuw als je al hebt betaald\. \[(RIG-PLAY-(?:CONFIG|STATUS|CONNECT|PURCHASES|CONFIRM|PRODUCTS|LOCAL)(?:-STORAGE|-HTTP(?:[1-5][0-9]{2})?(?:-(?:LOGIN|UNAVAILABLE|VERIFY_PENDING|NOT_ADMITTED))?|-PLAY(?:-?[0-9]{1,2})?)?)]""")
@@ -103,6 +105,10 @@ internal fun translateRigMessage(context: Context, value: String, @StringRes fal
     // known public resource. Arbitrary raw server/SDK details remain private.
     ids.values.firstOrNull { value == messageText(context, it, owner) }?.let { return messageText(context, it, owner) }
 
+    videoShortfall.matchEntire(value)?.let { match ->
+        return context.getString(R.string.flow_shortfall, videosText(context, match.groupValues[1].toLong()),
+            videosText(context, match.groupValues[2].toLong()))
+    }
     durationRange.matchEntire(value)?.let { match ->
         return context.getString(R.string.msg_fragment_duration_range, match.groupValues[1].toInt())
     }
@@ -134,6 +140,13 @@ internal fun translateRigMessage(context: Context, value: String, @StringRes fal
     }
     return message
 }
+
+/** "1 video" / "N video's", in the selected language. */
+internal fun videosText(context: Context, count: Long): String =
+    if (count == 1L) context.getString(R.string.flow_videos_one) else context.getString(R.string.flow_videos_many, count.toInt())
+
+@Composable
+internal fun rigVideos(count: Long): String = videosText(rigResourceContext(), count)
 
 internal data class MediaTiming(val sample: Double, val header: Double, val frames: Int)
 internal data class MediaDetails(val checks: List<String>, val timing: MediaTiming?)

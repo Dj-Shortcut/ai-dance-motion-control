@@ -44,12 +44,11 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
                     plain == "/payments/google-play/status" && Regex("^intentId=[a-f0-9-]{36}$").matches(query)
                 if (!knownQuery) return false
             }
-            return plain in setOf("/session", "/start-photo", "/video-config", "/provider-balance", "/assets", "/generation-quotes", "/generations", "/generations/recent", "/video-drafts", "/auth/exchange", "/auth/logout", "/security", "/security/registration/options", "/security/registration/verify", "/security/verification/options", "/owner/security", "/owner/security/verification/options", "/payments/google-play/config", "/payments/google-play/intents", "/payments/google-play/confirm", "/payments/google-play/status") ||
-                Regex("^/generations/[A-Za-z0-9_-]{1,100}(/video|/draft)?$").matches(plain) ||
+            return plain in setOf("/session", "/start-photo", "/video-config", "/provider-balance", "/assets", "/generation-quotes", "/generations", "/generations/recent", "/auth/exchange", "/auth/logout", "/security", "/security/registration/options", "/security/registration/verify", "/security/verification/options", "/owner/security", "/owner/security/verification/options", "/payments/google-play/config", "/payments/google-play/intents", "/payments/google-play/confirm", "/payments/google-play/status") ||
+                Regex("^/generations/[A-Za-z0-9_-]{1,100}(/video)?$").matches(plain) ||
                 Regex("^/generation-intents/[A-Za-z0-9_-]{1,100}/reconcile$").matches(plain) ||
                 plain in setOf("/account-deletion-requests", "/tester-credit-codes/redeem") ||
-                Regex("^/generations/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/reports$").matches(plain) ||
-                Regex("^/video-drafts/[A-Za-z0-9_-]{1,100}/assets/[A-Za-z0-9_-]{1,100}$").matches(plain)
+                Regex("^/generations/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/reports$").matches(plain)
         }
     }
 
@@ -82,11 +81,11 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         }
     }
 
-    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession(), referencePair: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun upload(kind: String, file: File, durationSeconds: Int? = null, keepSound: Boolean = true, session: NativeAuthSession = requireSession()): JSONObject = withContext(Dispatchers.IO) {
         checkSession(session)
-        require(kind in setOf("image", "video", "face", "angle"))
+        require(kind in setOf("image", "video"))
         require(file.isFile && file.length() in 1..16L * 1024 * 1024) { "Je gekozen fragment kon niet worden voorbereid. Het bronbestand wordt niet geüpload." }
-        if (kind == "video") require(durationSeconds != null && durationSeconds in 3..30)
+        if (kind == "video") require(durationSeconds != null && durationSeconds in 3..10)
         // These are the media agent's normalized bytes, never the original 4K file.
         val body = object : RequestBody() {
             override fun contentType() = (if (kind == "video") "video/mp4" else "image/jpeg").toMediaType()
@@ -99,9 +98,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> val buffer = ByteArray(64 * 1024); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
         val sha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        // Ordinary 27-second motion clips have a different normalization limit.
-        val uploadKind = if (referencePair && kind == "video" && durationSeconds == 27) "reference-video" else kind
-        val request = builder("/assets", session = session).header("X-Rig-Asset-Kind", uploadKind).header("X-Rig-Native-Body-Sha256", sha256).apply {
+        val request = builder("/assets", session = session).header("X-Rig-Asset-Kind", kind).header("X-Rig-Native-Body-Sha256", sha256).apply {
             if (kind == "video") { header("X-Rig-Duration-Seconds", durationSeconds.toString()); header("X-Rig-Keep-Sound", keepSound.toString()) }
         }.post(body).build()
         client.newCall(request).execute().use { response ->
@@ -150,7 +147,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
     }
 
     suspend fun download(path: String, destination: File, maxBytes: Long = 150L * 1024 * 1024, session: NativeAuthSession = requireSession()): File = withContext(Dispatchers.IO) {
-        require(Regex("^/generations/[A-Za-z0-9_-]{1,100}/video$").matches(path) || Regex("^/video-drafts/[A-Za-z0-9_-]{1,100}/assets/[A-Za-z0-9_-]{1,100}$").matches(path))
+        require(Regex("^/generations/[A-Za-z0-9_-]{1,100}/video$").matches(path))
         val temp = File.createTempFile("rig-download-", ".part", destination.absoluteFile.parentFile)
         try {
             val request = builder(path, session = session).get().build()
@@ -204,16 +201,7 @@ class RigApi internal constructor(private val store: RigStore, client: OkHttpCli
         val message = body.optString("error").takeIf { it.length in 1..400 && !it.contains("https://") && !it.contains("http://") }
             ?: if (status == 401) "Meld je opnieuw aan om verder te gaan." else "RIG is tijdelijk niet beschikbaar. Controleer de bestaande opdracht voordat je opnieuw begint."
         val code = body.optString("code").takeIf { it.isNotBlank() }
-        val shortfall = if (status == 402 && code == "insufficient_credits" && body.optString("currency") == "EUR" &&
-            request.url.encodedPath == "/api/native/generation-quotes") {
-            runCatching {
-                val cents = body.safeInteger("priceCents")
-                val seconds = body.safeInteger("durationSeconds")
-                require(cents > 0 && seconds in 3L..30L)
-                RigPriceShortfall(cents, seconds.toInt())
-            }.getOrNull()
-        } else null
-        return RigApiException(status, code, message, generationStarted = body.opt("generationStarted") as? Boolean, shortfall = shortfall)
+        return RigApiException(status, code, message, generationStarted = body.opt("generationStarted") as? Boolean)
     }
 
 }

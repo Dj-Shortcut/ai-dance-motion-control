@@ -65,22 +65,22 @@ def capture(name):
 launch()
 tap("Language", "Taal", "Langue")
 tap("Nederlands")
-find("Maak een video")
+find("Zet je foto in beweging")
 capture("01-dutch")
 tap("Taal")
 find("English")
 capture("02-language-picker")
 tap("English")
-find("Make a video")
+find("Bring your photo to life")
 find("Sign in")
 capture("03-english")
 launch()
 find("Language")
-find("Make a video")
+find("Bring your photo to life")
+find("Choose photo")
+find("Choose video")
 capture("04-english-after-cold-start")
-tap("Make a video")
-find("Choose your files.")
-print("Passed Dutch to English, cold start persisted English, and the next screen is accessible.")
+print("Passed Dutch to English, cold start persisted English, and the start screen is accessible.")
 PY
 
 if [[ -n ${3:-} ]]; then
@@ -95,18 +95,16 @@ if [[ -n ${3:-} ]]; then
             failed=1
         fi
     }
-    run_group "$app_tests.ReferencePairLoginTest" reference-pair-login 8
-    run_group "$app_tests.ReferencePairFlowTest" reference-pair-flows 8
-    run_group "$app_tests.PromptEditFlowTest" prompt-edit-flows 3
+    run_group "$app_tests.FixedFlowTest" fixed-flow 8
+    run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 3
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
-    run_group "$english_tests" english-workflows 18
+    run_group "$english_tests" english-workflows 15
     screenshots=(
-        english-pro-23s-advice english-pro-23s-choices english-select-files english-more-options
-        english-crop english-placement english-reference-angles english-recast-scene english-test-code english-credit-receipt english-price-consent
+        english-start english-choose english-confirm english-price-consent english-test-code english-credit-receipt
         english-play-billing english-failed-video english-create-character english-review-photo
         english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
-        english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-full-continuation english-empty-history english-queued
-        english-recast-portrait english-history-status-unavailable english-history-status-restored
+        english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-empty-history english-queued
+        english-history-status-unavailable english-history-status-restored
     )
     for screen in "${screenshots[@]}"; do
         # A missing run-as file can return an error string on stdout while adb succeeds.
@@ -126,8 +124,8 @@ for name in sys.argv[2:]:
 PYIMAGES
     media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
     ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
-    selected="$ui_tests#leavingWhileOwnVideoPlaysSelectsTheDisplayedMoment,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata,$app_tests.RecastReferenceRecoveryTest#historyRestoresTheFailedJobsFrameAndClipAfterRestartAndSkipsUnchangedUpload"
-    run_group "$selected,$media_tests#pairThreeSecondsKeepsTheLastSelectedFrameAndNeverTheNextFrame" reference-tests 5
+    selected="$ui_tests,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
+    run_group "$selected" start-and-media-tests 4
     selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
     run_group "$selected" privacy-and-message-tests 7
     selected="$app_tests.CustomerProviderCopyUiTest,$app_tests.OwnerBalanceUiTest,$app_tests.OwnerPlayLicenseUiTest"
