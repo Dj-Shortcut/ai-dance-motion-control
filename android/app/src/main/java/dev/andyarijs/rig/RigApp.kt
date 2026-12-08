@@ -497,7 +497,7 @@ private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?)
         val hasSeparateReason = job.raw.has("failureReason") || ready && job.raw.optString("failureCode") in
             setOf("generation_capacity", "provider_subject_not_detected", "provider_input_unavailable", "provider_billing_locked")
         if (hasSeparateReason && job.raw.optString("funding", "credits") != "owner-provider") {
-            Text(rigString(if (ready) R.string.flow_refund_note else R.string.prompt_refund_pending), color = Ink)
+            Text(rigString(if (ready) R.string.flow_refund_done else R.string.prompt_refund_pending), color = Ink)
         }
     }
     if (job?.completed == true) TextButton(onClick = model::openVideoReport,

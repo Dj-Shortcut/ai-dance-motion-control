@@ -199,7 +199,7 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             fixture.awaitState { it.history.singleOrNull()?.terminal == true && it.session?.balanceCents == 500L }
             compose.onNodeWithText("Video · Failed").performClick()
             compose.onNodeWithText("Choose a shorter clip", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("credit has been restored", substring = true, ignoreCase = true).assertIsDisplayed()
+            compose.onNodeWithText("put back on your balance", substring = true, ignoreCase = true).assertIsDisplayed()
             assertEquals(jobId, fixture.model.state.value.job?.id)
             assertEquals(2, statusReads.get())
             compose.saveScreen("tester-failure-restored")

@@ -118,4 +118,5 @@
     <string name="flow_examples_note">Linksboven zie je de foto en de video die we gebruikten.</string>
     <string name="flow_example_photo_label">Voorbeeld Op je foto: de man van de foto doet de dans na.</string>
     <string name="flow_example_video_label">Voorbeeld In de video: de man van de foto danst in de kamer uit de video.</string>
+    <string name="flow_refund_done">Je video staat weer op je saldo.</string>
 </resources>

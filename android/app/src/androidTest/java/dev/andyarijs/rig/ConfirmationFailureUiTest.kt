@@ -1,5 +1,7 @@
 package dev.andyarijs.rig
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,7 +111,8 @@ class ConfirmationFailureUiTest : DutchRigUiTest() {
             compose.onNodeWithTag("rig-consent").performClick()
             compose.onNodeWithText(makeButton).assertIsEnabled().performClick()
             fixture.awaitState { it.quote != null && !it.busy }
-            compose.onNodeWithText(quoteTitle).assertIsDisplayed()
+            // Both the confirm summary and the open price dialog name the product.
+            compose.onAllNodesWithText(quoteTitle).onFirst().assertIsDisplayed()
             compose.onNode(hasText(amount, substring = true) and hasText(estimate, substring = true)).assertIsDisplayed()
             screenshot(if (english) "english-owner-price" else "confirmation-price-before-challenge")
             compose.onNodeWithText(confirm).assertIsEnabled().performClick()

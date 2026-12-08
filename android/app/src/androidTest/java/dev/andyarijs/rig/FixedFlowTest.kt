@@ -107,7 +107,7 @@ class FixedFlowTest : DutchRigUiTest() {
         compose.onNodeWithTag("rig-mode-video").performClick()
         compose.onNodeWithTag("rig-quality").assertDoesNotExist()
         assertEquals(VIDEO_SWAP, fixture.model.state.value.quality)
-        assertEquals(2L, fixture.model.state.value.costVideos)
+        assertEquals(2, fixture.model.state.value.costVideos)
     }
 
     @Test fun trimmerMaximumFollowsTheProduct() = flow(motion = media.longSmallVideo) { fixture ->

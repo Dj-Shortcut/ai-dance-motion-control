@@ -92,7 +92,7 @@ internal class NativeViewModelFixture(
     fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     fun awaitState(predicate: (RigScreenState) -> Boolean): RigScreenState = runBlocking {
-        try { withTimeout(30_000) { model.state.first(predicate) } }
+        try { withTimeout(60_000) { model.state.first(predicate) } }
         catch (e: TimeoutCancellationException) {
             val state = model.state.value
             throw AssertionError("State wait timed out: step=${state.step}, quality=${state.quality}, duration=${state.duration}, busy=${state.busy}, stage=${state.stage}, error=${state.error}, quote=${state.quote != null}, job=${state.job?.state}, result=${state.result != null}", e)

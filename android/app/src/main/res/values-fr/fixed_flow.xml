@@ -93,4 +93,5 @@
     <string name="flow_examples_note">En haut à gauche : la photo et la vidéo utilisées.</string>
     <string name="flow_example_photo_label">Exemple Sur ta photo : l’homme de la photo reproduit la danse.</string>
     <string name="flow_example_video_label">Exemple Dans la vidéo : l’homme de la photo danse dans la pièce de la vidéo.</string>
+    <string name="flow_refund_done">Ta vidéo a été remise sur ton solde.</string>
 </resources>
