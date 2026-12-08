@@ -29,3 +29,8 @@ web/tmp/
 
 # Local Android test media, screenshots and signed build artifacts.
 /outputs/
+
+# Fixed start-screen examples (small, versioned) are part of the site and app.
+!web/examples/rig-voorbeeld-*-v1.mp4
+!web/examples/rig-voorbeeld-*-v1.jpg
+!android/app/src/main/res/raw/rig_voorbeeld_*.mp4

@@ -257,3 +257,13 @@ body.guided-flow{--mint:#8fe3b8;--muted:#a9b3b0;background:#101416;color:#eef2f0
 .quality-title{font-size:15px;color:#eef2f0}
 .quality-row{display:flex;align-items:center;gap:12px;font-size:15px;color:#eef2f0}.quality-row input{flex:1;accent-color:var(--mint)}
 #qualityCost{font-size:14px;color:var(--muted)}
+
+/* Start screen: two fixed examples that show what RIG makes. */
+.examples{margin-top:28px}
+.examples h2{font-size:18px;margin:0 0 12px}
+.example-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.example-card{margin:0;display:flex;flex-direction:column;gap:8px}
+.example-card video{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:12px;background:#07090a;display:block}
+.example-card figcaption{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.35}
+.example-card figcaption span,.examples-note{color:var(--muted,#6b7280)}
+.examples-note{font-size:12px;margin:10px 0 0}
