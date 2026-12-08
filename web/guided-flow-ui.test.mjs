@@ -69,9 +69,9 @@ test('the quality slider is only for “Op je foto” and switches the cost betw
   await f.pick();f.next();
   assert.equal(f.el('motionModeButton').getAttribute('aria-checked'),'true');
   assert.equal(f.el('qualityControl').hidden,false);assert.equal(f.el('qualitySlider').value,'0');
-  assert.equal(f.el('qualityCost').textContent,'kost 1 video');assert.equal(f.w.rigGenerationQuality(),'photo-standard');
-  f.slider(1);assert.equal(f.el('qualityCost').textContent,"kost 2 video's");assert.equal(f.w.rigGenerationQuality(),'photo-pro');assert.equal(f.el('qualitySlider').getAttribute('aria-valuetext'),'Pro');
-  f.slider(0);assert.equal(f.el('qualityCost').textContent,'kost 1 video');assert.equal(f.w.rigGenerationQuality(),'photo-standard');
+  assert.equal(f.el('qualityCost').textContent,'Standaard · kost 1 video');assert.equal(f.w.rigGenerationQuality(),'photo-standard');
+  f.slider(1);assert.equal(f.el('qualityCost').textContent,"Pro · kost 2 video's");assert.equal(f.w.rigGenerationQuality(),'photo-pro');assert.equal(f.el('qualitySlider').getAttribute('aria-valuetext'),'Pro');
+  f.slider(0);assert.equal(f.el('qualityCost').textContent,'Standaard · kost 1 video');assert.equal(f.w.rigGenerationQuality(),'photo-standard');
   f.el('editModeButton').click();assert.equal(f.el('qualityControl').hidden,true);assert.equal(f.w.rigGenerationQuality(),'video-swap');
   await settle(()=>!f.el('prepare').disabled);f.next();
   assert.equal(f.el('summaryMode').textContent,'In de video');assert.equal(f.el('summaryQualityRow').hidden,true);assert.equal(f.el('confirmCost').textContent,"Kost: 2 video's");

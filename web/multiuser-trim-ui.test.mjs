@@ -11,7 +11,7 @@ test('a new source starts at zero with the longest fragment the product allows',
  const f=await fixedFlow({video:{duration:42,width:1280,height:720}});
  try{
   await f.pick();f.next();
-  assert.deepEqual(range(f),{start:0,end:9,length:9});assert.equal(f.el('flowClipLength').textContent,'9 sec');
+  assert.deepEqual(range(f),{start:0,end:9,length:9});assert.equal(f.el('flowClipLength').textContent,'0:00 – 0:09 · 9 s');
   assert.equal(f.el('flowClipStart').max,'42');
  }finally{f.close();}
 });

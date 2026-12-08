@@ -22,7 +22,7 @@
 <meta name="twitter:image:alt" content="RIG — Van jouw foto naar jouw nieuwe video.">
 <link rel="stylesheet" href="/multiuser/style.css"></head>
 <body class="guided-flow fixed-flow"><section id="authGate" class="auth-gate"><div class="auth-card"><strong class="brand">RIG<span>.</span></strong><p id="authStatus" role="status">Aanmeldinstellingen controleren…</p><button id="authLogin" class="auth-login" type="button" hidden="">Inloggen met Google</button><!--rig-direct-signin--><!--rig-connect-signin--></div></section><div class="shell" id="rigStudio" hidden=""><header><strong class="brand">RIG<span>.</span></strong><span class="preview-tag">VOORVERTONING</span><div class="spacer"></div><button class="account" id="financeButton" type="button" hidden="">Financiën</button><button class="account" id="recentVideo" type="button" hidden="">Mijn video's</button><button class="account balance-chip" id="creditsButton" type="button" aria-haspopup="dialog">Video's</button><span id="authInlineStatus" class="auth-inline-status" role="status"></span><button id="authLogout" class="account auth-logout" type="button" hidden="">Afmelden</button><button id="accountButton" class="account" type="button" hidden>Account</button></header><main>
-<section class="flow-navigation" id="flowNavigation" hidden="" aria-label="Je video maken"><div class="flow-step-bar"><button type="button" id="flowBack" class="flow-back" aria-label="Vorige stap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><span id="flowStep">Stap 2 van 3</span></div><div id="flowProgress" class="flow-progress" aria-hidden="true"><span></span><span></span><span></span></div><h1 id="flowTitle" tabindex="-1">Hoe wil je het?</h1></section>
+<section class="flow-navigation" id="flowNavigation" hidden="" aria-label="Je video maken"><div class="flow-step-bar"><button type="button" id="flowBack" class="flow-back" aria-label="Vorige stap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><span id="flowStep">Stap 2 van 3</span></div><div id="flowProgress" class="flow-progress" aria-hidden="true"><span></span><span></span><span></span></div><h1 id="flowTitle" tabindex="-1">Wat moet er gebeuren?</h1></section>
 <section class="flow-screen flow-start" data-flow-screen="start" aria-labelledby="startTitle">
 <section class="intro"><h1 id="startTitle" tabindex="-1">Zet je foto in beweging</h1><p>Eén foto + één video = jouw nieuwe video.</p></section>
 <div class="pick-tiles">
@@ -44,7 +44,7 @@
 </div>
 <p id="modeIssue" class="mode-issue" role="status" hidden=""></p>
 <div class="flow-clip" id="flowClip">
-<div class="flow-clip-heading"><span>Kies je fragment</span><output id="flowClipLength" for="flowClipStart flowClipEnd">—</output></div>
+<div class="flow-clip-heading"><span>Fragment</span><output id="flowClipLength" for="flowClipStart flowClipEnd">—</output></div>
 <video id="clipPreview" playsinline="" muted="" preload="metadata" aria-label="Voorbeeld van je fragment. Tik om af te spelen."></video>
 <label for="flowClipStart">Begin van fragment</label>
 <input id="flowClipStart" type="range" min="0" max="0" step="0.1" value="0" disabled="">
@@ -53,9 +53,9 @@
 </div>
 <p class="clip-hint" id="clipHint">Van 3 tot 9 seconden.</p>
 <div class="quality-control" id="qualityControl">
-<div class="quality-heading"><span id="qualityLabel">Kwaliteit</span><output id="qualityCost" for="qualitySlider">kost 1 video</output></div>
-<input id="qualitySlider" type="range" min="0" max="1" step="1" value="0" aria-labelledby="qualityLabel" aria-valuetext="Standaard">
-<div class="quality-scale" aria-hidden="true"><span>Standaard</span><span>Pro</span></div>
+<span class="quality-title" id="qualityLabel">Kwaliteit</span>
+<div class="quality-row"><span aria-hidden="true">Standaard</span><input id="qualitySlider" type="range" min="0" max="1" step="1" value="0" aria-labelledby="qualityLabel" aria-valuetext="Standaard"><span aria-hidden="true">Pro</span></div>
+<output id="qualityCost" for="qualitySlider">Standaard · kost 1 video</output>
 </div>
 </section>
 <section class="flow-screen flow-confirm" data-flow-screen="confirm" hidden="" aria-labelledby="flowTitle">

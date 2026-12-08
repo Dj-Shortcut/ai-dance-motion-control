@@ -17,6 +17,7 @@ const MIN_SECONDS=3,SWAP_MIN_SIDE=720,SWAP_MIN_FPS=23,SWAP_MAX_FPS=60;
 const PHOTO_PROMPT='Laat de persoon op mijn foto de bewegingen uit de video natuurlijk nadoen. Behoud het uiterlijk van mijn foto.';
 const videosText=n=>n===1?'1 video':`${n} video's`;
 const videoCount=cents=>Number.isSafeInteger(cents)&&cents>0?Math.floor(cents/VIDEO_CENTS):0;
+const clock=value=>{const t=Math.round(value);return `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`};
 const decimal=value=>new Intl.NumberFormat('nl-BE',{maximumFractionDigits:1}).format(value);
 window.rigFixedProducts=PRODUCTS;window.rigVideoUnitCents=VIDEO_CENTS;
 
@@ -78,7 +79,7 @@ function invalidate(){
 
 // ---------- Screens ----------
 const screens=()=>[...document.querySelectorAll('[data-flow-screen]')];
-const titles={choose:'Hoe wil je het?',confirm:'Klaar om te maken'};
+const titles={choose:'Wat moet er gebeuren?',confirm:'Klaar om te maken'};
 function show(next,{focus=true}={}){
  view=next;if(next==='choose'||next==='confirm')status('');render();
  if(!focus)return;
@@ -120,11 +121,11 @@ function renderChoose(){
  $('qualityControl').hidden=!photo;
  $('qualitySlider').value=tier==='pro'?'1':'0';$('qualitySlider').disabled=busy||!offered('photo-standard')||!offered('photo-pro');
  $('qualitySlider').setAttribute('aria-valuetext',tier==='pro'?'Pro':'Standaard');
- $('qualityCost').textContent='kost '+videosText(costVideos());
+ $('qualityCost').textContent=(tier==='pro'?'Pro':'Standaard')+' · kost '+videosText(costVideos());
  const duration=motionDuration(),valid=duration>=MIN_SECONDS,first=$('flowClipStart'),last=$('flowClipEnd');
  first.disabled=last.disabled=!valid||busy;first.max=last.max=valid?String(duration):'0';
  first.value=String(clipStart);last.value=String(clipStart+clipLength);
- $('flowClipLength').textContent=valid?`${decimal(clipLength)} sec`:'—';
+ $('flowClipLength').textContent=valid?`${clock(clipStart)} – ${clock(clipStart+clipLength)} · ${decimal(clipLength)} s`:'—';
  const rail=first.parentElement;rail?.style.setProperty('--clip-start',valid?`${clipStart/duration*100}%`:'0%');rail?.style.setProperty('--clip-end',valid?`${(clipStart+clipLength)/duration*100}%`:'100%');
  $('clipHint').textContent=`Van ${MIN_SECONDS} tot ${product().maxSeconds} seconden.`;
 }

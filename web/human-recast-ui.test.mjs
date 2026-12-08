@@ -27,7 +27,7 @@ test('legacy qualities next to fixed products never reach a quote request',async
 });
 
 test('only one photo quality offered keeps the slider fixed on that quality',async()=>{
- for(const [quality,cost] of [['photo-standard','kost 1 video'],['photo-pro',"kost 2 video's"]]){
+ for(const [quality,cost] of [['photo-standard','Standaard · kost 1 video'],['photo-pro',"Pro · kost 2 video's"]]){
   const f=await fixedFlow({qualities:[quality]});
   try{
    f.d.dispatchEvent(new f.w.Event('rig-video-availability'));
