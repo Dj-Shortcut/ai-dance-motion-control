@@ -20,6 +20,7 @@ const names=['index.html','style.css','media.js','app.js','flow.js','payments.js
 const files=Object.fromEntries(await Promise.all(names.map(async name=>[`/multiuser/${name}`,await readFile(join(root,'frontend/multiuser',name),'utf8')])));
 const branding={'/favicon.ico':'favicon.ico','/favicon.svg':'favicon.svg','/apple-touch-icon.png':'apple-touch-icon.png','/social/rig-share-v1.png':'rig-share-v1.png'};
 for(const [path,name]of Object.entries(branding))files[path]={kind:'public-brand-asset',base64:(await readFile(join(root,'branding',name))).toString('base64')};
+for(const name of ['rig-voorbeeld-op-je-foto-v1.mp4','rig-voorbeeld-op-je-foto-v1.jpg','rig-voorbeeld-in-de-video-v1.mp4','rig-voorbeeld-in-de-video-v1.jpg'])files['/examples/'+name]={kind:'public-brand-asset',base64:(await readFile(join(root,'examples',name))).toString('base64')};
 // OCR is self hosted and pinned; no CDN, external worker or runtime dependency.
 for(const [name,version]of [['mediabunny','1.65.2'],['tesseract.js','7.0.0'],['tesseract.js-core','7.0.0']]){
  const manifest=JSON.parse(await readFile(join(root,'node_modules',name,'package.json'),'utf8'));

@@ -242,6 +242,17 @@ test('only the four branding assets allow anonymous binary GET and HEAD without 
  assert.equal(calls,0);
 });
 
+test('example videos answer byte ranges so Safari can play them',async()=>{
+ const bytes=Uint8Array.from({length:100},(_,i)=>i),path='/examples/rig-voorbeeld-op-je-foto-v1.mp4';
+ const app=createRigSitesApp({uiFiles:{[path]:{kind:'public-brand-asset',base64:Buffer.from(bytes).toString('base64')}},fetchImpl:async()=>{throw Error('Examples cannot reach the backend')}});
+ const full=await app.fetch(request(path),env);assert.equal(full.status,200);assert.equal(full.headers.get('content-type'),'video/mp4');assert.equal(full.headers.get('accept-ranges'),'bytes');assert.equal((await full.arrayBuffer()).byteLength,100);
+ const part=await app.fetch(request(path,{headers:{range:'bytes=0-1'}}),env);assert.equal(part.status,206);assert.equal(part.headers.get('content-range'),'bytes 0-1/100');assert.deepEqual([...new Uint8Array(await part.arrayBuffer())],[0,1]);
+ const tail=await app.fetch(request(path,{headers:{range:'bytes=-3'}}),env);assert.equal(tail.status,206);assert.deepEqual([...new Uint8Array(await tail.arrayBuffer())],[97,98,99]);
+ const open=await app.fetch(request(path,{headers:{range:'bytes=98-'}}),env);assert.equal(open.headers.get('content-range'),'bytes 98-99/100');
+ assert.equal((await app.fetch(request(path,{headers:{range:'bytes=200-'}}),env)).status,416);
+ assert.equal((await app.fetch(request('/examples/other.mp4'),env)).status,404);
+});
+
 test('public branding keeps origin, method and query restrictions and cannot publish arbitrary typed entries',async()=>{
  const entry={kind:'public-brand-asset',base64:Buffer.from([0,255,1]).toString('base64')};
  const app=createRigSitesApp({uiFiles:{'/favicon.ico':entry,'/social/rig-share-v1.png':entry,'/social/private.png':entry,'/multiuser/private.png':entry},fetchImpl:async()=>{throw Error('Unexpected backend dispatch')}});

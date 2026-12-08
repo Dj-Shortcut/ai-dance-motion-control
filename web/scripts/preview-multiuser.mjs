@@ -13,7 +13,7 @@ const root=fileURLToPath(new URL('../',import.meta.url)),frontend=join(root,'fro
 const port=Number(process.env.PORT)||8788,host='127.0.0.1';
 const START_BALANCE=1250,VIDEO_SECONDS_TO_FINISH=Number(process.env.RIG_PREVIEW_RENDER_SECONDS)||8;
 const PACKAGES=[{id:'videos-2',amountCents:500,credits:500},{id:'videos-4',amountCents:1000,credits:1000},{id:'videos-10',amountCents:2500,credits:2500}];
-const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.mp4':'video/mp4'};
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.mp4':'video/mp4','.jpg':'image/jpeg'};
 // Only the files the browser UI needs; never the server modules beside them.
 const SERVED=new Set(['style.css','media.js','app.js','flow.js','payments.js','generation-ui.js','video-capability.mjs','screen-recording-crop.mjs','cleanup-contract.mjs']);
 
@@ -125,7 +125,8 @@ const server=createServer(async(req,res)=>{
   if(url.pathname==='/preview/boot.mjs'){res.writeHead(200,{'content-type':TYPES['.mjs'],'cache-control':'no-store'});return res.end(BOOT);}
   const name=url.pathname.startsWith('/multiuser/')?url.pathname.slice('/multiuser/'.length):null;
   const branding={'/favicon.ico':'favicon.ico','/favicon.svg':'favicon.svg','/apple-touch-icon.png':'apple-touch-icon.png'}[url.pathname];
-  const file=name&&SERVED.has(name)?join(frontend,name):branding?join(root,'branding',branding):null;
+  const example=/^\/examples\/(rig-voorbeeld-[a-z-]+-v1\.(mp4|jpg))$/.exec(url.pathname)?.[1];
+  const file=name&&SERVED.has(name)?join(frontend,name):branding?join(root,'branding',branding):example?join(root,'examples',example):null;
   if(!file)return json(res,{error:'Niet gevonden.'},404);
   res.writeHead(200,{'content-type':TYPES[extname(file)]??'application/octet-stream','cache-control':'no-store'});res.end(await readFile(file));
  }catch(error){if(!res.headersSent)json(res,{error:'Preview-fout.'},500);else res.end();console.error(error);}
