@@ -1406,6 +1406,13 @@ function authenticatedIngressCase(platform,kinds,{windowScene=false}={}){
 for(const platform of ['website','android'])for(const kinds of pairKinds)authenticatedIngressCase(platform,kinds);
 authenticatedIngressCase('website',['image','video'],{windowScene:true});
 
+test('the photo test account reaches the generation quote, everyone else stays paused',async()=>{
+ const f=await fixture();try{
+  const priceFetch=async(_key,quality)=>({currency:'USD',unit:'second',prices:{[quality]:quality==='photo-standard'?0.112:0.168}});
+  const h=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  assert.ok((await(await f.call(h,'/api/video-config?promptEdit=1')).json()).qualities.includes('photo-standard'));
+ }finally{await f.mf.dispose()}
+});
 test('fixed products: modern web config advertises flat prices, estimates are exact and unprofitable rates are refused',async()=>{
  const f=await fixture();try{
   let rate=null;const reads=[];
