@@ -18,7 +18,7 @@ function fixtureDatabase(){const sqlite=new DatabaseSync(':memory:');sqlite.exec
 const shared=()=>{const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}};
 const waitFor=async(fn)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}throw Error('Fixture UI did not settle');};
 
-test('a five-second trial uses the existing explicit payment and generation flow while isolating two customer balances',async()=>{
+test('the fixed flow uses the existing explicit payment and generation flow while isolating two customer balances',async()=>{
  const {sqlite,db}=fixtureDatabase(),subjects={'a.b.c':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','d.e.f':'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'};
  const authenticate=createSupabaseIdentity({projectUrl,publishableKey,fetcher:async(_url,init)=>{
   const id=subjects[new Headers(init.headers).get('authorization')?.slice(7)];return id?Response.json({id}):Response.json({msg:'Invalid'}, {status:401});}});
@@ -43,20 +43,20 @@ test('a five-second trial uses the existing explicit payment and generation flow
   win.rigRequest=binding.request;win.rigScopedStorage=binding.scopedStorage;win.rigOpenVideo=binding.openVideo;win.rigSessionActive=binding.isActive;let checkoutVisited=false;win.rigCheckout=()=>{checkoutVisited=true;};
   const prepared=[];
   if(interactive){
-   win.rigVideoEnabled=true;win.rigVideoQualities=['standard','pro'];win.requestAnimationFrame=()=>1;win.cancelAnimationFrame=()=>{};
+   win.rigVideoEnabled=true;win.rigVideoQualities=['photo-standard','photo-pro','video-swap'];win.requestAnimationFrame=()=>1;win.cancelAnimationFrame=()=>{};
    for(const video of win.document.querySelectorAll('video')){
     for(const [name,value] of Object.entries({duration:12,currentTime:0,paused:true,readyState:2,videoWidth:1280,videoHeight:720}))Object.defineProperty(video,name,{configurable:true,writable:true,value});
     video.pause=()=>{video.paused=true};video.play=async()=>{video.paused=false};
    }
    win.Image=class{constructor(){this.naturalWidth=1280;this.naturalHeight=720}set src(_value){this.onload()}};
-   win.rigMedia={bounds:crop=>crop,dimensions:()=>({width:1280,height:720}),paint(){},prepareImage:async()=>({blob:new Blob(['photo'],{type:'image/jpeg'})}),prepareVideo:async(_video,crop,start,duration)=>{prepared.push({crop:{...crop},start,duration});return {blob:new Blob(['video'],{type:'video/mp4'}),duration};}};
+   win.rigMedia={preparationCapability:()=>({supported:true}),bounds:crop=>crop,dimensions:()=>({width:1280,height:720}),paint(){},prepareImage:async()=>({blob:new Blob(['photo'],{type:'image/jpeg'})}),prepareVideo:async(_video,crop,start,duration,_sound,_progress,options)=>{prepared.push({crop:{...crop},start,duration,maxDuration:options.maxDuration});return {blob:new Blob(['video'],{type:'video/mp4'}),duration};}};
    win.eval(app);
   }else{
-   const media={image:{blob:new Blob(['photo'],{type:'image/jpeg'})},video:{blob:new Blob(['video'],{type:'video/mp4'})},face:null,angles:[],quality:'pro',keepSound:true,steady:false,prompt:'Maak een dansvideo met dezelfde beweging.'};
+   const media={image:{blob:new Blob(['photo'],{type:'image/jpeg'})},video:{blob:new Blob(['video'],{type:'video/mp4'})},selectedSeconds:3,face:null,angles:[],quality:'photo-standard',keepSound:true,steady:false,prompt:'Maak een dansvideo met dezelfde beweging.'};
    win.rigPreparedMedia=()=>media;
   }
   win.eval(payments);win.eval(generation);
-  await waitFor(()=>win.document.getElementById('creditsButton').textContent.includes('0,00'));
+  await waitFor(()=>win.document.getElementById('creditsButton').textContent.includes("0 video's"));
   return {dom,win,binding,auth,requested,prepared,checkoutVisited:()=>checkoutVisited,setToken:value=>{currentToken=value;}};
  }
  const alice=await ui('a.b.c',{interactive:true}),bob=await ui('d.e.f');assert.notEqual(alice.binding.userId,bob.binding.userId);
@@ -64,20 +64,22 @@ test('a five-second trial uses the existing explicit payment and generation flow
  const d=alice.win.document;d.getElementById('creditsButton').click();
  await waitFor(()=>d.getElementById('packageList').children.length===1&&!d.getElementById('packageList').children[0].disabled);
  d.getElementById('packageList').children[0].click();await waitFor(()=>alice.checkoutVisited());
- d.getElementById('refreshPayment').click();await waitFor(()=>d.getElementById('creditsButton').textContent.includes('5,00'));
+ d.getElementById('refreshPayment').click();await waitFor(()=>d.getElementById('creditsButton').textContent.includes("2 video's"));
  assert.equal((await (await bob.binding.request('/api/payments/balance')).json()).balance,0);
  for(const [id,name,type] of [['personInput','person.jpg','image/jpeg'],['motionInput','motion.mp4','video/mp4']]){
   Object.defineProperty(d.getElementById(id),'files',{configurable:true,value:[new alice.win.File(['file'],name,{type})]});d.getElementById(id).dispatchEvent(new alice.win.Event('change',{bubbles:true}));
  }
  d.getElementById('motionVideo').dispatchEvent(new alice.win.Event('loadedmetadata'));
- d.getElementById('duration').value='8';d.getElementById('duration').dispatchEvent(new alice.win.Event('change'));
- d.getElementById('start').value='2.3';d.getElementById('start').dispatchEvent(new alice.win.Event('change'));
+ await waitFor(()=>!d.getElementById('prepare').disabled);d.getElementById('prepare').click();
+ d.getElementById('flowClipStart').value='2.3';d.getElementById('flowClipStart').dispatchEvent(new alice.win.Event('input'));
+ d.getElementById('flowClipEnd').value='7.3';d.getElementById('flowClipEnd').dispatchEvent(new alice.win.Event('input'));
  d.getElementById('motionCropButton').click();d.getElementById('cropX').value='10';d.getElementById('cropW').value='80';d.getElementById('applyCrop').click();
- d.getElementById('prepare').click();assert.equal(d.getElementById('briefDialog').open,true);d.getElementById('tryShortVideo').click();await waitFor(()=>d.getElementById('uploadDialog').open);
- assert.equal(d.getElementById('duration').value,'8');assert.deepEqual(alice.prepared,[{crop:{x:10,y:0,w:80,h:100},start:2.3,duration:8},{crop:{x:10,y:0,w:80,h:100},start:2.3,duration:5}]);assert.equal(alice.requested.includes('/api/generations'),false);
- d.getElementById('confirmUpload').click();await waitFor(()=>!d.getElementById('confirmGeneration').hidden);
- assert.match(d.getElementById('quoteMessage').textContent,/1,00/);assert.equal(alice.requested.includes('/api/generations'),false);assert.equal((await (await alice.binding.request('/api/payments/balance')).json()).balance,500);
- d.getElementById('confirmGeneration').click();await waitFor(()=>d.getElementById('quoteMessage').textContent.includes('Je proefje is klaar.'));
+ d.getElementById('prepare').click();d.getElementById('privacyConsent').checked=true;d.getElementById('privacyConsent').dispatchEvent(new alice.win.Event('change'));
+ d.getElementById('prepare').click();await waitFor(()=>!d.getElementById('confirmGeneration').hidden);
+ assert.deepEqual(alice.prepared,[{crop:{x:10,y:0,w:80,h:100},start:2.3,duration:5,maxDuration:15}]);
+ assert.match(d.getElementById('quoteMessage').textContent,/Kost:/);assert.doesNotMatch(d.getElementById('quoteMessage').textContent,/€|EUR/);
+ assert.equal(alice.requested.includes('/api/generations'),false);assert.equal((await (await alice.binding.request('/api/payments/balance')).json()).balance,500);
+ d.getElementById('confirmGeneration').click();await waitFor(()=>d.getElementById('quoteMessage').textContent.includes('Je video is klaar.'));
  assert.match(d.getElementById('resultVideo').src,/^blob:https:\/\/rig\.local\//);
  assert.equal((await (await alice.binding.request('/api/payments/balance')).json()).balance,400);
  assert.equal((await (await bob.binding.request('/api/payments/balance')).json()).balance,0);

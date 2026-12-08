@@ -21,9 +21,9 @@ function fixture(suggest){
 test('screen recording gets a local popout proposal; only Apply changes the real motion crop and the portrait stays intact',async()=>{
  let calls=0;const f=fixture(async()=>{calls++;return {proposal,confidence:.94}});try{
   f.person();f.loadMotion();const time=f.el('motionVideo').currentTime;f.el('motionCropButton').click();await tick();
-  assert.equal(calls,1);assert.equal(f.el('cropDialog').open,true);assert.match(f.el('autoCropStatus').textContent,/voorgesteld/);assert.equal(+f.el('cropX').value,proposal.x);assert.equal(f.el('motionCropped').hidden,true);assert.equal(f.el('motionVideo').currentTime,time);assert.equal(f.requests.length,0);
-  f.el('applyCrop').click();assert.equal(f.el('motionCropped').hidden,false);assert.deepEqual(f.paints.filter(p=>p.id==='motionCropped').at(-1).crop,proposal);
-  f.el('motionCropButton').click();await tick();assert.equal(calls,1,'an existing reviewed crop is never overwritten automatically');f.el('cropDialog').close();f.el('personCropButton').click();await tick();assert.equal(f.el('autoCrop').hidden,true);assert.equal(+f.el('cropW').value,100);assert.equal(calls,1);
+  assert.equal(calls,1);assert.equal(f.el('cropDialog').open,true);assert.match(f.el('autoCropStatus').textContent,/voorgesteld/);assert.equal(+f.el('cropX').value,proposal.x);assert.equal(f.el('motionVideo').currentTime,time);assert.equal(f.requests.length,0);
+  f.el('applyCrop').click();assert.equal(f.el('status').textContent,'Uitsnede bewaard.');assert.equal(f.el('cropDialog').open,false);
+  f.el('motionCropButton').click();await tick();assert.equal(calls,1,'an existing reviewed crop is never overwritten automatically');assert.equal(+f.el('cropX').value,proposal.x,'the applied crop is the real motion crop');f.el('cropDialog').close();f.el('personCropButton').click();await tick();assert.equal(f.el('autoCrop').hidden,true);assert.equal(+f.el('cropW').value,100);assert.equal(calls,1);
  }finally{f.close()}
 });
 test('dragging or typing aborts local analysis and a late proposal cannot overwrite manual framing',async()=>{

@@ -1,3 +1,4 @@
+import {FIXED_QUALITIES} from './fixed-products.mjs';
 import {referenceAdapter} from './reference-model-adapters.mjs';
 import {REFERENCE_PAIR,validReferencePairDuration,validReferencePairMedia} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
@@ -5,7 +6,7 @@ import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const USER=/^[A-Za-z0-9_-]{1,100}$/,SHA=/^[a-f0-9]{64}$/;
 const PREFIX='rig-video-drafts/v1/',TTL=86400000,MAX=16384;
-const kinds=['standard','pro','edit-standard','human-recast',PROMPT_EDIT];
+const kinds=['standard','pro','edit-standard','human-recast',PROMPT_EDIT,...FIXED_QUALITIES];
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'"};
 const json=(body,status=200)=>Response.json(body,{status,headers});
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});

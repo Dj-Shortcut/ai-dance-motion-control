@@ -4,17 +4,18 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {failureMessage} from './generation-failure.mjs';
 import {installCustomerVerificationStub} from './customer-security-ui-test-helper.mjs';
+import {FIXED_PRODUCTS} from './fixed-products.mjs';
 const html=readFileSync(new URL('./frontend/multiuser/index.html',import.meta.url),'utf8'),source=readFileSync(new URL('./frontend/multiuser/generation-ui.js',import.meta.url),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const settle=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,2));}throw Error('Mobile generation did not settle');};
-function fixture({owner=false,recast=false,submit,status,reconcile,draft,storage=new Map()}={}){
+function fixture({owner=false,swap=false,submit,status,reconcile,draft,storage=new Map()}={}){
  const dom=new JSDOM(html,{url:'https://rig.example.chatgpt.site/',runScripts:'outside-only'}),w=dom.window,d=w.document,el=id=>d.getElementById(id),calls=[],events=[];let active=true,visibility='visible',proofs=0,cancels=0;
- Object.defineProperty(d,'visibilityState',{configurable:true,get:()=>visibility});w.Blob=Blob;w.rigNativeSite=true;w.rigVideoMode='live';w.rigVideoFunding=owner?'owner-provider':'credits';w.rigVideoQualities=[recast?'human-recast':'pro'];w.rigSessionActive=()=>active;
+ Object.defineProperty(d,'visibilityState',{configurable:true,get:()=>visibility});w.Blob=Blob;w.rigNativeSite=true;w.rigVideoMode='live';w.rigVideoFunding=owner?'owner-provider':'credits';w.rigVideoQualities=['photo-pro','video-swap'];w.rigFixedProducts=FIXED_PRODUCTS;w.rigSessionActive=()=>active;
  for(const dialog of d.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};}
  for(const video of d.querySelectorAll('video'))video.pause=()=>{};
  w.URL.createObjectURL=()=> 'blob:owned-result';w.URL.revokeObjectURL=()=>{};w.rigOpenVideo=async()=> 'blob:owned-result';
  w.rigScopedStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
- const media={image:{blob:new Blob(['jpeg'],{type:'image/jpeg'})},video:{blob:new Blob(['mp4'],{type:'video/mp4'})},selectedSeconds:recast?6:5,face:null,angles:[],quality:recast?'human-recast':'pro',keepSound:true,steady:false,prompt:'Mijn eigen beweging.'};w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>media.quality;
+ const media={image:{blob:new Blob(['jpeg'],{type:'image/jpeg'})},video:{blob:new Blob(['mp4'],{type:'video/mp4'})},selectedSeconds:swap?6:5,face:null,angles:[],quality:swap?'video-swap':'photo-pro',keepSound:true,steady:false,prompt:swap?'':'Mijn eigen beweging.'};w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>media.quality;
  w.rigOwnerVerification={prepare:async()=>{proofs++;return {proof:'explicit-device-proof'};},cancel:()=>{cancels++;}};
  installCustomerVerificationStub(w);
  for(const name of ['intent','accepted','tracking','completed','failed','not-started'])d.addEventListener('rig-generation-'+name,event=>events.push([name,event.detail]));
@@ -26,7 +27,7 @@ function fixture({owner=false,recast=false,submit,status,reconcile,draft,storage
   let task=(async()=>{
    if(path==='/api/generations/recent')return {job:null};
    if(path==='/api/assets')return {id:'asset'+(++assets),status:'ready'};
-   if(path==='/api/generation-quotes')return {id:'quote-1',quality:media.quality,durationSeconds:media.selectedSeconds,billedSeconds:media.selectedSeconds,approvalToken:'a'.repeat(43),idempotencyKey:'intent-1',...(recast?{transferPolicy:'fal-temporary-links-v1',outputResolution:'1080P'}:{}),...(owner?{funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:840000}:{priceCents:100,currency:'EUR'})};
+   if(path==='/api/generation-quotes')return {id:'quote-1',quality:media.quality,durationSeconds:media.selectedSeconds,billedSeconds:media.selectedSeconds,approvalToken:'a'.repeat(43),idempotencyKey:'intent-1',...(swap?{transferPolicy:'fal-temporary-links-v1'}:{}),...(owner?{funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:840000}:{priceCents:500,currency:'EUR'})};
    if(path==='/api/payments/balance')return {mode:'live',currency:'EUR',balance:500};
    if(path==='/api/generations')return submit?submit():{id:'job-1',state:'queued'};
    if(path==='/api/generation-intents/intent-1/reconcile')return reconcile?reconcile():{id:'job-1',state:'queued'};
@@ -40,7 +41,7 @@ function fixture({owner=false,recast=false,submit,status,reconcile,draft,storage
  w.rigRequest=request;w.eval(source);
  const hide=()=>{visibility='hidden';w.dispatchEvent(new w.PageTransitionEvent('pagehide',{persisted:true}));d.dispatchEvent(new w.Event('visibilitychange'));};
  const show=()=>{visibility='visible';w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));d.dispatchEvent(new w.Event('visibilitychange'));};
- const quote=async()=>{d.dispatchEvent(new w.Event('rig-prepared-ready'));await settle(()=>el('uploadDialog').open);el('confirmUpload').click();await settle(()=>!el('confirmGeneration').hidden&&!el('confirmGeneration').disabled);};
+ const quote=async()=>{d.dispatchEvent(new w.Event('rig-prepared-ready'));await settle(()=>!el('confirmGeneration').hidden&&!el('confirmGeneration').disabled);};
  return {dom,w,d,el,calls,events,storage,media,hide,show,quote,posts:()=>calls.filter(([path])=>path==='/api/generations').length,changeAccount(){active=false;w.rigGenerationDispose();w.rigRequest=async()=>{throw Error('Different account');};},close(){w.rigGenerationDispose();dom.window.close();}};
 }
 test('an interrupted owner proof is never submitted late; only a new explicit confirmation can start one video',async()=>{
@@ -74,14 +75,14 @@ test('an uncertain first POST is reconciled only after it settles, without anoth
  finally{f.close();}
 });
 
-test('an unpaid Recast quote restores its exact portrait preview after suspension without requesting proof or submitting',async()=>{
- const f=fixture({owner:true,recast:true});let proofs=0;f.w.rigOwnerVerification.prepare=async()=>{proofs++;return {proof:'unexpected'};};
- try{await f.quote();assert.equal(f.el('quotePortraitPreview').hidden,false);f.hide();assert.equal(f.el('quotePortraitImage').getAttribute('src'),null);f.show();assert.equal(f.el('quotePortraitPreview').hidden,false);assert.match(f.el('quotePortraitImage').src,/^blob:/);assert.equal(f.el('confirmGeneration').hidden,false);assert.equal(proofs,0);assert.equal(f.posts(),0);}
+test('an unpaid video-swap quote is offered again after suspension without requesting proof or submitting',async()=>{
+ const f=fixture({owner:true,swap:true});let proofs=0;f.w.rigOwnerVerification.prepare=async()=>{proofs++;return {proof:'unexpected'};};
+ try{await f.quote();f.hide();f.show();assert.equal(f.el('quoteDialog').open,true);assert.equal(f.el('confirmGeneration').hidden,false);assert.equal(f.el('quoteTitle').textContent,'In de video');assert.equal(proofs,0);assert.equal(f.posts(),0);}
  finally{f.close();}
 });
 
-test('changed media cannot restore the old unpaid Recast quote after suspension',async()=>{
- const f=fixture({owner:true,recast:true});try{await f.quote();f.hide();f.w.rigPreparedMedia=()=>({...f.media,prompt:'Nieuwe selectie.'});f.show();assert.equal(f.el('confirmGeneration').hidden,true);assert.equal(f.el('quotePortraitPreview').hidden,true);assert.equal(f.posts(),0);assert.match(f.el('quoteMessage').textContent,/gewijzigd.*prijs opnieuw/);}finally{f.close();}
+test('changed media cannot restore the old unpaid quote after suspension',async()=>{
+ const f=fixture({owner:true,swap:true});try{await f.quote();f.hide();f.w.rigPreparedMedia=()=>({...f.media});f.show();assert.equal(f.el('confirmGeneration').hidden,true);assert.equal(f.posts(),0);assert.match(f.el('quoteMessage').textContent,/gewijzigd.*Maak mijn video/);}finally{f.close();}
 });
 
 for(const outcome of ['canceled','subject_rejected','generation_capacity'])test(`definitive ${outcome} leaves processing through the not-started event rather than inventing a failed paid job`,async()=>{
@@ -105,7 +106,7 @@ for(const state of ['failed','completed'])test(`a temporary status outage recove
    await settle(()=>f.events.some(([event])=>event===state));
    assert.deepEqual(delays,[5000]);assert.equal(reads,2);assert.equal(f.posts(),1);
    assert.equal(f.storage.has('rig-generation-job'),false);
-   if(state==='failed')assert.match(f.el('quoteMessage').textContent,/^De videodienst wees de invoer af.*tegoed is teruggezet/);
+   if(state==='failed')assert.match(f.el('quoteMessage').textContent,/^De videodienst wees de invoer af.*Je krijgt je video terug/);
    else assert.equal(f.el('resultVideo').getAttribute('src'),'blob:owned-result');
  }finally{f.close();}
 });
@@ -118,7 +119,7 @@ test('a shortened result shows the duration refusal and the confirmed refund wit
    await f.quote();f.el('confirmGeneration').click();
    await settle(()=>f.events.some(([event])=>event==='failed'));
    assert.ok(f.el('quoteMessage').textContent.includes(reason.nl));
-   assert.match(f.el('quoteMessage').textContent,/tegoed is teruggezet/);
+   assert.match(f.el('quoteMessage').textContent,/Je krijgt je video terug/);
    assert.equal(f.el('resultVideo').getAttribute('src'),null);
    assert.equal(f.posts(),1);
  }finally{f.close();}
@@ -138,8 +139,8 @@ test('a sustained status outage backs off, keeps the job and allows a manual rec
  }finally{f.close();}
 });
 
-test('suspending the last completed-draft read retains the exact job handle until a resumed completed event is published',async()=>{
- const held=deferred();let draftReads=0;const f=fixture({draft:()=>++draftReads===1?held.promise:{available:false,reason:'missing'}});
- try{await f.quote();f.el('confirmGeneration').click();await settle(()=>draftReads===1);assert.equal(f.storage.get('rig-generation-job'),'job-1','a downloaded result alone must not discard recovery before all reads finish');f.hide();f.show();await settle(()=>f.events.some(([name])=>name==='completed'));assert.equal(f.posts(),1);assert.equal(f.calls.filter(([path])=>path==='/api/generations/job-1').length,2);assert.equal(f.events.filter(([name])=>name==='completed').length,1);assert.equal(f.storage.has('rig-generation-job'),false);held.resolve({available:false,reason:'missing'});await new Promise(resolve=>setTimeout(resolve,5));assert.equal(f.events.filter(([name])=>name==='completed').length,1);}
+test('suspending while the finished video opens retains the exact job handle until a resumed completed event is published',async()=>{
+ const held=deferred();let opens=0;const f=fixture();f.w.rigOpenVideo=()=>++opens===1?held.promise:Promise.resolve('blob:owned-result');
+ try{await f.quote();f.el('confirmGeneration').click();await settle(()=>opens===1);assert.equal(f.storage.get('rig-generation-job'),'job-1','an unopened result must not discard recovery');f.hide();f.show();await new Promise(resolve=>setTimeout(resolve,5));assert.equal(f.events.some(([name])=>name==='completed'),false);assert.equal(f.storage.get('rig-generation-job'),'job-1');held.resolve('blob:late');await settle(()=>f.events.some(([name])=>name==='completed'));assert.equal(f.posts(),1);assert.equal(f.calls.filter(([path])=>path==='/api/generations/job-1').length,2);assert.equal(f.storage.has('rig-generation-job'),false);assert.equal(f.el('resultVideo').getAttribute('src'),'blob:owned-result','the abandoned late result is never shown');assert.equal(f.events.filter(([name])=>name==='completed').length,1);}
  finally{f.close();}
 });

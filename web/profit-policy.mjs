@@ -3,6 +3,7 @@ import {PROMPT_EDIT} from './prompt-edit-contract.mjs';
 // Server-only budget estimates. These are conservative planning assumptions,
 // never a provider invoice, actual FX transaction, or a customer-visible price.
 import {RECAST_QUALITY,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-contract.mjs';
+import {FIXED_PRODUCTS,isFixedQuality} from './fixed-products.mjs';
 const whole=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
 const VERSION=/^[A-Za-z0-9_.-]{1,64}$/;
 const fields=Object.freeze({
@@ -52,6 +53,19 @@ export function retailPriceCents(policy,{quality,billedSeconds,rateCents,provide
  price=Math.max(price,up(BigInt(fixed)*10000n,BigInt(room)));
  for(;price<=maxPriceCents;price++)if(profitable(createProfitSnapshot({policy,fundingKind,retailPriceCents:price,providerEstimateUsdMicros})))return price;
  throw new RetailPriceLimitError('Profitable price exceeds cap');
+}
+// Fixed products are sold at exactly their flat price. The margin guard may
+// only refuse such a quote; it never raises the price above the flat amount.
+export function flatRetailPriceCents(policy,{quality,priceCents,providerEstimateUsdMicros,fundingKind='credits',maxPriceCents=1200}={}){
+ profitPolicyRow(policy);
+ if(!isFixedQuality(quality))throw Error('Invalid retail price');
+ const price=FIXED_PRODUCTS[quality].priceCents;
+ if(priceCents!==undefined&&priceCents!==price)throw Error('Invalid retail price');
+ if(!whole(maxPriceCents,1,1200))throw Error('Invalid retail price cap');
+ if(!['credits','owner-provider'].includes(fundingKind)||!whole(providerEstimateUsdMicros,1,6000000))throw Error('Invalid cost estimate');
+ if(price>maxPriceCents)throw new RetailPriceLimitError('Retail price exceeds cap');
+ if(!profitable(createProfitSnapshot({policy,fundingKind,retailPriceCents:price,providerEstimateUsdMicros})))throw new RetailPriceLimitError('Flat price is not profitable');
+ return price;
 }
 function up(numerator,denominator){
  const result=(BigInt(numerator)+BigInt(denominator)-1n)/BigInt(denominator);

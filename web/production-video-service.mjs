@@ -9,7 +9,8 @@ import {createDurableMediaLease} from './durable-media-lease.mjs';
 import {getFalPricePreflight,recastPricePerSecond} from './price-preflight.mjs';
 import {RECAST_QUALITY,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-contract.mjs';
 import {d1Limit} from './router.mjs';
-import {loadProfitPolicy,retailPriceCents,RetailPriceLimitError,createProfitSnapshot,profitable} from './profit-policy.mjs';
+import {loadProfitPolicy,retailPriceCents,flatRetailPriceCents,RetailPriceLimitError,createProfitSnapshot,profitable} from './profit-policy.mjs';
+import {FIXED_PRODUCTS,FIXED_QUALITIES,VIDEO_SWAP,isFixedQuality,fixedDurationAllowed} from './fixed-products.mjs';
 import {createPreparationBudget,consumePreparationReservation,preparationRequestBytes,preparationDeniedResponse} from './preparation-budget.mjs';
 import {createWorkflowRuntime} from './workflow-runtime.mjs';
 import {createWorkflowHttp} from './workflow-http.mjs';
@@ -19,6 +20,8 @@ const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const reply=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 const unavailable=()=>reply({error:'Videogeneratie is tijdelijk niet beschikbaar.'},503);
 const editEnabled=env=>env.RIG_EDIT_ENABLED==='yes'&&/^[1-9][0-9]*$/.test(env.RIG_PRICE_EDIT||'')&&Number.isSafeInteger(+env.RIG_PRICE_EDIT)&&+env.RIG_PRICE_EDIT<=250;
+// Photo products use the always-on motion endpoints; the swap needs the O3 edit switch.
+const fixedEnabled=(env,quality)=>isFixedQuality(quality)&&(quality!==VIDEO_SWAP||editEnabled(env));
 const recastEnabled=env=>env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes'&&typeof env.RIG_PRICE_RECAST==='string'&&/^[1-9][0-9]*$/.test(env.RIG_PRICE_RECAST)&&Number.isSafeInteger(+env.RIG_PRICE_RECAST)&&+env.RIG_PRICE_RECAST<=250;
 
 export async function createProductionVideoService(env,{trustedUserId,lease,providerFetch=fetch,gatewayFetch=fetch,priceFetch,productionContext,preparationReservation,cleanupPriceFetch,workflowAdapterFactory}={}){
@@ -53,13 +56,18 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
     const promptClient=pairClient||url.pathname+url.search===PROMPT_EDIT_CONFIG_PATH;
     if(req.method!=='GET'||(url.search&&!promptClient))return reply({error:'Aanvraag geweigerd.'},400);
     const invitationLimits=await invitationRenderLimits(mapped.DB,trustedUserId);
-    return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(pairClient&&!invitationLimits&&referencePairEnabled(mapped)?[REFERENCE_PAIR]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[])],...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
+    // Only the current web clients (which already ask for a modern config) see
+    // the fixed products; legacy, Android and connector clients are unchanged.
+    const fixedClient=promptClient&&!invitationLimits,fixedQualities=FIXED_QUALITIES.filter(quality=>fixedEnabled(mapped,quality));
+    return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(pairClient&&!invitationLimits&&referencePairEnabled(mapped)?[REFERENCE_PAIR]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[]),...(fixedClient?fixedQualities:[])],...(fixedClient&&fixedQualities.length?{fixedProducts:Object.fromEntries(fixedQualities.map(quality=>[quality,{maxDurationSeconds:FIXED_PRODUCTS[quality].maxSeconds,...(funding==='owner-provider'?{}:{priceCents:FIXED_PRODUCTS[quality].priceCents,currency:'EUR'})}]))}:{}),...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
    }
    if(url.pathname==='/api/estimate/fal'){
     if(req.method!=='GET')return reply({error:'Methode niet toegestaan.'},405);
     const p=url.searchParams,quality=p.get('quality'),raw=p.get('duration');
-    if([...p.keys()].some(k=>!['quality','duration'].includes(k))||p.getAll('quality').length!==1||p.getAll('duration').length!==1||!(['standard','pro'].includes(quality)||quality==='edit-standard'&&editEnabled(mapped)||quality===PROMPT_EDIT&&promptEditEnabled(mapped)||quality===RECAST_QUALITY&&recastEnabled(mapped))||!/^(?:[0-9]{1,2})(?:\.[0-9]{1,6})?$/.test(raw||''))return reply({error:'Kies een geldig fragment.'},400);
+    if([...p.keys()].some(k=>!['quality','duration'].includes(k))||p.getAll('quality').length!==1||p.getAll('duration').length!==1||!(['standard','pro'].includes(quality)||quality==='edit-standard'&&editEnabled(mapped)||quality===PROMPT_EDIT&&promptEditEnabled(mapped)||quality===RECAST_QUALITY&&recastEnabled(mapped)||fixedEnabled(mapped,quality))||!/^(?:[0-9]{1,2})(?:\.[0-9]{1,6})?$/.test(raw||''))return reply({error:'Kies een geldig fragment.'},400);
     const recast=quality===RECAST_QUALITY,duration=Number(raw),billedSeconds=Math.ceil(duration),rate=Number(recast?mapped.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT)?mapped.RIG_PRICE_EDIT:quality==='pro'?mapped.RIG_PRICE_PRO:mapped.RIG_PRICE_STANDARD);
+    const fixed=isFixedQuality(quality);
+    if(fixed&&!fixedDurationAllowed(quality,duration))return reply({error:`Kies een fragment van 3 tot ${FIXED_PRODUCTS[quality].maxSeconds} seconden.`,code:'fixed_duration',maxDurationSeconds:FIXED_PRODUCTS[quality].maxSeconds},400);
     if(!Number.isFinite(duration)||duration<(recast?RECAST_MIN_DURATION:3)||duration>(recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30))return reply({error:'Kies een geldig fragment binnen de videolimiet.'},400);
     const policy=await loadProfitPolicy(mapped.DB);
     const invitation=await invitationRenderLimits(mapped.DB,trustedUserId);
@@ -70,8 +78,8 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
     const rateUsdMicrosPerSecond=Math.ceil(providerRate*1e6),usdMicros=rateUsdMicrosPerSecond*billedSeconds;
     if(invitation&&!validInvitationEstimate(quality,duration,rateUsdMicrosPerSecond))return unavailable();
     if(!Number.isSafeInteger(usdMicros)||usdMicros<=0)return unavailable();
-    if(usdMicros>+mapped.RIG_CLOSED_VIDEO_MAX_USD_MICROS)return (recast&&funding==='owner-provider'||quality===PROMPT_EDIT)?reply({error:funding==='owner-provider'?'Dit fragment valt buiten de ingestelde Fal-limiet per video. Kies een korter fragment.':'Dit fragment valt buiten de limiet per video. Kies een korter fragment.',code:'provider_limit_exceeded'},400):unavailable();
-    const cents=retailPriceCents(policy,{quality,billedSeconds,rateCents:rate,providerEstimateUsdMicros:usdMicros,fundingKind:funding,maxPriceCents:+mapped.RIG_CLOSED_VIDEO_MAX_CENTS});
+    if(usdMicros>+mapped.RIG_CLOSED_VIDEO_MAX_USD_MICROS)return (recast&&funding==='owner-provider'||quality===PROMPT_EDIT||fixed)?reply({error:funding==='owner-provider'?'Dit fragment valt buiten de ingestelde Fal-limiet per video. Kies een korter fragment.':'Dit fragment valt buiten de limiet per video. Kies een korter fragment.',code:'provider_limit_exceeded'},400):unavailable();
+    const cents=fixed?flatRetailPriceCents(policy,{quality,priceCents:FIXED_PRODUCTS[quality].priceCents,providerEstimateUsdMicros:usdMicros,fundingKind:funding,maxPriceCents:+mapped.RIG_CLOSED_VIDEO_MAX_CENTS}):retailPriceCents(policy,{quality,billedSeconds,rateCents:rate,providerEstimateUsdMicros:usdMicros,fundingKind:funding,maxPriceCents:+mapped.RIG_CLOSED_VIDEO_MAX_CENTS});
     if(!profitable(createProfitSnapshot({policy,fundingKind:funding,retailPriceCents:cents,providerEstimateUsdMicros:usdMicros})))return unavailable();
     // Provider costs are private business information. Customers receive only
     // their own EUR estimate; the trusted owner retains the direct-Fal view.

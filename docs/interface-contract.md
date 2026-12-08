@@ -6,114 +6,99 @@ moet aan de echte verwerking gekoppeld zijn voordat ze gepubliceerd wordt.
 ## Ontwerpbron en latere correcties
 
 De visuele bron is het oorspronkelijke Claude-artifact **RIG gsm-schetsen**:
-[canvas.json](design-reference/claude-mobile/canvas.json), met vijf mobiele
-schermen van 390 × 844. De bijbehorende HTML-bestanden zijn originele
-referentieschetsen; ze zijn geen productiepagina's of bewijs van werkende
-verwerking. De schermindeling, rustige kaarten, kleuren en korte taal bepalen
-het ontwerp, met een bruikbare responsieve indeling op telefoon en desktop.
+[canvas.json](design-reference/claude-mobile/canvas.json), met mobiele
+schermen van 390 × 844. De bijbehorende HTML-bestanden zijn referentieschetsen,
+geen productiepagina's of bewijs van werkende verwerking. De rustige kaarten,
+kleuren en korte taal bepalen het ontwerp, met een bruikbare responsieve
+indeling op telefoon en desktop.
 
-De expliciete correctie van 12 november 2026 gaat voor op die oorspronkelijke
-schets: **geen voorbeelden of ideeën-tegels**. Neem ook geen schetsclaims over
-zoals proberen zonder account, een proef van drie seconden, voorbeeldprijzen,
-gesimuleerde voortgang, een geschatte wachttijd of de knop om een nepresultaat
-te tonen. De actuele aanmelding, mogelijkheden en resultaten komen uit de app.
+Latere expliciete correcties gaan voor op die schets:
 
-## Vijf afzonderlijke schermen
+- 12 november 2026: **geen voorbeelden of ideeën-tegels**, geen proberen zonder
+  account, geen proef van drie seconden, geen voorbeeldprijzen, gesimuleerde
+  voortgang, geschatte wachttijd of nepresultaat.
+- December 2026, **vaste producten**: één foto + één video, drie vaste
+  producten en een saldo in video's. Het proefje, de prijsberekening per
+  seconde, de vrije A/B-bronnen, `Meer opties` (close-up/hoeken), de
+  opschoonmasker-bediening en het instellingenvenster zijn uit de klantflow
+  verwijderd.
 
-| Scherm | Originele referentie | Werkelijke bediening |
-| --- | --- | --- |
-| Start | [Main.dc.html](design-reference/claude-mobile/Main.dc.html) | Intro met Foto/Video/Resultaat-illustratie; de bestaande hoofdactie begint de flow. Geen voorbeeldtegels, nepvideo of onbevestigde aanmeldclaim. |
-| Foto en video · stap 1 van 3 | [Kies.dc.html](design-reference/claude-mobile/Kies.dc.html) | Bij vrije bewerking kiest de gebruiker bestand A en bestand B. Elk bestand kan een foto of een video zijn. Elke video heeft zijn eigen fragmentkeuze. In oudere modi zijn de eigen foto of een gekozen videoframe en de bewegingsvideo afzonderlijk herkenbaar. `Meer opties` bevat uitsnijden, precieze start/duur, close-up/hoeken en de bestaande instellingen. |
-| Waar? · stap 2 van 3 | [Waar.dc.html](design-reference/claude-mobile/Waar.dc.html) | Bij vrije bewerking controleer je beide bestanden in hun gekozen volgorde. De opdracht in stap 3 bepaalt wat elk ervan bijdraagt. Voor oudere verwerkingsmodi blijven de twee keuzes met previews uit de eigen media beschikbaar: `Op je foto` en `In de video`. Toon alleen wat de server aanbiedt; de beschrijving moet overeenkomen met het gekozen verwerkingscontract. |
-| Maak · stap 3 van 3 | [Maak.dc.html](design-reference/claude-mobile/Maak.dc.html) | De bestaande `briefDialog` als volledig scherm, met omschrijving en de keuze tussen proefje en volledige selectie. `Bekijk de prijs` bereidt de keuze voor; definitieve prijs en betaalde bevestiging blijven in de bestaande vervolgpop-outs. |
-| Klaar | [Klaar.dc.html](design-reference/claude-mobile/Klaar.dc.html) | Echte opdrachtstatus of afspeelbaar resultaat. Bewaren gebruikt het echte bestand; delen verschijnt alleen als de browser het bestand kan delen. Geen verzonnen percentage of resterende tijd. |
+## Vaste producten
 
-In de bron zijn `start`, `files`, `where` en `result` afzonderlijke
-`data-flow-screen`-panelen. Het vijfde scherm is de bestaande `briefDialog`.
-Toon één scherm tegelijk. Teruggaan bewaart de gekozen bestanden en instellingen;
-het verandert het model of de opdracht niet stilzwijgend.
+De producten staan in `web/fixed-products.mjs`; `app.js` houdt dezelfde
+waarden bij (een test bewaakt dat).
 
-De header houdt merk, tegoed, aanmelden/afmelden, eventueel beheer en
-`Mijn video's` bij elkaar. Die laatste naam geeft geen recht op een verzonnen
-videobibliotheek: herstel wat de bestaande opdrachtvoorziening werkelijk biedt.
+| Kwaliteit | Keuze in de app | Kost | Fragment |
+| --- | --- | --- | --- |
+| `photo-standard` | Op je foto · Standaard | 1 video (250 tegoedcent) | 3–9 s |
+| `photo-pro` | Op je foto · Pro | 2 video's (500) | 3–10 s |
+| `video-swap` | In de video | 2 video's (500) | 3–10 s |
 
-## Hoofdactie, prijs en toestemming
+De app leest de producten van `/api/video-config?referencePair=1` (valt terug
+op `?promptEdit=1`). Toon alleen wat de server aanbiedt: zonder `video-swap`
+is `In de video` niet te kiezen, met één fotokwaliteit staat de schuif vast.
+Een server die alleen oudere kwaliteiten (`standard`, `pro`, `edit-standard`,
+`human-recast`, …) aanbiedt, opent geen nieuwe video in de klantflow.
+Uitnodigingstesters krijgen de vaste producten niet; hun bestaande status en
+video's blijven bereikbaar.
 
-Hergebruik de ene vaste `prepare`-actie voor start, verdergaan en het vervolg op
-een proefje. Instellingen staat onder `Meer opties`, niet als los icoon onderaan.
-De omschrijving en verdere keuzes blijven in de bestaande pop-out. Gebruik korte
-gewone taal en dezelfde namen op het hoofdscherm en in pop-outs.
+## Vier schermen
 
-Bij twee vrije bronnen bepaalt de gebruiker ook de lengte van het resultaat, van 3 tot en met 30 seconden. Een gekozen videofragment duurt minimaal 3 seconden. Twee videofragmenten mogen samen maximaal 30 seconden duren. Bij een proefje blijven beide bronnen dezelfde en verkort RIG de uitvoer. Voor de volledige versie haalt RIG een nieuwe prijs op. De offerte houdt rekening met de werkelijke duur van beide voorbereide videobronnen.
+| Scherm | Werkelijke bediening |
+| --- | --- |
+| Start | “Zet je foto in beweging” — “Eén foto + één video = jouw nieuwe video.” Tegels `Kies foto` en `Kies video`, met bijsnijden per bestand. `Maak een typetje` (startfoto) blijft beschikbaar. `Verder` pas als beide bestanden bruikbaar zijn. |
+| Kies · stap 2 van 3 | Keuze `Op je foto` / `In de video` (radiogroep), fragmentkeuze met voorbeeld (min. 3 s, max. per product) en, alleen bij `Op je foto`, de schuif Standaard/Pro met “kost 1 video” of “kost 2 video's”. |
+| Bevestig · stap 3 van 3 | Miniaturen van foto en fragment, keuze, kwaliteit, lengte, “Kost: 1 video” of “Kost: 2 video's”, privacytoestemming en `Maak mijn video`. Is het saldo te laag, dan wordt de hoofdactie `Koop video's` en opent die het koopvenster. |
+| Klaar | Echte opdrachtstatus of afspeelbaar resultaat. `Bewaar video` gebruikt het echte bestand; `Deel` alleen als de browser het bestand kan delen. `Nog eentje` begint een nieuw concept en laat een lopende opdracht niet verdwijnen. |
 
-Bij twee vrije bronnen vergelijkt de server vóór de prijsopgave de modellen die de opdracht, beide voorbereide bestanden en de gevraagde duur ondersteunen. De selectie gebruikt de beschrijving van de gebruiker en gecontroleerde bestandskenmerken. Een vergelijkbaar gepubliceerd testresultaat geeft voorrang aan kwaliteit. Binnen dezelfde geschiktheid beslist de geraamde Fal-prijs voor deze opdracht. Kan de prijs van een van de beste kandidaten niet worden vastgesteld, dan wacht de prijsopgave. Het prijsvenster toont de gekozen modelnaam bij de klantprijs. Een bevestigde offerte houdt dat model vast.
+Eén `data-flow-screen` tegelijk. Teruggaan bewaart bestanden, keuze en
+fragment. Een gewijzigde keuze maakt een eerdere bevestiging ongeldig.
 
-Bij een foto en een video kan de gebruiker vragen de persoon te vervangen of in de scène iets nieuws te laten doen. De server vergelijkt Recast alleen bij een zuivere persoonsvervanging, als het account dit model mag gebruiken. Een nieuwe handeling vraagt een instructiegestuurde bewerking. Voor een ongeschikt bronformaat vallen alleen de betrokken kandidaten af. Als Recast een foto bij hetzelfde fragment de afgelopen 24 uur aantoonbaar heeft afgewezen, slaat RIG dat model over voor die gebruiker. Een latere geslaagde poging met diezelfde bestanden weegt zwaarder. Andere bronbestanden en modellen blijven apart beoordeeld. [Recast](https://fal.ai/models/minimax/h3-max/recast/api) · [Kling 4 Edit](https://fal.ai/models/kling/v4/video-to-video/edit/api)
+## Saldo, koopvenster en prijs
 
-Seedance 2.5 laat directe foto- en videoreferenties met echte menselijke gezichten niet toe. De server vergelijkt de SHA-256 van beide voorbereide bestanden met `RIG_SEEDANCE_REVIEWED_MEDIA_SHA256`, een optionele kommagescheiden lijst van bestanden waarvan de volledige inhoud door de beheerder is gecontroleerd. Een lege lijst sluit Seedance uit. Een ontbrekende of ingetrokken beoordeling laat de andere geschikte modellen beschikbaar. Gebruikers hoeven hierover niets in te vullen. [Voorwaarden van BytePlus](https://docs.byteplus.com/en/docs/ModelArk/seedance-2-5)
+- De header toont het saldo als hele video's: `floor(balanceCents / 250)`,
+  “1 video” of “N video's”. Een tik opent het koopvenster.
+- Het koopvenster (`creditsDialog`, onderaan op telefoon) toont pakketten als
+  “2 video's · € 5,00” (video's = credits / 250), betaalt via de bestaande
+  Mollie-route en vermeldt: “Mislukt de video door ons, dan krijg je je video
+  terug.”
+- In de flow staat nergens een europrijs of prijs per seconde. De server maakt
+  nog steeds een vaste quote; `Maak mijn video` bereidt de media voor, haalt
+  die quote op en toont “Kost: N video's. Je hebt nog M video's. …”. Pas
+  `Start mijn video` (met passkey voor tegoedaccounts) start de betaalde
+  opdracht.
+- Het eigen fal-account van de eigenaar ziet “Kost: je eigen fal-account” en
+  een Fal-raming in USD; geen RIG-saldo of Mollie.
 
-Als de gebruiker uitdrukkelijk om een volledig stille video vraagt (bijvoorbeeld “zonder geluid”), kan RIG een algemene opdracht met twee foto's en vergelijkbare beeldverhoudingen ook met Kling O3 Pro uitvoeren als Seedance afvalt. Dit model gebruikt beide foto's in de gekozen volgorde en ondersteunt een resultaat van 3 tot 15 seconden. RIG controleert de catalogusprijs en berekent de raming met het gepubliceerde tarief voor uitgeschakelde audio. [Model en tarieven op Fal](https://fal.ai/models/fal-ai/kling-video/o3/pro/reference-to-video)
+## Aanvraag en fouten
 
-Een proefkeuzekaart start niets. De actuele duur komt uit het modelcontract:
-vijf seconden voor Motion/Edit en zes voor de Recast-kandidaat, zolang een
-proefje korter is dan de volledige selectie en in de bron past. De prijs op de
-keuzekaart is een opgehaalde raming, geen bindende toezegging. Bij opschonen kan
-die pas na maskercontrole beschikbaar zijn. Een ontbrekende prijs krijgt geen
-verzonnen bedrag of belofte dat het gratis is.
+- Foto-producten sturen de vaste bewegingsopdracht, `steadyCamera:false`,
+  `faceId:null`, `angleIds:[]`.
+- `video-swap` stuurt een lege `prompt` en
+  `transferPolicy:'fal-temporary-links-v1'`; de start bevat
+  `transferConsent`. Een quote zonder die policy kan niet worden bevestigd.
+- `In de video` vraagt een video van minstens 720 × 720 pixels en 23–60
+  beelden per seconde (browsercontrole waar mogelijk; de server controleert
+  opnieuw). De foto moet 340–3850 px zijn met beeldverhouding 0,4–2,5; anders
+  volgt een duidelijke melding om bij te snijden.
+- `generation_capacity` (409) en `provider_limit_exceeded` (400): “Deze video
+  kan nu niet gemaakt worden. Kies een korter fragment of probeer later
+  opnieuw.” `fixed_duration` toont de uitleg van de server.
+- Onvoldoende tegoed sluit de quote en opent het koopvenster.
 
-De uiteindelijke quote bindt de daadwerkelijk voorbereide media, het model,
-de opties en het bedrag. Alleen de bestaande expliciete generatiebevestiging
-mag de betaalde opdracht starten. Account-, tegoed-, toestemmings- en
-apparaatcontroles blijven van toepassing. Interne Fal-kosten en voorstellen
-voor de verkoopprijs horen niet in de klantweergave; het eigen Fal-account
-van de eigenaar heeft een afzonderlijke kostweergave. Onderaan blijft ruimte
-voor echte status- en foutmeldingen, zonder een tweede prijsblok.
+## Behouden onderdelen
 
-## Proefje vervolgen en resultaat
-
-Na een voltooid proefje staat het afspeelbare resultaat centraal. Bewaren is
-een bestandsactie. `Volledige versie maken` hergebruikt de bestaande
-`prepare`-actie als rustige tekstlink; voeg geen tweede generatieknop bij het
-resultaat toe. Het vervolg opent dezelfde stap 3/3 met de bewaarde volledige
-selectie en doorloopt opnieuw voorbereiding, prijs en expliciete bevestiging.
-Het proefje en de volledige video zijn afzonderlijk betaald. Bekijken,
-bewaren, delen of een plan kiezen start geen nieuwe betaalde generatie.
-
-Alleen een bij het resultaat passend bewaard proefconcept mag dit volledige
-proefvervolg aanbieden. Een onbekende eerdere video wordt niet als proefje
-voorgesteld. Die krijgt via dezelfde hoofdactie `Verder met deze video`: vraag
-gericht de oorspronkelijke bestanden en de gewenste lengte, sla het
-startscherm over en toon daarna de volledige keuze met een nieuwe prijs.
-Verzin daarbij geen oorspronkelijke duur, prompt of referenties.
-Een nieuwe selectie blijft leidend; een oud resultaat mag die niet vervangen.
-Een nieuw proefje bewaart vóór de betaalde bevestiging ook het volledige
-gekozen, genormaliseerde fragment met het hoofdbeeld en de gebruikte referenties
-in de bestaande privéopslag. Bewaar nooit de volledige ruwe telefoonopname om
-een kort gekozen fragment te vervolgen. Bind het bewaarde concept onveranderlijk
-aan de eigen proefquote; alleen de eigenaar van het bijbehorende voltooide
-proefje kan het openen. Ook na verversen of via `Mijn video's` gaat
-`Volledige versie maken` rechtstreeks naar stap 3/3, met dezelfde media,
-omschrijving en opties. Een verse volledige quote, toestemming en bevestiging
-blijven verplicht. Een masker voor een proefje wordt nooit voor een langere
-video hergebruikt: controleer een nieuw masker voor dat volledige fragment.
-Een oud proefje waarvoor de langere bron nooit is bewaard kan ontbrekende
-beelden niet terughalen; leg dat eerlijk uit zonder een nieuw proefje te starten.
-`Nog eentje` begint bewust een nieuw concept en mag een
-lopende of onzekere opdracht niet laten verdwijnen.
-
-Bewaar alleen de begrensde proefinstellingen per aangemeld account, maximaal
-24 uur, zodat een nieuw tabblad hetzelfde proefje kan vervolgen. Foto-, video-
-en referentiebytes, bestandstoegangslinks en aanmeldgegevens horen niet in die
-browseropslag. De aanvullende bronmedia blijven maximaal 24 uur in de bestaande
-privé-invoeropslag; een verlopen of ontbrekende bron geeft een gerichte melding.
-Afmelden wist het eigen lokaal bewaarde proefconcept. Geschiedenis bekijken
-controleert uitsluitend bestaande opdrachten en start geen betaalde vervolgstap.
+Aanmelden, account, `Mijn video's`, betalingen en herstel van open betalingen,
+eigenaarsbeheer, startfoto, juridische links, privacy en account verwijderen.
+Opdrachten die vóór deze flow zijn gestart (ook `rig-workflow-v2`) kunnen nog
+worden gevolgd en afgerond; er komt geen nieuwe opschoonbediening bij.
 
 ## Controle voor publicatie
 
-Controleer de echte bediening achter iedere zichtbare keuze, inclusief terug,
-fragmentkeuze, referenties, prijs, toestemming, opdrachtstatus en proefvervolg.
-Bekijk telefoon en desktop. Houd implementatie, lokale providerfixtures,
-publicatie en acceptatie van echte betaalde uitvoer afzonderlijk bij. Een knop,
-geslaagde codecontrole of gesimuleerd resultaat bewijst geen geslaagde
-Fal-bewerking.
+Controleer de echte bediening achter iedere zichtbare keuze: bestanden,
+bijsnijden, terug, fragmentkeuze, kwaliteit, saldo, koopvenster, toestemming,
+opdrachtstatus en resultaat. Bekijk telefoon en desktop (`npm run preview:ui`
+in `web/` geeft een lokale nep-backend op http://localhost:8788). Houd
+implementatie, lokale fixtures, publicatie en acceptatie van echte betaalde
+uitvoer afzonderlijk bij. Een knop, geslaagde codecontrole of gesimuleerd
+resultaat bewijst geen geslaagde Fal-bewerking.

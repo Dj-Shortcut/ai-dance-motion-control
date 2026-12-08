@@ -25,7 +25,7 @@ async function screen({enabled=true,mode='live',funding='credits',native=true,pe
   if(path==='/api/payments/create')return createReply({body:JSON.parse(init.body),storage});
   throw Error('Unexpected payment UI request '+path);
  };
- w.eval(script);await wait(()=>funding==='owner-provider'?el('creditsButton').textContent==='Eigen fal-account':el('creditsButton').textContent.includes('5,00'));el('creditsButton').click();await wait(()=>el('creditsDialog').open);await new Promise(resolve=>setImmediate(resolve));
+ w.eval(script);await wait(()=>funding==='owner-provider'?el('creditsButton').textContent==='Eigen fal-account':el('creditsButton').textContent.includes("2 video's"));el('creditsButton').click();await wait(()=>el('creditsDialog').open);await new Promise(resolve=>setImmediate(resolve));
  return {dom,w,d,el,calls,redirects,downloads,storage,stop:()=>{active=false;w.rigPaymentsDispose();},close:()=>w.close()};
 }
 async function buy(f){await wait(()=>f.d.querySelector('.package-button')?.disabled===false);f.d.querySelector('.package-button').click();await wait(()=>f.calls.some(([path])=>path==='/api/payments/create'));}

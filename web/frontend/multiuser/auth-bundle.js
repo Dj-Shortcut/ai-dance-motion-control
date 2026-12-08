@@ -21341,12 +21341,13 @@ ${suffix}`;
 
   // frontend/multiuser/video-capability.mjs
   var refreshes = /* @__PURE__ */ new WeakMap();
+  var FIXED_QUALITIES = ["photo-standard", "photo-pro", "video-swap"];
+  var LEGACY_QUALITIES = ["standard", "pro", "edit-standard", "human-recast", "prompt-edit", "reference-pair"];
   async function enableVideoIfAvailable({ binding, window: window2, document: document2, loadScript }) {
     const unavailable = () => {
-      const changed = window2.rigVideoInvitationLimits != null || window2.rigVideoCleanup != null || window2.rigVideoEnabled === true || Array.isArray(window2.rigVideoQualities) && window2.rigVideoQualities.some((q) => q === "edit-standard" || q === "human-recast");
+      const changed = window2.rigVideoInvitationLimits != null || window2.rigVideoEnabled === true || Array.isArray(window2.rigVideoQualities) && window2.rigVideoQualities.length > 0;
       window2.rigVideoEnabled = false;
       window2.rigVideoQualities = [];
-      window2.rigVideoCleanup = null;
       window2.rigVideoInvitationLimits = null;
       window2.rigVideoAvailabilityMessage = null;
       if (changed && binding.isActive()) document2.dispatchEvent(new window2.Event("rig-video-availability"));
@@ -21368,7 +21369,7 @@ ${suffix}`;
     };
     try {
       if (!binding.isActive()) return unavailable();
-      if (window2.rigRequirePromptEdit === true) await loadGenerationUi();
+      if (window2.rigNativeSite === true) await loadGenerationUi();
       let response = await binding.request("/api/video-config?referencePair=1", { cache: "no-store" });
       if (binding.isActive() && [400, 404].includes(response.status)) response = await binding.request("/api/video-config?promptEdit=1", { cache: "no-store" });
       if (!binding.isActive() || !response.ok) return unavailable();
@@ -21381,7 +21382,7 @@ ${suffix}`;
       }
       if (!binding.isActive() || config?.enabled !== true) return unavailable();
       const qualities = config.qualities === void 0 ? ["standard", "pro"] : config.qualities;
-      if (!Array.isArray(qualities) || !qualities.length || qualities.some((value) => !["standard", "pro", "edit-standard", "human-recast", "prompt-edit", "reference-pair"].includes(value)) || new Set(qualities).size !== qualities.length) return unavailable();
+      if (!Array.isArray(qualities) || !qualities.length || qualities.some((value) => !FIXED_QUALITIES.includes(value) && !LEGACY_QUALITIES.includes(value)) || new Set(qualities).size !== qualities.length) return unavailable();
       if (qualities.includes("human-recast") && config.funding !== "owner-provider") return unavailable();
       if (config.funding === "credits" && (config.mode !== "live" || config.currency !== "EUR")) return unavailable();
       if (config.funding === "owner-provider" && (config.mode !== "live" || config.providerCurrency !== "USD")) return unavailable();
@@ -21391,14 +21392,12 @@ ${suffix}`;
       window2.rigVideoFunding = ["credits", "sponsored", "owner-provider", "owner"].includes(config.funding) ? config.funding : null;
       window2.rigVideoMode = ["credits", "owner-provider"].includes(config.funding) ? "live" : "test";
       window2.rigVideoQualities = [...qualities];
-      const cleanup = config.cleanup;
-      window2.rigVideoCleanup = config.funding === "owner-provider" && qualities.includes("human-recast") && cleanup?.enabled === true && cleanup.version === "owner-cleanup-v1" && cleanup.quality === "human-recast" && cleanup.maxDurationSeconds === 15 ? Object.freeze({ enabled: true, version: "owner-cleanup-v1", quality: "human-recast", maxDurationSeconds: 15 }) : null;
       window2.rigVideoUnavailableReason = invitation2?.remainingAttempts === 0 ? "invitation_limit" : null;
       await loadGenerationUi();
       if (!binding.isActive()) return unavailable();
-      window2.rigVideoEnabled = invitation2?.remainingAttempts !== 0;
+      window2.rigVideoEnabled = invitation2?.remainingAttempts !== 0 && qualities.some((q) => FIXED_QUALITIES.includes(q));
       window2.rigVideoAvailabilityMessage = invitation2 ? invitation2.remainingAttempts === 0 ? "Je 2 videopogingen zijn gebruikt. Je bestaande video\u2019s blijven beschikbaar." : `\u20AC5 RIG-tegoed \xB7 nog ${invitation2.remainingAttempts} ${invitation2.remainingAttempts === 1 ? "videopoging" : "videopogingen"} van maximaal ${qualities.includes("prompt-edit") ? invitation2.promptEditMaxDurationSeconds : invitation2.maxDurationSeconds} seconden. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.` : null;
-      document2.getElementById("videoAvailabilityNote").textContent = window2.rigVideoAvailabilityMessage ?? (window2.rigVideoFunding === "owner-provider" ? "Je gebruikt je eigen fal-account. Je ziet de Fal-raming v\xF3\xF3r je bevestigt." : window2.rigVideoFunding === "credits" ? "Je ziet de prijs v\xF3\xF3r je bevestigt. Je betaalt met je RIG-tegoed." : window2.rigVideoFunding === "sponsored" ? "Je testvideo\u2019s worden betaald uit je gratis testtegoed." : window2.rigVideoFunding === "owner" ? "Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed." : "Je ziet de prijs v\xF3\xF3r je een video maakt.");
+      document2.getElementById("videoAvailabilityNote").textContent = window2.rigVideoAvailabilityMessage ?? (window2.rigVideoFunding === "owner-provider" ? "Je gebruikt je eigen fal-account. Je ziet de Fal-raming v\xF3\xF3r je bevestigt." : window2.rigVideoFunding === "credits" ? "Je betaalt met je video\u2019s." : window2.rigVideoFunding === "sponsored" ? "Je testvideo\u2019s zijn gratis." : window2.rigVideoFunding === "owner" ? "Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed." : "Je betaalt met je video\u2019s.");
       window2.rigRefreshVideoCapabilities = () => {
         if (!binding.isActive()) return Promise.resolve(false);
         if (refreshes.has(binding)) return refreshes.get(binding);

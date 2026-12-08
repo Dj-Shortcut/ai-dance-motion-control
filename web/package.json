@@ -6,6 +6,7 @@
     "check:syntax": "node scripts/check-syntax.mjs",
     "build": "node build-rig-sites.mjs",
     "fixtures": "node scripts/generate-fixtures.mjs",
+    "preview:ui": "node scripts/preview-multiuser.mjs",
     "test": "npm run test:unit && npm run test:workerd && npm run test:media",
     "test:unit": "node scripts/test.mjs unit",
     "test:workerd": "node scripts/test.mjs workerd",

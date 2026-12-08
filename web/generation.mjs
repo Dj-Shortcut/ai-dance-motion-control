@@ -12,6 +12,7 @@ import {validateInlineInput,INLINE_REQUEST_MAX_BYTES} from './rig-inline-inputs.
 import {RECAST_QUALITY,RECAST_MODEL,RECAST_QUEUE_FAMILY,RECAST_PROVIDER_CONTRACT,RECAST_SETTINGS,validRecastSettings,validRecastVideo} from './recast-contract.mjs';
 import {invitationRenderContract,validInvitationRenderContract,checkInvitationRate} from './invitation-render-budget.mjs';
 import {InvalidResultMp4Error} from './result-mp4-inspect.mjs';
+import {FIXED_PRODUCTS,PHOTO_STANDARD,PHOTO_PRO,VIDEO_SWAP,isFixedQuality,fixedDurationAllowed} from './fixed-products.mjs';
 // RIG generation module. External adapters must satisfy README contract.
 // All prices are configured by the operator in integer eurocents; no defaults.
 const ID = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -22,7 +23,10 @@ const CAMERA_PROMPT = 'Single continuous wide full-body shot. The tripod camera 
 // Ask for clean output in the existing generation, without a separate paid
 // cleanup job. This does not modify source files or guarantee text removal.
 const TEXT_CLEANUP_PROMPT = 'Remove all visible text, letters, captions, subtitles, app interfaces, logos and overlays. Restore the scene beneath, preserving the subject, movement, camera and audio. ';
-const MODEL = Object.freeze({ standard: 'fal-ai/kling-video/v3/standard/motion-control', pro: 'fal-ai/kling-video/v3/pro/motion-control', 'edit-standard':'fal-ai/kling-video/o3/standard/video-to-video/edit',[RECAST_QUALITY]:RECAST_MODEL,[PROMPT_EDIT]:PROMPT_EDIT_MODEL });
+const MODEL = Object.freeze({ standard: 'fal-ai/kling-video/v3/standard/motion-control', pro: 'fal-ai/kling-video/v3/pro/motion-control', 'edit-standard':'fal-ai/kling-video/o3/standard/video-to-video/edit',[RECAST_QUALITY]:RECAST_MODEL,[PROMPT_EDIT]:PROMPT_EDIT_MODEL,
+  [PHOTO_STANDARD]:FIXED_PRODUCTS[PHOTO_STANDARD].model,[PHOTO_PRO]:FIXED_PRODUCTS[PHOTO_PRO].model,[VIDEO_SWAP]:FIXED_PRODUCTS[VIDEO_SWAP].model });
+// Photo products use the motion-control payload; the video swap is the O3 identity edit.
+const MOTION_QUALITIES=['standard','pro',PHOTO_STANDARD,PHOTO_PRO];
 const O3_IDENTITY_CONTRACT='o3-identity-only-v1';
 // This transfer changes who can read Fal's temporary copies. It is opt-in per
 // quoted O3 edit, never inferred from the user, model default or runtime owner.
@@ -43,16 +47,23 @@ function validTemporaryAsset(x,kind,ref) {
   try{const u=new URL(x.url);return u.href===u.origin+u.pathname;}catch{return false;}
 }
 function validPrepared(x,kind,id) { return !!x && x.verified===true && x.kind===kind && x.id===id && /^[a-f0-9]{64}$/.test(x.sha256??''); }
-function configuredRate(s,quality) { return quality===RECAST_QUALITY?s.pricing.recast:quality==='edit-standard'?s.pricing.editStandard:s.pricing[quality]; }
-function qualityEnabled(s,quality) { const rate=configuredRate(s,quality);return Number.isSafeInteger(rate)&&rate>0; }
+// Fixed products carry a flat price (s.pricing.fixed), never a per-second rate.
+function fixedPrice(s,quality) { const cents=s.pricing.fixed?.[quality];return isFixedQuality(quality)&&cents===FIXED_PRODUCTS[quality].priceCents?cents:null; }
+function configuredRate(s,quality) { return isFixedQuality(quality)?null:quality===RECAST_QUALITY?s.pricing.recast:quality==='edit-standard'?s.pricing.editStandard:s.pricing[quality]; }
+function qualityEnabled(s,quality) { if(isFixedQuality(quality))return fixedPrice(s,quality)!==null; const rate=configuredRate(s,quality);return Number.isSafeInteger(rate)&&rate>0; }
 function validEditVideo(video) { return video.durationVerified===true&&Number.isFinite(video.durationSeconds)&&video.durationSeconds>=3&&video.durationSeconds<=15&&Number.isSafeInteger(video.width)&&video.width>=720&&video.width<=3840&&Number.isSafeInteger(video.height)&&video.height>=720&&video.height<=3840&&Number.isFinite(video.fps)&&video.fps>=23&&video.fps<=60; }
 const inlineFiveSeconds=duration=>Number.isFinite(duration)&&duration>=4.9&&duration<=5;
 function editPrompt(prompt,hasIdentity=false) { return `Edit @Video1 using the subject shown in @Image1 as the replacement subject. Keep the original camera framing, camera movement and scene timing. ${hasIdentity?'Use @Element1 for the replacement subject identity and its appearance from different angles. ':''}${TEXT_CLEANUP_PROMPT}${prompt}`; }
 function identityEditPrompt(prompt) { return `Edit @Video1 in place. Replace only the main subject's appearance with @Element1. @Video1 alone defines the scene, background, shot size, camera, body and facial motion, and timing. Keep its original audio. The identity photos define appearance only; never copy their room, pose or framing. ${TEXT_CLEANUP_PROMPT}${prompt}`; }
+// Kling v2.6 Pro motion control: same limits as the reference-pair adapter.
+function photoStandardMedia(image,video){ const dim=n=>Number.isSafeInteger(n)&&n>=340&&n<=3850;return dim(image.width)&&dim(image.height)&&image.width/image.height>=0.4&&image.width/image.height<=2.5&&dim(video.width)&&dim(video.height); }
+const VIDEO_SWAP_PROMPT=identityEditPrompt('').trim();
 function generationPrompt(data){
  if(data.quality===REFERENCE_PAIR)return data.prompt;
  if(data.quality===PROMPT_EDIT)return promptEditInstruction(data.prompt);
  if(data.quality===RECAST_QUALITY)return data.prompt;
+
+ if(data.quality===VIDEO_SWAP)return VIDEO_SWAP_PROMPT;
  if(data.quality==='edit-standard')return data.transferPolicy===TEMPORARY_FAL_LINKS?identityEditPrompt(data.prompt):editPrompt(data.prompt,Boolean(data.faceId));
  const prefix=(data.steadyCamera?CAMERA_PROMPT:'')+TEXT_CLEANUP_PROMPT+(data.faceId?'The replacement subject is @Element1. ':'');
  // Every permitted1900-unit user description fits with the fixed prefixes,
@@ -110,15 +121,19 @@ function inputData(o) {
        Object.keys(x).some(k=>k!=='id'&&k!=='kind'))||sources[0].id===sources[1].id)return null;
     return {quality:REFERENCE_PAIR,sources:sources.map(({id,kind})=>({id,kind})),prompt,durationSeconds,transferPolicy};
   }
-  const { imageId, videoId, faceId=null, angleIds=[], quality, prompt='', keepSound=true, steadyCamera=!['edit-standard',RECAST_QUALITY,PROMPT_EDIT].includes(quality), transferPolicy }=o;
+  const { imageId, videoId, faceId=null, angleIds=[], quality, prompt='', keepSound=true, steadyCamera=!['edit-standard',VIDEO_SWAP,RECAST_QUALITY,PROMPT_EDIT].includes(quality), transferPolicy }=o;
   if (!ID.test(imageId??'') || !ID.test(videoId??'') || !Object.hasOwn(MODEL, quality) || typeof prompt!=='string' || prompt.length>1900 || typeof keepSound!=='boolean' || typeof steadyCamera!=='boolean' || !(faceId===null || ID.test(faceId)) || !Array.isArray(angleIds) || angleIds.length>3 || angleIds.some(x=>typeof x!=='string'||!ID.test(x)) || (angleIds.length>0 && !faceId)) return null;
   if (quality==='edit-standard' && (!prompt.trim() || steadyCamera)) return null;
+  // The swap uses one fixed server-side instruction and always the quote-bound temporary transfer.
+  if (quality===VIDEO_SWAP && (prompt!=='' || steadyCamera || angleIds.length>2 || transferPolicy!==TEMPORARY_FAL_LINKS)) return null;
+  // Kling v2.6 motion control receives no identity element.
+  if (quality===PHOTO_STANDARD && (faceId!==null || angleIds.length)) return null;
   if (quality===PROMPT_EDIT && (!prompt.trim() || imageId===videoId || faceId!==null || angleIds.length || steadyCamera || transferPolicy!==TEMPORARY_FAL_LINKS)) return null;
   if(quality===RECAST_QUALITY&&(!prompt.trim()||faceId!==null||angleIds.length||steadyCamera||keepSound!==true||transferPolicy!==TEMPORARY_FAL_LINKS||['resolution','enhance_realism','enable_safety_checker'].some(key=>Object.hasOwn(o,key))))return null;
   // Extra edit identities use the current quote-bound temporary transfer.
   // Historical gateway/inline probes remain limited to their original pair.
   if (quality==='edit-standard' && faceId!==null && transferPolicy!==TEMPORARY_FAL_LINKS) return null;
-  if(Object.hasOwn(o,'transferPolicy')&&(!['edit-standard',RECAST_QUALITY,PROMPT_EDIT].includes(quality)||transferPolicy!==TEMPORARY_FAL_LINKS))return null;
+  if(Object.hasOwn(o,'transferPolicy')&&(!['edit-standard',VIDEO_SWAP,RECAST_QUALITY,PROMPT_EDIT].includes(quality)||transferPolicy!==TEMPORARY_FAL_LINKS))return null;
   return {imageId,videoId,faceId,angleIds:[...angleIds],quality,prompt,keepSound,steadyCamera,...(transferPolicy?{transferPolicy}:{})};
 }
 
@@ -159,7 +174,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
     }
     if (req.method==='POST' && path==='/api/generation-quotes') {
       const raw=await readJSON(req);
-      if(raw?.quality==='edit-standard'&&Array.isArray(raw.angleIds)&&raw.angleIds.length>2)return fail('Gebruik voor videobewerking maximaal vier foto’s: een hoofdbeeld, een close-up en twee hoeken.',400);
+      if(['edit-standard',VIDEO_SWAP].includes(raw?.quality)&&Array.isArray(raw.angleIds)&&raw.angleIds.length>2)return fail('Gebruik voor videobewerking maximaal vier foto’s: een hoofdbeeld, een close-up en twee hoeken.',400);
       const data=inputData(raw); if (!data) return fail('Controleer je invoer.',400);
       if (!qualityEnabled(services,data.quality)) return fail('Dit videomodel is nog niet beschikbaar.',503);
       if(services.mode==='live'&&data.quality==='edit-standard'&&data.transferPolicy!==TEMPORARY_FAL_LINKS)return fail('Bevestig de tijdelijke bestandslinks voor deze videobewerking.',400);
@@ -179,7 +194,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         ...(pair?{mime:asset.mime,size:asset.size}:{}),
         ...(pair&&asset.kind==='video'?{durationSeconds:asset.durationSeconds,durationVerified:asset.durationVerified,fps:asset.fps}:{})
       }));
-      if(['standard','pro'].includes(data.quality)){
+      if(MOTION_QUALITIES.includes(data.quality)){
         try{if(typeof services.jobs.hasKnownSubjectRejection!=='function')throw Error('Subject check unavailable');if(await services.jobs.hasKnownSubjectRejection(user.id,image.sha256))return rejectSubject(400)}catch{return fail('De fotocontrole is tijdelijk niet beschikbaar.',503)}
       }
       let recastRejected=false;
@@ -192,6 +207,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if (!pair&&(video.durationVerified!==true || !Number.isFinite(video.durationSeconds) || video.durationSeconds<3 || video.durationSeconds>30)) return fail('De videoduur kon niet veilig worden vastgesteld.',400);
       if(services.invitationLimits){try{invitationRenderContract({model:MODEL[data.quality],input:{data},durationSeconds})}catch{return fail('Kies voor je gratis test een fragment van 3 tot 10 seconden en één foto, zonder extra close-up of hoeken.',400)}}
       if (data.quality===PROMPT_EDIT && !validPromptEditVideo(video)) return respond({code:'prompt_edit_video_format',error:'Kies een fragment van 3 tot 30 seconden met minstens 700 pixels per zijde en 24 tot 60 beelden per seconde.'},400);
+      if (isFixedQuality(data.quality) && !fixedDurationAllowed(data.quality,video.durationSeconds)) return respond({code:'fixed_duration',error:`Kies een fragment van 3 tot ${FIXED_PRODUCTS[data.quality].maxSeconds} seconden.`,maxDurationSeconds:FIXED_PRODUCTS[data.quality].maxSeconds},400);
+      if (data.quality===VIDEO_SWAP && !validEditVideo(video)) return fail('Kies een video van minstens 720 pixels breed en hoog, met 23 tot 60 beelden per seconde.',400);
+      if (data.quality===PHOTO_STANDARD && !photoStandardMedia(image,video)) return fail('Kies een foto en video van 340 tot 3850 pixels per zijde; de foto mag niet extreem smal of breed zijn.',400);
       if (data.quality==='edit-standard' && !validEditVideo(video)) return fail('Kies voor deze videobewerking 3 tot 15 seconden, minstens 720 pixels breed en hoog, met 23 tot 60 beelden per seconde.',400);
       if(data.quality===RECAST_QUALITY&&!validRecastVideo(video))return fail('Kies voor personen vervangen een voorbereid fragment van minstens 5 en maximaal 15 echte seconden. Bereid je video opnieuw voor; een fragment van 4,92 seconden is te kort.',400);
       if (data.quality==='edit-standard' && data.transferPolicy!==TEMPORARY_FAL_LINKS && services.inlineO3Owner===user.id && !inlineFiveSeconds(video.durationSeconds)) return fail('Kies voor deze privéproef een fragment van 5 seconden.',400);
@@ -205,7 +223,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         if(services.mode==='live'){
           if(!pair)providerEstimateUsdMicros=await services.trialGuard.estimate(data.quality,durationSeconds,refs);
           cents=await services.trialGuard.retailPrice(data.quality,durationSeconds,providerEstimateUsdMicros);
-        }else cents=Math.ceil(durationSeconds)*configuredRate(services,data.quality);
+        }else cents=isFixedQuality(data.quality)?fixedPrice(services,data.quality):Math.ceil(durationSeconds)*configuredRate(services,data.quality);
       }catch(error){
         if(pair&&error?.code==='reference_model_unsupported')return respond({code:error.code,error:'Geen beschikbaar model ondersteunt deze opdracht met deze bestanden en duur.'},400);
         if(error instanceof RetailPriceLimitError||((pair||data.quality===PROMPT_EDIT)&&error?.code==='provider_limit_exceeded'))return respond({code:'provider_limit_exceeded',error:'Dit fragment valt buiten de limiet per video. Kies een korter fragment.'},400);
@@ -221,7 +239,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if(!pair&&services.mode!=='live'&&services.trialGuard){try{providerEstimateUsdMicros=await services.trialGuard.estimate(data.quality,durationSeconds,refs)}catch{return fail('De prijs is niet beschikbaar of valt buiten de testlimiet.',503)}}
       // Keep the private selection evidence with the immutable quote. Only the
       // chosen model and the reason for choosing it are public. Media transfer waits for consent and reservation.
-      const input={data,refs,prompt,...(pair?{providerContract:referenceAdapter(model).contract,modelSelection:selection.audit}:{}),...(data.quality===PROMPT_EDIT?{providerContract:PROMPT_EDIT_CONTRACT}:{}),...(data.quality==='edit-standard'&&data.transferPolicy===TEMPORARY_FAL_LINKS?{providerContract:O3_IDENTITY_CONTRACT}:{}),...(data.quality===RECAST_QUALITY?{providerContract:RECAST_PROVIDER_CONTRACT,providerSettings:{...RECAST_SETTINGS}}:{}),...(providerEstimateUsdMicros!==null?{providerEstimateUsdMicros}:{})};
+      const input={data,refs,prompt,...(pair?{providerContract:referenceAdapter(model).contract,modelSelection:selection.audit}:{}),...(data.quality===PROMPT_EDIT?{providerContract:PROMPT_EDIT_CONTRACT}:{}),...(['edit-standard',VIDEO_SWAP].includes(data.quality)&&data.transferPolicy===TEMPORARY_FAL_LINKS?{providerContract:O3_IDENTITY_CONTRACT}:{}),...(data.quality===RECAST_QUALITY?{providerContract:RECAST_PROVIDER_CONTRACT,providerSettings:{...RECAST_SETTINGS}}:{}),...(providerEstimateUsdMicros!==null?{providerEstimateUsdMicros}:{})};
       let quote; try {
         if(services.mode==='live'&&!await services.jobs.hasProviderCapacity(user.id,providerEstimateUsdMicros))return capacityResponse();
         quote=await services.quotes.create({userId:user.id,model,input,priceCents:cents,pricingVersion:services.pricing.version,durationSeconds});} catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
@@ -263,7 +281,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }catch{return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
       }
       if(services.trialGuard && !await services.trialGuard.permits({durationSeconds:quote.durationSeconds,priceCents:quote.priceCents,quote}))return fail(services.trialGuard.limitMessage||'Deze prijs past niet binnen het beschikbare testbudget.',409);
-      if(['standard','pro'].includes(quote.input.data.quality)){
+      if(MOTION_QUALITIES.includes(quote.input.data.quality)){
         const imageRef=quote.input.refs[0];
         if(!imageRef||imageRef.kind!=='image'||imageRef.id!==quote.input.data.imageId||!/^[a-f0-9]{64}$/.test(imageRef.sha256??''))return fail('Prijsopgave is niet geldig of verlopen.',409);
         try{if(typeof services.jobs.hasKnownSubjectRejection!=='function')throw Error('Subject check unavailable');if(await services.jobs.hasKnownSubjectRejection(user.id,imageRef.sha256))return rejectSubject(409)}catch{return fail('De fotocontrole is tijdelijk niet beschikbaar.',503)}
@@ -307,9 +325,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }
         if(services.trialGuard){if(services.mode==='live')preparationFailure='De prijs moet opnieuw worden gecontroleerd. Vraag een nieuwe prijsopgave.';const estimate=quote.input.providerEstimateUsdMicros;if(!Number.isSafeInteger(estimate)||estimate<=0)throw Error('Missing confirmed provider estimate');const current=await services.trialGuard.estimate(quote.input.data.quality,quote.durationSeconds,pricingRefs,quote.model);if(current>estimate)throw Error('Provider price increased');preparationFailure='Bestanden konden niet worden voorbereid.';}
         if(services.trialGuard && !await services.trialGuard.claimOnce({userId:user.id,jobId,quote}))throw Error('Trial allowance unavailable');
-        if(selected.quality==='edit-standard'){
+        if(selected.quality==='edit-standard'||selected.quality===VIDEO_SWAP){
           const verified=await services.assets.getOwned(user.id,selected.videoId);
-          if(!validPrepared(verified,'video',selected.videoId)||verified.sha256!==refs[1]?.sha256||!validEditVideo(verified)||inlineEdit&&!inlineFiveSeconds(verified.durationSeconds))throw Error('Invalid prepared edit video');
+          if(!validPrepared(verified,'video',selected.videoId)||verified.sha256!==refs[1]?.sha256||!validEditVideo(verified)||inlineEdit&&!inlineFiveSeconds(verified.durationSeconds)||selected.quality===VIDEO_SWAP&&(!temporaryLinks||!fixedDurationAllowed(VIDEO_SWAP,verified.durationSeconds)))throw Error('Invalid prepared edit video');
         }
         if(selected.quality===RECAST_QUALITY){
           const verified=await services.assets.getOwned(user.id,selected.videoId);
@@ -332,7 +350,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         for(let i=0;i<refs.length;i++){
           const {id,kind}=sources[i],ref=refs[i];
           if(!ref||ref.id!==id||ref.kind!==kind||!/^[a-f0-9]{64}$/.test(ref.sha256??''))throw Error('invalid reference');
-          const asset=await services.assets.uploadOwned(user.id,ref.id,ref.sha256,['edit-standard',RECAST_QUALITY,PROMPT_EDIT,REFERENCE_PAIR].includes(selected.quality)?{jobId,model:quote.model,...(temporaryLinks?{transferPolicy:TEMPORARY_FAL_LINKS}:{})}:undefined);
+          const asset=await services.assets.uploadOwned(user.id,ref.id,ref.sha256,['edit-standard',VIDEO_SWAP,RECAST_QUALITY,PROMPT_EDIT,REFERENCE_PAIR].includes(selected.quality)?{jobId,model:quote.model,...(temporaryLinks?{transferPolicy:TEMPORARY_FAL_LINKS}:{})}:undefined);
           if(temporaryLinks){
             if(!validTemporaryAsset(asset,kind,ref))throw Error('Invalid temporary Fal input');
           }else if(inlineEdit){
@@ -350,8 +368,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }else if(selected.quality===RECAST_QUALITY){
           if(!temporaryLinks||quote.input.providerContract!==RECAST_PROVIDER_CONTRACT||!validRecastSettings(quote.input.providerSettings)||quote.input.prompt!==selected.prompt||!validRecastVideo(video)||rest.length)throw Error('Invalid recast input');
           providerInput={video_url:video.url,reference_image_urls:[image.url],prompt:quote.input.prompt,...RECAST_SETTINGS};
-        }else if(selected.quality==='edit-standard'){
+        }else if(selected.quality==='edit-standard'||selected.quality===VIDEO_SWAP){
           if(!validEditVideo(video)||!quote.input.prompt.includes('@Video1'))throw Error('Invalid edit input');
+          if(selected.quality===VIDEO_SWAP&&(!temporaryLinks||quote.input.prompt!==VIDEO_SWAP_PROMPT||!fixedDurationAllowed(VIDEO_SWAP,video.durationSeconds)))throw Error('Invalid video swap input');
           if(temporaryLinks){
             if(quote.input.providerContract!==O3_IDENTITY_CONTRACT||!quote.input.prompt.includes('@Element1'))throw Error('Invalid edit identity');
             // All selected photos condition one identity element. No image_urls
@@ -368,6 +387,12 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }else{
           const bounded=quote.input.invitationRender!==undefined;
           if(bounded&&(!validInvitationRenderContract(quote)||rest.length||selected.faceId||selected.angleIds.length||!Number.isFinite(video.durationSeconds)||video.durationSeconds>10))throw Error('Invalid bounded invitation input');
+          if(isFixedQuality(selected.quality)&&(bounded||!fixedDurationAllowed(selected.quality,video.durationSeconds)))throw Error('Invalid photo product input');
+          if(selected.quality===PHOTO_STANDARD){
+            // Mirrors the reviewed Kling v2.6 Pro reference adapter payload.
+            if(rest.length||selected.faceId)throw Error('Invalid photo product input');
+            providerInput={prompt:quote.input.prompt,image_url:image.url,video_url:video.url,character_orientation:'video',keep_original_sound:selected.keepSound};
+          }else
           providerInput={image_url:image.url,video_url:video.url,character_orientation:bounded?'image':'video',prompt:quote.input.prompt,keep_original_sound:selected.keepSound,enable_safety_checker:true};
           if(selected.faceId){providerInput.elements=[{frontal_image_url:rest[0].url,reference_image_urls:selected.angleIds.length?rest.slice(1).map(x=>x.url):[image.url]}];if(!providerInput.prompt.includes('@Element1'))providerInput.prompt+=' The person is @Element1.';}
         }

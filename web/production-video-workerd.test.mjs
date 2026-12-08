@@ -1405,3 +1405,33 @@ function authenticatedIngressCase(platform,kinds,{windowScene=false}={}){
 }
 for(const platform of ['website','android'])for(const kinds of pairKinds)authenticatedIngressCase(platform,kinds);
 authenticatedIngressCase('website',['image','video'],{windowScene:true});
+
+test('fixed products: modern web config advertises flat prices, estimates are exact and unprofitable rates are refused',async()=>{
+ const f=await fixture();try{
+  let rate=null;const reads=[];
+  const priceFetch=async(_key,quality)=>{reads.push(quality);return {currency:'USD',unit:'second',prices:{[quality]:rate??(quality==='photo-standard'?0.112:0.168)}};};
+  const h=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  assert.deepEqual((await(await f.call(h,'/api/video-config')).json()).qualities,['standard','pro','edit-standard']);
+  const modern=await(await f.call(h,'/api/video-config?promptEdit=1')).json();
+  assert.deepEqual(modern.qualities.slice(-3),['photo-standard','photo-pro','video-swap']);
+  assert.deepEqual(modern.fixedProducts,{'photo-standard':{maxDurationSeconds:9,priceCents:250,currency:'EUR'},'photo-pro':{maxDurationSeconds:10,priceCents:500,currency:'EUR'},'video-swap':{maxDurationSeconds:10,priceCents:500,currency:'EUR'}});
+  const noEdit=await createProductionVideoService({...f.env,RIG_EDIT_ENABLED:'no'},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  assert.ok(!(await(await f.call(noEdit,'/api/video-config?promptEdit=1')).json()).qualities.includes('video-swap'));
+  assert.equal((await f.call(noEdit,'/api/estimate/fal?quality=video-swap&duration=5')).status,400);
+  for(const [quality,duration,cents] of [['photo-standard','9',250],['photo-pro','10',500],['video-swap','10',500],['photo-standard','3',250]]){
+   const r=await f.call(h,`/api/estimate/fal?quality=${quality}&duration=${duration}`);assert.equal(r.status,200,await r.clone().text());
+   const estimate=await r.json();assert.equal(estimate.customerProposal.priceCents,cents);assert.doesNotMatch(JSON.stringify(estimate),/usdMicros|profitSnapshot|marginCents/);
+  }
+  for(const [quality,duration] of [['photo-standard','9.5'],['photo-pro','10.5'],['video-swap','11']]){
+   const r=await f.call(h,`/api/estimate/fal?quality=${quality}&duration=${duration}`);assert.equal(r.status,400);assert.equal((await r.json()).code,'fixed_duration');
+  }
+  rate=0.6;const refused=await f.call(h,'/api/estimate/fal?quality=photo-standard&duration=9');assert.equal(refused.status,400);assert.equal((await refused.json()).code,'provider_limit_exceeded');
+  rate=null;await f.fund();
+  for(const [quality,cents] of [['photo-standard',250],['photo-pro',500]]){
+   const r=await f.call(h,'/api/generation-quotes',{imageId:f.imageId,videoId:f.videoId,quality,keepSound:false});assert.equal(r.status,201,await r.clone().text());
+   const quote=await r.json();assert.equal(quote.priceCents,cents);assert.equal(quote.quality,quality);
+  }
+  rate=0.6;assert.equal((await f.call(h,'/api/generation-quotes',{imageId:f.imageId,videoId:f.videoId,quality:'photo-pro',keepSound:false})).status,400);
+  assert.equal(f.stats().dispatches,0);
+ }finally{await f.mf.dispose()}
+});

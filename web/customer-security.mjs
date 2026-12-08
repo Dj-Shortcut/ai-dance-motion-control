@@ -1,3 +1,4 @@
+import {PHOTO_STANDARD,PHOTO_PRO,VIDEO_SWAP} from './fixed-products.mjs';
 import {referenceAdapter} from './reference-model-adapters.mjs';
 import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL} from './prompt-edit-contract.mjs';
@@ -181,7 +182,7 @@ export async function handleCustomerSecurity(req,env,{userId,now=Date.now()}={})
      AND (SELECT COUNT(*) FROM ${storage.challenges} WHERE user_id=?${storage.where()} AND operation='customer-generation' AND expires_at>? AND used_at IS NULL AND attempted_at IS NULL)<5`)
     .bind(id,userId,publicKey.challenge,operation.digest,operation.payloadJson,q.id,operation.value.idempotencyKey,q.model,q.input_json,q.price_cents,q.pricing_version,q.duration_seconds,q.expires_at,now,expiresAt,userId,key.credential_id,userId,now).run();
    if(result.meta?.changes!==1)return json({error:'Er staan al bevestigingen klaar. Wacht even en probeer opnieuw.'},429);
-   const quality=({standard:'Standaard',pro:'Pro','edit-standard':'Videobewerking','human-recast':'Personen vervangen',[PROMPT_EDIT]:'Videobewerking',[REFERENCE_PAIR]:'Video met twee bestanden'})[JSON.parse(q.input_json)?.data?.quality]||'Video';
+   const quality=({standard:'Standaard',pro:'Pro','edit-standard':'Videobewerking',[PHOTO_STANDARD]:'Op je foto (Standaard)',[PHOTO_PRO]:'Op je foto (Pro)',[VIDEO_SWAP]:'In de video','human-recast':'Personen vervangen',[PROMPT_EDIT]:'Videobewerking',[REFERENCE_PAIR]:'Video met twee bestanden'})[JSON.parse(q.input_json)?.data?.quality]||'Video';
    const summary=`Video starten: ${q.duration_seconds} seconden, ${quality}, €${(q.price_cents/100).toFixed(2)} RIG-tegoed. ${operation.value.transferConsent?'Tijdelijke links voor je media (24 uur). ':''}Opdracht ${q.id}.`;
    return json({required:true,challengeId:id,publicKey,expiresAt,summary},201);
   }
