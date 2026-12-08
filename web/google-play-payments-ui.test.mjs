@@ -82,7 +82,7 @@ async function fixture({config=configured,catalog=details,purchases=[],admit,con
 
 test('disabled or unsupported Google payment environments preserve balance without offers or Mollie fallback',async()=>{
  for(const options of [{config:{enabled:false}},{serviceAvailable:false}]){
-  const f=await fixture(options);try{await f.open();assert.match(f.d.getElementById('creditsButton').textContent,/5,00/);assert.equal(f.paymentRequests.length,0);assert.equal(f.d.getElementById('packageList').children.length,0);assert.equal(f.d.getElementById('resumePayment').hidden,true);assert.equal(f.calls.some(x=>/\/create|\/packages|\/orders/.test(x.path)),false);}finally{f.close();}
+  const f=await fixture(options);try{await f.open();assert.match(f.d.getElementById('creditsButton').textContent,/2 video's/);assert.equal(f.paymentRequests.length,0);assert.equal(f.d.getElementById('packageList').children.length,0);assert.equal(f.d.getElementById('resumePayment').hidden,true);assert.equal(f.calls.some(x=>/\/create|\/packages|\/orders/.test(x.path)),false);}finally{f.close();}
  }
 });
 
@@ -90,7 +90,7 @@ test('a package requires admission, then a second explicit same-button click wit
  const f=await fixture();
  try{
   await f.open();const button=f.d.getElementById('packageList').firstElementChild;
-  assert.match(button.textContent,/5,00.*5,49/);const chosen=await f.choose();assert.equal(chosen,button);assert.equal(f.paymentRequests.length,0);
+  assert.match(button.textContent,/2 video's.*5,49/);const chosen=await f.choose();assert.equal(chosen,button);assert.equal(f.paymentRequests.length,0);
   const creation=f.calls.find(x=>x.path.endsWith('/intents')),body=JSON.parse(creation.options.body);assert.deepEqual(Object.keys(body).sort(),['productId','requestId']);assert.equal(body.productId,'rig_credit_5');
   assert.equal(f.d.getElementById('packageList').children[1].disabled,true);
   f.click(button);assert.equal(f.paymentRequests.length,1);assert.equal(f.paymentRequests[0].synchronousGesture,true);
@@ -99,7 +99,7 @@ test('a package requires admission, then a second explicit same-button click wit
   await settle(()=>f.completions.length===1);
   const confirmation=JSON.parse(f.calls.find(x=>x.path.endsWith('/confirm')).options.body);
   assert.deepEqual(confirmation,{intentId:body.requestId,productId:'rig_credit_5',purchaseToken:'google-purchase-token-fixture'});
-  assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);assert.deepEqual(f.serverConsumed,['google-purchase-token-fixture']);assert.match(f.d.getElementById('creditsButton').textContent,/10,00/);assert.equal(f.values.has(KEY),false);assert.deepEqual(f.completions,['success']);
+  assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);assert.deepEqual(f.serverConsumed,['google-purchase-token-fixture']);assert.match(f.d.getElementById('creditsButton').textContent,/4 video's/);assert.equal(f.values.has(KEY),false);assert.deepEqual(f.completions,['success']);
  }finally{f.close();}
 });
 
@@ -131,7 +131,7 @@ for(const state of ['pending','refund_pending','refunded','review'])test(`server
  const f=await fixture({confirm:(body,api)=>{const row=api.getIntent(body.intentId);Object.assign(row,{state,consumed:false,recoveryPending:state!=='refunded',newPurchasesBlocked:state!=='refunded',refundPending:state==='refund_pending'});return Response.json({...row});}});
  try{
   await f.open();const button=await f.choose();f.click(button);await settle(()=>f.completions.length===1);
-  assert.equal(f.balance(),500);assert.match(f.d.getElementById('creditsButton').textContent,/5,00/);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);assert.deepEqual(f.completions,['unknown']);
+  assert.equal(f.balance(),500);assert.match(f.d.getElementById('creditsButton').textContent,/2 video's/);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);assert.deepEqual(f.completions,['unknown']);
   assert.match(f.d.getElementById('creditsMessage').textContent,state.startsWith('refund')?/terugbetaald|terugbetaling/:/gecontroleerd|nagekeken/);
   if(state!=='refunded')assert.equal(f.d.getElementById('packageList').children.length,0);
  }finally{f.close();}
@@ -140,7 +140,7 @@ for(const state of ['pending','refund_pending','refunded','review'])test(`server
 test('confirmed credit stays visible when server consumption still needs a retry',async()=>{
  const f=await fixture({confirm:(body,api)=>api.credits(body,{consumed:false})});
  try{
-  await f.open();f.click(await f.choose());await settle(()=>f.completions.length===1);assert.match(f.d.getElementById('creditsButton').textContent,/10,00/);assert.match(f.d.getElementById('creditsMessage').textContent,/tegoed is bijgeschreven.*afgehandeld/);assert.equal(f.d.getElementById('packageList').children.length,0);assert.equal(f.values.has(KEY),true);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);
+  await f.open();f.click(await f.choose());await settle(()=>f.completions.length===1);assert.match(f.d.getElementById('creditsButton').textContent,/4 video's/);assert.match(f.d.getElementById('creditsMessage').textContent,/tegoed is bijgeschreven.*afgehandeld/);assert.equal(f.d.getElementById('packageList').children.length,0);assert.equal(f.values.has(KEY),true);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);
   Object.assign(f.getIntent(),{consumed:true,recoveryPending:false,newPurchasesBlocked:false});await f.open();assert.equal(f.values.has(KEY),false);assert.equal(f.d.getElementById('packageList').children.length,2);
  }finally{f.close();}
 });
@@ -161,7 +161,7 @@ test('recovery cannot mint an admission for an unassociated store token',async()
 
 test('saved IDs recover real store receipts while new sales are paused',async()=>{
  const f=await fixture({config:{...configured,enabled:false,recoveryReady:true},initialIntent:prepared(),initialSlot:{intentId:ID,requestId:ID},purchases:[{itemId:'rig_credit_5',purchaseToken:'previous-real-google-token'}]});
- try{assert.equal(f.d.getElementById('creditsDialog').open,false);assert.equal(f.paymentRequests.length,0);assert.equal(f.calls.filter(x=>x.path.endsWith('/confirm')).length,1);assert.match(f.d.getElementById('creditsButton').textContent,/10,00/);assert.equal(f.values.has(KEY),false);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);await f.open();assert.equal(f.d.getElementById('packageList').children.length,0);}finally{f.close();}
+ try{assert.equal(f.d.getElementById('creditsDialog').open,false);assert.equal(f.paymentRequests.length,0);assert.equal(f.calls.filter(x=>x.path.endsWith('/confirm')).length,1);assert.match(f.d.getElementById('creditsButton').textContent,/4 video's/);assert.equal(f.values.has(KEY),false);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);await f.open();assert.equal(f.d.getElementById('packageList').children.length,0);}finally{f.close();}
 });
 
 test('duplicate paid receipts preserve credited balance while an extra refund remains unresolved',async()=>{
@@ -170,7 +170,7 @@ test('duplicate paid receipts preserve credited balance while an extra refund re
   if(++count===1)return api.credits(body);
   Object.assign(api.getIntent(body.intentId),{state:'credited',consumed:true,recoveryPending:true,newPurchasesBlocked:true,refundPending:true});return Response.json({state:'refund_pending'});
  }});
- try{await f.open();assert.match(f.d.getElementById('creditsButton').textContent,/10,00/);assert.match(f.d.getElementById('creditsMessage').textContent,/tegoed is bijgeschreven.*extra betaling wordt terugbetaald/);assert.equal(f.d.getElementById('packageList').children.length,0);assert.equal(f.values.has(KEY),true);assert.equal(f.paymentRequests.length,0);}finally{f.close();}
+ try{await f.open();assert.match(f.d.getElementById('creditsButton').textContent,/4 video's/);assert.match(f.d.getElementById('creditsMessage').textContent,/tegoed is bijgeschreven.*extra betaling wordt terugbetaald/);assert.equal(f.d.getElementById('packageList').children.length,0);assert.equal(f.values.has(KEY),true);assert.equal(f.paymentRequests.length,0);}finally{f.close();}
 });
 
 test('account changes during admission discard its reply before a payment can be offered',async()=>{
@@ -229,7 +229,7 @@ test('unsupported currency, malformed identity/catalogue and mode mismatches nev
 
 test('a credited response still cannot increase the UI balance without the server ledger showing it',async()=>{
  const f=await fixture({confirm:(body,api)=>{Object.assign(api.getIntent(body.intentId),{state:'credited',consumed:true,recoveryPending:false,newPurchasesBlocked:false});return Response.json({state:'credited',creditsCents:500,consumed:true});}});
- try{await f.open();f.click(await f.choose());await settle(()=>f.completions.length===1);assert.match(f.d.getElementById('creditsButton').textContent,/5,00/);assert.equal(f.balance(),500);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);}finally{f.close();}
+ try{await f.open();f.click(await f.choose());await settle(()=>f.completions.length===1);assert.match(f.d.getElementById('creditsButton').textContent,/2 video's/);assert.equal(f.balance(),500);assert.equal(f.storeCalls.some(x=>x[0]==='CLIENT_CONSUME'),false);}finally{f.close();}
 });
 
 for(const reply of [{state:'credited',creditsCents:5000,consumed:true},{state:'credited',creditsCents:500}])test('malformed credit acknowledgement stays unresolved rather than granting or consuming locally',async()=>{
@@ -239,7 +239,7 @@ for(const reply of [{state:'credited',creditsCents:5000,consumed:true},{state:'c
 
 test('test configuration never promises a free Google transaction based on that flag alone',async()=>{
  const f=await fixture({config:{...configured,mode:'test'},mode:'test'});
- try{await f.open();assert.match(f.d.getElementById('creditsButton').textContent,/RIG-testtegoed/);assert.doesNotMatch(f.d.getElementById('creditsMessage').textContent,/gratis|geen echt geld/i);assert.equal(f.paymentRequests.length,0);}finally{f.close();}
+ try{await f.open();assert.match(f.d.getElementById('creditsButton').textContent,/^2 video's$/);assert.doesNotMatch(f.d.getElementById('creditsMessage').textContent,/gratis|geen echt geld/i);assert.equal(f.paymentRequests.length,0);}finally{f.close();}
 });
 
 test('a frozen balance blocks new charges while existing receipts can still be resolved by the server',async()=>{

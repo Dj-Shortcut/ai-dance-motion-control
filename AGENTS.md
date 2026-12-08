@@ -1,23 +1,28 @@
 # RIG
 
 Before changing the interface, read [the interface contract](docs/interface-contract.md).
-The visual source is the original five-screen Claude canvas in
-[docs/design-reference/claude-mobile](docs/design-reference/claude-mobile/canvas.json):
-Start, photo/video, placement, make, result. Preserve that separate-screen flow;
-do not turn it back into one long editor. The make screen uses the existing
-description pop-out, styled as step 3 of 3.
+The visual style comes from the Claude canvas in
+[docs/design-reference/claude-mobile](docs/design-reference/claude-mobile/canvas.json).
+The customer flow is four separate screens: Start (one photo + one video),
+Choose (where, fragment, Standard/Pro), Confirm, Result. Keep one screen at a
+time; do not turn it back into one long editor.
 
-The original canvas is a reference, not a backend contract. The user's later
-instruction removes all example/idea tiles. Do not copy its three-second trial,
-mock prices, countdowns, progress percentages, sign-in claims or simulated result
-controls into the product. Use real capabilities, media, prices and job states.
+The flow sells three fixed products (`web/fixed-products.mjs`): photo-standard
+(1 video), photo-pro (2 videos), video-swap (2 videos). Customers count whole
+videos (250 credit cents each); never show a euro or per-second price inside the
+flow. The server quote is still created and only the explicit `Start mijn video`
+confirmation (with passkey where required) starts a paid job. A low balance turns
+the main action into `Koop video's`, which opens the existing Mollie buy sheet.
 
-Reuse the single sticky main action and the existing price/approval pop-outs.
-Keep settings, crop and identity references under More options. After a matching
-trial, the same main action continues the saved full selection and obtains a
-fresh price and confirmation; never add a detached full-video generation button.
-Preserve the user's own choices and the existing security and payment gates.
+Do not reintroduce the trial (proefje), price calculation, A/B reference
+composer, More options (close-up/angles), cleanup mask UI or settings modal in
+the customer flow. Do not copy the canvas's mock prices, countdowns, progress
+percentages, sign-in claims or simulated result controls. Use real
+capabilities, media, quotes and job states.
 
-Verify behavior behind visible controls and inspect desktop and phone layouts.
-Keep implementation, publication, local provider fixtures and actual paid output
-acceptance distinct when reporting results.
+Reuse the single sticky main action. Preserve the user's own choices and the
+existing account, security and payment gates. Verify behavior behind visible
+controls and inspect desktop and phone layouts (`cd web && npm run preview:ui`
+runs a local fake backend on http://localhost:8788). Keep implementation,
+publication, local provider fixtures and actual paid output acceptance distinct
+when reporting results.

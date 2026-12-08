@@ -3,6 +3,11 @@
   const byId=id=>document.getElementById(id);
   const money=amount=>new Intl.NumberFormat('nl-BE',{style:'currency',currency:'EUR'}).format(amount/100);
   const message=text=>{byId('creditsMessage').textContent=text;};
+  // Customers count videos, not euros: one video unit is 250 credit cents.
+  const unit=()=>window.rigVideoUnitCents??250;
+  const videoCount=cents=>Math.max(0,Math.floor(cents/unit()));
+  const videosText=n=>n===1?'1 video':`${n} video's`;
+  function publishBalance(cents){window.rigBalanceCents=Number.isSafeInteger(cents)?cents:null;const EventType=typeof Event==='function'?Event:document.defaultView.Event;document.dispatchEvent(new EventType('rig-balance-updated'));}
   const requestIdKey='rig-payment-request';
   const sponsored=()=>window.rigVideoFunding==='sponsored';
   const ownerProvider=()=>window.rigVideoFunding==='owner-provider';
@@ -27,13 +32,14 @@
   const canRecover=()=>!ownerProvider()&&!sponsored()&&['test','live'].includes(payment.mode);
   const canResume=()=>canRecover()&&!payment.frozen;
   const canPurchase=()=>canResume()&&payment.enabled;
-  const pausedMessage='Tegoed kopen is tijdelijk gepauzeerd. Je bestaande RIG-tegoed blijft beschikbaar.';
-  const choiceMessage=()=>payment.frozen?'Je tegoed wordt gecontroleerd. Neem contact op met de ondersteuning.':!payment.enabled?pausedMessage:!byId('packageList').children.length?'Tegoedpakketten zijn momenteel niet beschikbaar. Open dit venster later opnieuw.':![...byId('packageList').children].some(button=>availablePackages.has(button))?pausedMessage:payment.mode==='live'?'Kies je tegoed. Je betaalt veilig via Mollie.':'Kies een testpakket. Mollie staat in testmodus; er wordt geen echt geld afgeschreven.';
-  const budgetLabel=()=>ownerProvider()?'Eigen fal-account':payment.mode==='live'?'RIG-tegoed':sponsored()?'Gratis RIG-tegoed':window.rigVideoFunding==='owner'?'RIG-testbudget':'RIG-testtegoed';
+  const pausedMessage='Video\'s kopen is tijdelijk gepauzeerd. Je bestaande video\'s blijven beschikbaar.';
+  const choiceMessage=()=>payment.frozen?'Je tegoed wordt gecontroleerd. Neem contact op met de ondersteuning.':!payment.enabled?pausedMessage:!byId('packageList').children.length?'Pakketten zijn momenteel niet beschikbaar. Open dit venster later opnieuw.':![...byId('packageList').children].some(button=>availablePackages.has(button))?pausedMessage:payment.mode==='live'?'Kies hoeveel video\'s je wilt. Je betaalt veilig via Mollie.':'Kies een testpakket. Mollie staat in testmodus; er wordt geen echt geld afgeschreven.';
+  const budgetLabel=()=>ownerProvider()?'Eigen fal-account':sponsored()&&payment.mode!=='live'?'Gratis video\'s':window.rigVideoFunding==='owner'?'Testvideo\'s':'Koop video\'s';
   function configureCreditsDialog(){
     const gift=sponsored()&&payment.mode!=='live',explanation=byId('creditExplanation');
     byId('creditsTitle').textContent=budgetLabel();
-    if(explanation)explanation.textContent=ownerProvider()?'Je video’s gebruiken het gekoppelde fal-account. Je hoeft hiervoor geen RIG-tegoed te kopen. Je ziet de Fal-raming vóór je bevestigt.':payment.mode==='live'?'Koop RIG-tegoed in euro. Je ziet de prijs vóór je een video maakt.':gift?'Gratis RIG-tegoed voor je testvideo’s. Je betaalt niets; de maker betaalt de generatie.':window.rigVideoFunding==='owner'?'Dit is fictief RIG-testbudget. Je echte fal-tegoed staat apart op fal.ai.':'Met dit RIG-testtegoed kun je video’s maken.';
+    if(explanation)explanation.textContent=ownerProvider()?'Je video’s gebruiken het gekoppelde fal-account. Je hoeft hiervoor geen video\'s te kopen.':gift?'Gratis video\'s om RIG te testen. Je betaalt niets.':window.rigVideoFunding==='owner'?'Dit zijn fictieve testvideo\'s. Je echte fal-tegoed staat apart op fal.ai.':'Eén video maken kost 1 of 2 video\'s, afhankelijk van wat je kiest.';
+    if(byId('creditsRefundNote'))byId('creditsRefundNote').hidden=ownerProvider();
     byId('refreshPayment').hidden=!canRecover();
     if(!canPurchase()){setPurchaseReady(false);byId('packageList').replaceChildren();}
     if(!canResume())clearResume();
@@ -139,7 +145,7 @@
       }catch(e){if(valid())body.replaceChildren(node('p',e.message||'Je aankopen konden niet worden opgehaald. Sluit dit onderdeel en open Tegoed opnieuw.'));}
     }
   }
-  window.rigPaymentsDispose=()=>{dialogSequence++;balanceRequestSequence++;purchaseReady=false;payment={mode:null,enabled:false,frozen:false};resetCommerce();clearHistory();clearResume();byId('packageList').replaceChildren();message('Meld je opnieuw aan om je tegoed te bekijken.');byId('creditsDialog').close();};
+  window.rigPaymentsDispose=()=>{dialogSequence++;balanceRequestSequence++;purchaseReady=false;payment={mode:null,enabled:false,frozen:false};window.rigBalanceCents=null;resetCommerce();clearHistory();clearResume();byId('packageList').replaceChildren();message('Meld je opnieuw aan om je video\'s te bekijken.');byId('creditsDialog').close();};
   async function request(path,options={},ctx=captureContext()){
     checkContext(ctx);
     const response=await ctx.request(path,{credentials:'same-origin',cache:'no-store',...options});
@@ -166,7 +172,7 @@
     if(ownerProvider()){
       if(!current(ctx))return false;
       payment={mode:null,enabled:false,frozen:false};configureCreditsDialog();
-      byId('creditsButton').textContent=budgetLabel();
+      byId('creditsButton').textContent=budgetLabel();publishBalance(null);
       message('RIG kan je Fal-saldo niet uitlezen. Bekijk je saldo en werkelijke kosten op fal.ai.');
       return true;
     }
@@ -175,21 +181,21 @@
       if(!Number.isSafeInteger(balance)||(useGiftStatus&&(value.state!=='eligible'||balance<0||balance>500)))throw Error();
       if(sequence!==balanceRequestSequence||funding!==window.rigVideoFunding||nativeMode!==native()||!current(ctx))return false;
       payment=paymentDetails(value);configureCreditsDialog();
-      byId('creditsButton').textContent=`${budgetLabel()} ${money(balance)}`;
-      if(gift&&payment.mode!=='live')message(`Je hebt ${money(balance)} gratis RIG-tegoed over.`);
-      else message(`Je hebt ${money(balance)} ${budgetLabel()}. Je ziet de prijs vóór je bevestigt.`);
+      byId('creditsButton').textContent=videosText(videoCount(balance));byId('creditsButton').setAttribute('aria-label',`Je hebt ${videosText(videoCount(balance))}. Koop video's`);publishBalance(balance);
+      if(gift&&payment.mode!=='live')message(`Je hebt nog ${videosText(videoCount(balance))} gratis.`);
+      else message(`Je hebt ${videosText(videoCount(balance))}.`);
       if(canRecover()&&!payment.enabled)message(pausedMessage);
       if(payment.frozen)message('Je tegoed wordt gecontroleerd. Neem contact op met de ondersteuning.');
       return true;
     }catch{
-      if(sequence===balanceRequestSequence&&current(ctx)){payment={mode:null,enabled:false,frozen:false};configureCreditsDialog();byId('creditsButton').textContent=budgetLabel();message(sponsored()?'Je gratis RIG-tegoed is momenteel niet beschikbaar.':'Je tegoed kon niet worden gecontroleerd. Probeer later opnieuw.');}
+      if(sequence===balanceRequestSequence&&current(ctx)){payment={mode:null,enabled:false,frozen:false};configureCreditsDialog();byId('creditsButton').textContent="Video's";publishBalance(null);message(sponsored()?'Je gratis video\'s zijn momenteel niet beschikbaar.':'Je video\'s konden niet worden gecontroleerd. Probeer later opnieuw.');}
       return false;
     }
   }
   async function showPackages(ctx=captureContext()){
     if(!canPurchase())return false;
     const sequence=dialogSequence;
-    setPurchaseReady(false);message('Tegoedpakketten ophalen…');byId('packageList').replaceChildren();
+    setPurchaseReady(false);message('Pakketten ophalen…');byId('packageList').replaceChildren();
     try{
       const data=await request('/api/payments/packages',{},ctx),details=paymentDetails(data);
       if(sequence!==dialogSequence||!current(ctx))return false;
@@ -200,7 +206,8 @@
       for(const item of data.packages){
         if(!/^[a-z0-9_-]{1,40}$/.test(item?.id||'')||!Number.isSafeInteger(item.amountCents)||item.amountCents<1||item.amountCents>1000000||!Number.isSafeInteger(item.credits)||item.credits<1||item.credits>100000000)continue;
         const button=document.createElement('button');button.type='button';button.className='package-button';
-        button.textContent=`${money(item.credits)} tegoed · ${money(item.amountCents)}`;button.disabled=true;
+        if(videoCount(item.credits)<1)continue;
+        button.textContent=`${videosText(videoCount(item.credits))} · ${money(item.amountCents)}`;button.disabled=true;
         if(item.available===undefined||item.available===true)availablePackages.add(button);
         button.addEventListener('click',()=>{if(availablePackages.has(button))void createPayment(item.id,ctx);});byId('packageList').appendChild(button);
       }
@@ -246,7 +253,7 @@
       const order=await request(`/api/payments/orders/${encodeURIComponent(id)}/reconcile`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},ctx);
       if(order.state==='paid'){
         ctx.storage.removeItem(requestIdKey);
-        if(await refreshBalance()){message('Betaling ontvangen. Je tegoed is bijgewerkt.');setPurchaseReady(true);}
+        if(await refreshBalance()){message('Betaling ontvangen. Je video\'s staan klaar.');setPurchaseReady(true);}
       }else if(['failed','expired','canceled'].includes(order.state)){
         ctx.storage.removeItem(requestIdKey);message(canPurchase()?'De betaling is niet afgerond. Je kunt opnieuw kiezen.':'De betaling is niet afgerond. '+choiceMessage());setPurchaseReady(true);
       }else if(order.state==='open'&&canResume()&&isCheckout(order.checkoutUrl)){

@@ -5,6 +5,7 @@ import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_CATALOG_USD,PROMPT_EDIT_USD_MI
 // model and never submits media or a generation. The calling Worker must first
 // authenticate the owner and apply a durable rate limit.
 import {RECAST_QUALITY,RECAST_MODEL,RECAST_BILLING} from './recast-contract.mjs';
+import {FIXED_PRODUCTS,PHOTO_STANDARD,PHOTO_PRO,VIDEO_SWAP} from './fixed-products.mjs';
 const MODELS = Object.freeze({
   standard: 'fal-ai/kling-video/v3/standard/motion-control',
   pro: 'fal-ai/kling-video/v3/pro/motion-control'
@@ -57,8 +58,11 @@ export async function getFalPricePreflight(key, fetchImpl=fetch, {includeEdit=fa
   const billingContracts = {};
   if(referenceModel !== undefined && (!includeReferencePair || quality !== REFERENCE_PAIR || !referenceAdapter(referenceModel))) throw Error('unavailable');
   const allowed={...MODELS,...(includeReferencePair?{[REFERENCE_PAIR]:referenceModel ?? REFERENCE_PAIR_MODEL}:{}),...(includeEdit?{'edit-standard':EDIT_ENDPOINT}:{}),...(includePromptEdit?{[PROMPT_EDIT]:PROMPT_EDIT_MODEL}:{}),...(includeRecast?{[RECAST_QUALITY]:RECAST_MODEL}:{})};
-  if(quality!==undefined&&(typeof quality!=='string'||!Object.hasOwn(allowed,quality)))throw Error('unavailable');
-  const models=quality===undefined?allowed:{[quality]:allowed[quality]};
+  // Fixed products are priced only on an explicit per-quality request, each
+  // from its own endpoint. The unscoped owner preflight output is unchanged.
+  const fixed={[PHOTO_STANDARD]:FIXED_PRODUCTS[PHOTO_STANDARD].model,[PHOTO_PRO]:FIXED_PRODUCTS[PHOTO_PRO].model,...(includeEdit?{[VIDEO_SWAP]:FIXED_PRODUCTS[VIDEO_SWAP].model}:{})};
+  if(quality!==undefined&&(typeof quality!=='string'||!(Object.hasOwn(allowed,quality)||Object.hasOwn(fixed,quality))))throw Error('unavailable');
+  const models=quality===undefined?allowed:{[quality]:Object.hasOwn(fixed,quality)?fixed[quality]:allowed[quality]};
   for (const [quality, endpoint] of Object.entries(models)) {
     const url = new URL(PRICING);
     url.searchParams.set('endpoint_id', endpoint);

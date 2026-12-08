@@ -567,3 +567,48 @@ test('missing or corrupted quote policy prevents result access before any provid
   const response=await f.handler(get('/api/generations/job1'));assert.equal(response.status,503);assert.equal(f.calls().providerCalls,1);assert.equal((await f.services.jobs.getOwned('u1','job1')).state,'queued');
  }
 });
+
+// Fixed-price products: flat price, model per quality, duration limits.
+const fixedPricing={'photo-standard':250,'photo-pro':500,'video-swap':500};
+function fixedFixture(){const f=temporaryFixture();f.services.pricing.fixed={...fixedPricing};Object.assign(f.assets.image,{width:1080,height:1440});return f;}
+test('photo products quote their exact flat price and submit to their own motion-control endpoint',async()=>{
+ for(const [quality,model,cents,payloadKeys] of [
+  ['photo-standard','fal-ai/kling-video/v2.6/pro/motion-control',250,['character_orientation','image_url','keep_original_sound','prompt','video_url']],
+  ['photo-pro','fal-ai/kling-video/v3/pro/motion-control',500,['character_orientation','enable_safety_checker','image_url','keep_original_sound','prompt','video_url']]]){
+  const f=fixedFixture();f.assets.video.durationSeconds=8.4;
+  const r=await quote(f,{...body,quality});assert.equal(r.status,201);const value=await r.json();
+  assert.equal(value.priceCents,cents);assert.equal(value.quality,quality);assert.equal(f.qs.get('quote1').model,model);
+  assert.equal((await submit(f)).status,202);const sent=f.calls().submitted;
+  assert.equal(sent.url,`https://queue.fal.run/${model}`);assert.deepEqual(Object.keys(sent.body).sort(),payloadKeys);assert.equal(sent.body.character_orientation,'video');
+  assert.equal(f.contexts[0],undefined);
+ }
+});
+test('fixed products enforce 9/10/10 second limits and are unavailable without their flat price',async()=>{
+ for(const [quality,max] of [['photo-standard',9],['photo-pro',10],['video-swap',10]]){
+  const selection=quality==='video-swap'?{imageId:'image',videoId:'video',quality,keepSound:true,transferPolicy:temporaryPolicy}:{...body,quality};
+  const f=fixedFixture();f.assets.video.durationSeconds=max;assert.equal((await quote(f,selection)).status,201);
+  const g=fixedFixture();g.assets.video.durationSeconds=max+0.01;const r=await quote(g,selection);assert.equal(r.status,400);assert.equal((await r.json()).maxDurationSeconds,max);
+  const h=fixedFixture();h.services.pricing.fixed={...fixedPricing,[quality]:fixedPricing[quality]+1};assert.equal((await quote(h,selection)).status,503);
+  const i=fixedFixture();delete i.services.pricing.fixed;assert.equal((await quote(i,selection)).status,503);
+ }
+});
+test('video swap uses the O3 identity edit with a fixed server prompt and temporary transfer consent',async()=>{
+ const f=fixedFixture();const selection={imageId:'image',videoId:'video',quality:'video-swap',keepSound:true,transferPolicy:temporaryPolicy};
+ for(const patch of [{prompt:'Make it red'},{transferPolicy:undefined},{steadyCamera:true}])assert.equal((await quote(f,{...selection,...patch})).status,400);
+ f.assets.video.fps=20;assert.equal((await quote(f,selection)).status,400);f.assets.video.fps=30;
+ const r=await quote(f,selection);assert.equal(r.status,201);const value=await r.json();
+ assert.equal(value.priceCents,500);assert.equal(value.transferConsentRequired,true);
+ const stored=f.qs.get('quote1');assert.equal(stored.model,'fal-ai/kling-video/o3/standard/video-to-video/edit');assert.equal(stored.input.providerContract,'o3-identity-only-v1');assert.match(stored.input.prompt,/@Element1/);
+ assert.equal((await submit(f)).status,400);
+ assert.equal((await submit(f,temporaryConfirmation)).status,202);const sent=f.calls().submitted.body;
+ assert.deepEqual(sent.elements,[{frontal_image_url:f.assets.image.url,reference_image_urls:[f.assets.image.url]}]);assert.equal(sent.image_urls,undefined);assert.equal(sent.prompt,stored.input.prompt);
+ assert.ok(f.contexts.every(c=>c?.transferPolicy===temporaryPolicy&&c.model==='fal-ai/kling-video/o3/standard/video-to-video/edit'));
+});
+test('photo standard refuses identity elements and media outside Kling v2.6 limits',async()=>{
+ const f=fixedFixture();assert.equal((await quote(f,{...body,quality:'photo-standard',faceId:'face'})).status,400);
+ f.assets.image.width=300;assert.equal((await quote(f,{...body,quality:'photo-standard'})).status,400);
+ const g=fixedFixture();Object.assign(g.assets.image,{width:4000,height:1000});assert.equal((await quote(g,{...body,quality:'photo-standard'})).status,400);
+});
+test('legacy qualities keep their per-second price when fixed products are also configured',async()=>{
+ const f=fixedFixture();f.assets.video.durationSeconds=8.2;const r=await quote(f,body);assert.equal(r.status,201);assert.equal((await r.json()).priceCents,270);assert.equal(f.qs.get('quote1').model,'fal-ai/kling-video/v3/pro/motion-control');
+});

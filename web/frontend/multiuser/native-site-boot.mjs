@@ -69,7 +69,7 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
  loadScript??=(name=>new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=`/multiuser/${name}`;script.onload=resolve;script.onerror=reject;document.body.appendChild(script);}));
  let binding=null,unsubscribe=()=>{},disposeAccount=()=>{},disposeStartPhoto=()=>{},invitationUi=null,ended=false;
  protectPrivateHistory(browser,()=>binding?.dispose());
- browser.rigNativeSite=true;browser.rigRequirePromptEdit=true;browser.rigVideoEnabled=false;browser.rigPaymentChannel=googlePlay?'google-play':'mollie';
+ browser.rigNativeSite=true;browser.rigVideoEnabled=false;browser.rigPaymentChannel=googlePlay?'google-play':'mollie';
  function endSession(reason){if(ended)return;ended=true;disposeAccount();disposeStartPhoto();browser.rigGenerationDispose?.();browser.rigFlowDispose?.();browser.rigOwnerVerification?.dispose();browser.rigCustomerVerification?.dispose();browser.rigFinanceDispose?.();browser.rigOwnerAdministration?.dispose();browser.rigPaymentsDispose?.();invitationUi?.dispose();binding?.dispose();unsubscribe();auth.dispose?.();studio.hidden=true;gate.hidden=false;showSignIn(true);logout.hidden=true;
   if(reason==='session_conflict'){
    status.textContent=copy.conflict;

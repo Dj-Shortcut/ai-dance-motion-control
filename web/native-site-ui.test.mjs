@@ -131,7 +131,7 @@ for(const remainingAttempts of [2,0])test(`native boot retains the bounded invit
   throw Error('Unexpected request');
  }};
  const app=await startNativeSiteApp({window:w,auth,loadScript:async name=>loaded.push(name)});try{
-  assert.equal(w.rigVideoEnabled,remainingAttempts>0);assert.equal(loaded.filter(name=>name==='generation-ui.js').length,1);assert.equal(w.rigVideoInvitationLimits.remainingAttempts,remainingAttempts);
+  assert.equal(w.rigVideoEnabled,false,'invitation testers keep their status but do not get the fixed products');assert.equal(loaded.filter(name=>name==='generation-ui.js').length,1);assert.equal(w.rigVideoInvitationLimits.remainingAttempts,remainingAttempts);
   assert.match(d.getElementById('videoAvailabilityNote').textContent,remainingAttempts?/€5 RIG-tegoed.*2 videopogingen.*10 seconden.*mislukte poging/:/2 videopogingen zijn gebruikt.*bestaande video’s blijven beschikbaar/);assert.doesNotMatch(d.getElementById('videoAvailabilityNote').textContent,/Fal|USD/);
  }finally{app.dispose();dom.window.close();}
 });
@@ -217,13 +217,13 @@ test('the Site previews a sponsored edit before replacing the selected photo',as
   assert.equal(el('startPhotoDialog').open,false);
  }finally{stop();dom.window.close();}
 });
-async function quoteFixture({native=true,approval=true,price=100,remaining=500}={}){
+async function quoteFixture({native=true,approval=true,price=500,remaining=1250}={}){
  const state=page(),{w,d}=state,store=new Map(),calls=[];let uploads=0;
- w.Blob=Blob;w.rigNativeSite=native;w.rigVideoFunding='sponsored';w.rigSessionActive=()=>true;
+ w.Blob=Blob;w.rigNativeSite=native;w.rigVideoFunding='sponsored';w.rigSessionActive=()=>true;w.rigVideoQualities=['photo-standard','photo-pro','video-swap'];w.rigFixedProducts={'photo-standard':{priceCents:250,maxSeconds:9},'photo-pro':{priceCents:500,maxSeconds:10},'video-swap':{priceCents:500,maxSeconds:10}};
  w.rigScopedStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
- const media={image:{blob:new Blob(['image'])},video:{blob:new Blob(['video'])},face:null,angles:[],quality:'pro',keepSound:true,steady:false,prompt:'Maak een dansvideo met dezelfde beweging.'};w.rigPreparedMedia=()=>media;
+ const media={image:{blob:new Blob(['image'])},video:{blob:new Blob(['video'])},selectedSeconds:5,face:null,angles:[],quality:'photo-pro',keepSound:true,steady:false,prompt:'Maak een dansvideo met dezelfde beweging.'};w.rigPreparedMedia=()=>media;
  w.rigRequest=async(path,init={})=>{calls.push([path,init]);let data;if(path==='/api/generations/recent')data={job:null};else if(path==='/api/assets')data={id:'asset'+(++uploads),status:'ready'};else if(path==='/api/sponsor-invitations/status')data={state:'eligible',remainingCents:remaining};else if(path==='/api/generation-quotes')data={id:'q1',priceCents:price,currency:'EUR',durationSeconds:3,billedSeconds:3,...(approval?{approvalToken:'t'.repeat(43),idempotencyKey:'rigchatgpt_q1'}:{})};else if(path==='/api/generations')data={id:'job1',state:'failed',refundConfirmed:true};else throw Error('unexpected '+path);return {ok:true,json:async()=>data};};
- w.eval(generation);d.dispatchEvent(new w.Event('rig-prepared-ready'));await waitFor(()=>d.getElementById('uploadDialog').open);d.getElementById('confirmUpload').click();await waitFor(()=>d.getElementById('quoteMessage').textContent.includes('1,00')||d.getElementById('quoteMessage').textContent.includes('6,00'));
+ w.eval(generation);d.dispatchEvent(new w.Event('rig-prepared-ready'));await waitFor(()=>calls.some(([p])=>p==='/api/generation-quotes')&&!w.rigGenerationBusy());
  return {...state,store,calls};
 }
 test('native browser sends its hidden quote approval only after the user confirms',async()=>{
@@ -235,9 +235,9 @@ test('native browser sends its hidden quote approval only after the user confirm
  }finally{f.dom.window.close();}
 });
 test('a native quote without approval or beyond the gift budget cannot be confirmed',async()=>{
- for(const options of [{approval:false},{approval:false,price:600}]){
+ for(const options of [{approval:false},{price:1500}]){
   const f=await quoteFixture(options);
-  try{assert.equal(f.d.getElementById('confirmGeneration').hidden,true);assert.match(f.d.getElementById('quoteMessage').textContent,options.price?/niet voldoende/:/prijsbevestiging.*niet beschikbaar/);f.d.getElementById('confirmGeneration').click();assert.equal(f.calls.some(([p])=>p==='/api/generations'),false);}finally{f.dom.window.close();}
+  try{assert.equal(f.d.getElementById('confirmGeneration').hidden,true);assert.match(f.d.getElementById('quoteMessage').textContent,options.price?/Deze video kost 6 video's\. Je hebt nog 5 video's\./:/bevestiging is momenteel niet beschikbaar/);f.d.getElementById('confirmGeneration').click();assert.equal(f.calls.some(([p])=>p==='/api/generations'),false);}finally{f.dom.window.close();}
  }
  const f=await quoteFixture({native:false,approval:false});
  try{assert.equal(f.d.getElementById('confirmGeneration').hidden,false);f.d.getElementById('confirmGeneration').click();await waitFor(()=>f.calls.some(([p])=>p==='/api/generations'));const body=JSON.parse(f.calls.find(([p])=>p==='/api/generations')[1].body);assert.equal(Object.hasOwn(body,'approvalToken'),false);assert.match(body.idempotencyKey,/^[a-f0-9-]{36}$/);}finally{f.dom.window.close();}
@@ -247,14 +247,14 @@ test('native credit dialog keeps provider information on the owner account',asyn
  const {dom,w,d}=page('https://rig.example.chatgpt.site/?payment=return'),calls=[];
  try{
   w.rigNativeSite=true;w.rigVideoFunding=funding;w.rigScopedStorage={getItem:()=>null};w.rigRequest=async path=>{calls.push(path);return Response.json({balance:325,frozen:false});};
-  w.eval(payments);await waitFor(()=>d.getElementById('creditsButton').textContent.includes('3,25'));d.getElementById('creditsButton').click();
+  w.eval(payments);await waitFor(()=>d.getElementById('creditsButton').textContent.includes('video'));d.getElementById('creditsButton').click();
   d.getElementById('refreshPayment').click();d.getElementById('resumePayment').click();await new Promise(resolve=>setTimeout(resolve,10));
-  const label=funding==='sponsored'?'Gratis RIG-tegoed':funding==='owner'?'RIG-testbudget':'RIG-testtegoed';
-  assert.equal(d.getElementById('creditsButton').textContent,`${label} € 3,25`);assert.equal(d.getElementById('creditsTitle').textContent,label);
+  const label=funding==='sponsored'?"Gratis video's":funding==='owner'?"Testvideo's":"Koop video's";
+  assert.equal(d.getElementById('creditsButton').textContent,'1 video');assert.equal(d.getElementById('creditsTitle').textContent,label);
   const explanation=d.getElementById('creditExplanation').textContent;
-  if(funding==='sponsored'){assert.match(explanation,/betaalt niets.*maker betaalt/);assert.doesNotMatch(explanation,/je (echte )?fal-tegoed/i);}
-  else if(funding==='owner')assert.match(explanation,/fictief RIG-testbudget.*Je echte fal-tegoed staat apart op fal\.ai/);
-  else {assert.match(explanation,/RIG-testtegoed/);assert.doesNotMatch(explanation,/\bfal\b/i);}
+  if(funding==='sponsored'){assert.match(explanation,/betaalt niets/);assert.doesNotMatch(explanation,/je (echte )?fal-tegoed/i);}
+  else if(funding==='owner')assert.match(explanation,/fictieve testvideo's.*Je echte fal-tegoed staat apart op fal\.ai/);
+  else {assert.match(explanation,/1 of 2 video's/);assert.doesNotMatch(explanation,/\bfal\b/i);}
   assert.equal(d.getElementById('packageList').children.length,0);assert.equal(d.getElementById('refreshPayment').hidden,true);assert.equal(d.getElementById('resumePayment').hidden,true);assert.equal(calls.every(path=>path==='/api/payments/balance'),true);
  }finally{dom.window.close();}
  }
@@ -274,15 +274,15 @@ async function creditScreen({balance=0,details={mode:'live',currency:'EUR',purch
   if(path==='/api/payments/create')return create?create(path,init):Response.json({checkoutUrl:'https://www.mollie.com/checkout/live-fixture'});
   throw Error('Unexpected payment request '+path);
  };
- w.eval(payments);await waitFor(()=>calls.length&&(d.getElementById('creditsButton').textContent.includes(',')||d.getElementById('creditsMessage').textContent.includes('kon niet worden gecontroleerd')));
+ w.eval(payments);await waitFor(()=>calls.length&&(d.getElementById('creditsButton').textContent.includes('video')||/konden? niet worden gecontroleerd/.test(d.getElementById('creditsMessage').textContent)));
  return {...state,calls,values,redirects,stop:()=>{active=false;}};
 }
 test('native live credits show exact euro price and open Mollie only after a package is chosen',async()=>{
  const f=await creditScreen({balance:100}),{d,calls,values,redirects}=f;
  try{
-  assert.match(d.getElementById('creditsButton').textContent,/RIG-tegoed.*1,00/);d.getElementById('creditsButton').click();assert.doesNotMatch(d.getElementById('creditExplanation').textContent,/\bfal\b|usd|\$/i);
+  assert.equal(d.getElementById('creditsButton').textContent,"0 video's");d.getElementById('creditsButton').click();assert.doesNotMatch(d.getElementById('creditExplanation').textContent,/\bfal\b|usd|\$/i);
   await waitFor(()=>d.getElementById('packageList').firstElementChild?.disabled===false);
-  assert.match(d.getElementById('packageList').textContent,/5,00.*tegoed.*5,00/);assert.match(d.getElementById('creditsMessage').textContent,/veilig via Mollie/);assert.doesNotMatch(d.getElementById('creditsMessage').textContent,/testmodus/);
+  assert.match(d.getElementById('packageList').textContent,/2 video's · €\s5,00/);assert.match(d.getElementById('creditsMessage').textContent,/veilig via Mollie/);assert.doesNotMatch(d.getElementById('creditsMessage').textContent,/testmodus/);
   assert.equal(calls.some(([path])=>path==='/api/payments/create'),false);d.getElementById('packageList').firstElementChild.click();await waitFor(()=>redirects.length===1);
   assert.deepEqual(redirects,['https://www.mollie.com/checkout/live-fixture']);
   const post=calls.find(([path])=>path==='/api/payments/create'),body=JSON.parse(post[1].body);
@@ -315,10 +315,10 @@ test('native order recovery finds an owned open payment without browser storage 
 });
 test('native paid return trusts the refreshed server balance and never assumes the package was credited',async()=>{
  const values=new Map([['rig-payment-request','paid_request_123456']]);let currentBalance=0;
- const f=await creditScreen({storage:values,balance:()=>currentBalance,reconcile:()=>{currentBalance=235;return Response.json({state:'paid',credits:500});}});
+ const f=await creditScreen({storage:values,balance:()=>currentBalance,reconcile:()=>{currentBalance=750;return Response.json({state:'paid',credits:500});}});
  try{
-  f.d.getElementById('creditsButton').click();await waitFor(()=>f.d.getElementById('creditsMessage').textContent.includes('bijgewerkt'));
-  assert.match(f.d.getElementById('creditsButton').textContent,/2,35/);assert.doesNotMatch(f.d.getElementById('creditsButton').textContent,/5,00/);assert.equal(values.has('rig-payment-request'),false);assert.equal(f.redirects.length,0);
+  f.d.getElementById('creditsButton').click();await waitFor(()=>f.d.getElementById('creditsMessage').textContent.includes('Betaling ontvangen'));
+  assert.equal(f.d.getElementById('creditsButton').textContent,"3 video's",'the server balance wins over the package size');assert.equal(values.has('rig-payment-request'),false);assert.equal(f.redirects.length,0);
  }finally{f.dom.window.close();}
 });
 test('native checkout URL and session are independently checked just before navigation',async()=>{
@@ -343,15 +343,15 @@ test('native final checkout navigation accepts only the verified PPRO route and 
   currentUser=bob;await assert.rejects(browser.rigCheckout(checkout),/aanmelding is gewijzigd/);assert.equal(app.binding.isActive(),false);assert.equal(redirects.length,1);
  }finally{app.dispose();dom.window.close();}
 });
-test('paid quote confirms the exact RIG euro price without a provider-cost requirement',async()=>{
+test('paid quote confirms the cost in videos without a provider-cost requirement',async()=>{
  const {dom,w,d}=page(),store=new Map(),calls=[];let uploaded=0;
- w.Blob=Blob;w.rigNativeSite=true;w.rigVideoFunding='credits';w.rigVideoMode='live';w.rigSessionActive=()=>true;
+ w.Blob=Blob;w.rigNativeSite=true;w.rigVideoFunding='credits';w.rigVideoMode='live';w.rigSessionActive=()=>true;w.rigVideoQualities=['photo-standard','photo-pro','video-swap'];w.rigFixedProducts={'photo-standard':{priceCents:250,maxSeconds:9},'photo-pro':{priceCents:500,maxSeconds:10},'video-swap':{priceCents:500,maxSeconds:10}};
  w.rigScopedStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
- const media={image:{blob:new Blob(['image'])},video:{blob:new Blob(['video'])},face:null,angles:[],quality:'pro',keepSound:true,steady:false,prompt:'Maak dezelfde dans.'};w.rigPreparedMedia=()=>media;
- w.rigRequest=async(path,init={})=>{calls.push([path,init]);return Response.json(path==='/api/generations/recent'?{job:null}:path==='/api/assets'?{id:'asset'+(++uploaded),status:'ready'}:path==='/api/payments/balance'?{balance:500,currency:'EUR',mode:'live',purchasesEnabled:true}:path==='/api/generation-quotes'?{id:'q1',priceCents:100,currency:'EUR',durationSeconds:3,billedSeconds:3,approvalToken:'t'.repeat(43),idempotencyKey:'rigchatgpt_q1'}:{error:'Unexpected request'});};
+ const media={image:{blob:new Blob(['image'])},video:{blob:new Blob(['video'])},selectedSeconds:5,face:null,angles:[],quality:'photo-pro',keepSound:true,steady:false,prompt:'Maak dezelfde dans.'};w.rigPreparedMedia=()=>media;
+ w.rigRequest=async(path,init={})=>{calls.push([path,init]);return Response.json(path==='/api/generations/recent'?{job:null}:path==='/api/assets'?{id:'asset'+(++uploaded),status:'ready'}:path==='/api/payments/balance'?{balance:1250,currency:'EUR',mode:'live',purchasesEnabled:true}:path==='/api/generation-quotes'?{id:'q1',priceCents:500,currency:'EUR',durationSeconds:3,billedSeconds:3,approvalToken:'t'.repeat(43),idempotencyKey:'rigchatgpt_q1'}:{error:'Unexpected request'});};
  try{
-  w.eval(generation);d.dispatchEvent(new w.Event('rig-prepared-ready'));await waitFor(()=>d.getElementById('uploadDialog').open);d.getElementById('confirmUpload').click();await waitFor(()=>d.getElementById('confirmGeneration').hidden===false);
-  assert.match(d.getElementById('quoteMessage').textContent,/betaal je.*1,00.*RIG-tegoed.*5,00/);assert.doesNotMatch(d.getElementById('quoteMessage').textContent,/fictie|fal|USD|testtegoed/i);assert.equal(calls.some(([path])=>path==='/api/generations'),false);
+  w.eval(generation);d.dispatchEvent(new w.Event('rig-prepared-ready'));await waitFor(()=>d.getElementById('confirmGeneration').hidden===false);
+  assert.equal(d.getElementById('quoteMessage').textContent,"Kost: 2 video's. Je hebt nog 5 video's. Mislukt de video door ons, dan krijg je je video terug.");assert.doesNotMatch(d.getElementById('quoteMessage').textContent,/€|EUR/);assert.doesNotMatch(d.getElementById('quoteMessage').textContent,/fictie|fal|USD|testtegoed/i);assert.equal(calls.some(([path])=>path==='/api/generations'),false);
  }finally{dom.window.close();}
 });
 

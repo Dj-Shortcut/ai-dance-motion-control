@@ -79,12 +79,12 @@ const generationHtml=readFileSync(new URL('./frontend/multiuser/index.html',impo
 async function generationFixture({configured=true,authenticate,withClient=true,create}={}){
  const dom=new JSDOM(generationHtml,{url:'https://rig.example.chatgpt.site/',runScripts:'outside-only'}),w=dom.window,d=w.document,calls=[],storage=new Map(),el=id=>d.getElementById(id);let assets=0,registered=configured,proofs=0;
  for(const dialog of d.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};}
- w.Blob=Blob;w.rigNativeSite=true;w.rigVideoFunding='credits';w.rigVideoMode='live';w.rigVideoQualities=['standard','pro'];w.rigSessionActive=()=>true;w.rigScopedStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- const media={image:{blob:new Blob(['image'])},video:{blob:new Blob(['video'])},face:null,angles:[],quality:'pro',selectedSeconds:5,keepSound:true,steady:false,prompt:'Mijn beweging.'};w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>media.quality;
+ w.Blob=Blob;w.rigNativeSite=true;w.rigVideoFunding='credits';w.rigVideoMode='live';w.rigVideoQualities=['photo-standard','photo-pro'];w.rigFixedProducts={'photo-standard':{priceCents:250,maxSeconds:9},'photo-pro':{priceCents:500,maxSeconds:10}};w.rigSessionActive=()=>true;w.rigScopedStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ const media={image:{blob:new Blob(['image'])},video:{blob:new Blob(['video'])},face:null,angles:[],quality:'photo-pro',selectedSeconds:5,keepSound:true,steady:false,prompt:'Mijn beweging.'};w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>media.quality;
  w.rigRequest=async(path,init={})=>{const body=typeof init.body==='string'?JSON.parse(init.body):undefined;calls.push({path,body});
   if(path==='/api/generations/recent')return Response.json({job:null});
   if(path==='/api/assets')return Response.json({id:'asset-'+(++assets),status:'ready'});
-  if(path==='/api/generation-quotes')return Response.json({id:'quote-test-only',quality:'pro',priceCents:125,currency:'EUR',durationSeconds:5,billedSeconds:5,approvalToken:'a'.repeat(43),idempotencyKey:'idempotency-test-only'});
+  if(path==='/api/generation-quotes')return Response.json({id:'quote-test-only',quality:'photo-pro',priceCents:500,currency:'EUR',durationSeconds:5,billedSeconds:5,approvalToken:'a'.repeat(43),idempotencyKey:'idempotency-test-only'});
   if(path==='/api/payments/balance')return Response.json({balance:500,mode:'live',currency:'EUR'});
   if(path==='/api/security')return Response.json({configured:registered,activeCredentialCount:registered?1:0});
   if(path.endsWith('/security/registration/options')||path.endsWith('/security/verification/options'))return Response.json(options(calls.length));
@@ -93,7 +93,7 @@ async function generationFixture({configured=true,authenticate,withClient=true,c
   throw Error('Unexpected fixture request '+path);
  };
  if(withClient)w.rigCustomerVerification=createCustomerVerification({window:w,webauthn:{browserSupportsWebAuthn:()=>true,startRegistration:async()=>({id:'test-only-registration'}),startAuthentication:async()=>{proofs++;return authenticate?authenticate():{id:'test-only-assertion-'+proofs};},cancel(){}}});
- w.eval(generationSource);d.dispatchEvent(new w.Event('rig-prepared-ready'));await waitFor(()=>el('uploadDialog').open);el('confirmUpload').click();await waitFor(()=>!el('confirmGeneration').hidden&&!el('confirmGeneration').disabled);
+ w.eval(generationSource);d.dispatchEvent(new w.Event('rig-prepared-ready'));await waitFor(()=>!el('confirmGeneration').hidden&&!el('confirmGeneration').disabled);
  return {dom,w,d,el,calls,storage,proofs:()=>proofs,close(){w.rigGenerationDispose();w.rigCustomerVerification?.dispose();w.close();}};
 }
 

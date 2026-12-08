@@ -1,8 +1,12 @@
 // UI convenience only: the private service independently enforces identity,
 // enabled state and spending limits for every video request.
 const refreshes=new WeakMap();
+// The customer flow uses only these fixed products (see web/fixed-products.mjs).
+const FIXED_QUALITIES=['photo-standard','photo-pro','video-swap'];
+// Older per-second qualities may still be listed by a server; the flow ignores them.
+const LEGACY_QUALITIES=['standard','pro','edit-standard','human-recast','prompt-edit','reference-pair'];
 export async function enableVideoIfAvailable({binding,window,document,loadScript}) {
- const unavailable=()=>{const changed=window.rigVideoInvitationLimits!=null||window.rigVideoCleanup!=null||window.rigVideoEnabled===true||Array.isArray(window.rigVideoQualities)&&window.rigVideoQualities.some(q=>q==='edit-standard'||q==='human-recast');window.rigVideoEnabled=false;window.rigVideoQualities=[];window.rigVideoCleanup=null;window.rigVideoInvitationLimits=null;window.rigVideoAvailabilityMessage=null;if(changed&&binding.isActive())document.dispatchEvent(new window.Event('rig-video-availability'));return false;};
+ const unavailable=()=>{const changed=window.rigVideoInvitationLimits!=null||window.rigVideoEnabled===true||Array.isArray(window.rigVideoQualities)&&window.rigVideoQualities.length>0;window.rigVideoEnabled=false;window.rigVideoQualities=[];window.rigVideoInvitationLimits=null;window.rigVideoAvailabilityMessage=null;if(changed&&binding.isActive())document.dispatchEvent(new window.Event('rig-video-availability'));return false;};
  const loadGenerationUi=async()=>{
   if(window.rigGenerationUiLoaded===true||window.rigVideoEnabled===true){window.rigGenerationUiLoaded=true;return;}
   if(!window.rigGenerationUiLoading)window.rigGenerationUiLoading=Promise.resolve().then(()=>loadScript('generation-ui.js'));
@@ -11,8 +15,10 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
  };
  try {
   if (!binding.isActive()) return unavailable();
-  // Signed-in users can reopen an existing job even if new video editing is offline.
-  if(window.rigRequirePromptEdit===true)await loadGenerationUi();
+  // Signed-in Site users can reopen an existing job even if new videos are offline.
+  if(window.rigNativeSite===true)await loadGenerationUi();
+  // The fixed products are advertised only on the modern configuration paths
+  // (?referencePair=1 or ?promptEdit=1); the plain path keeps older clients unchanged.
   let response=await binding.request('/api/video-config?referencePair=1',{cache:'no-store'});
   if(binding.isActive()&&[400,404].includes(response.status))response=await binding.request('/api/video-config?promptEdit=1',{cache:'no-store'});
   if (!binding.isActive() || !response.ok) return unavailable();
@@ -25,7 +31,7 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
   }
   if (!binding.isActive() || config?.enabled!==true) return unavailable();
   const qualities=config.qualities===undefined?['standard','pro']:config.qualities;
-  if(!Array.isArray(qualities)||!qualities.length||qualities.some(value=>!['standard','pro','edit-standard','human-recast','prompt-edit','reference-pair'].includes(value))||new Set(qualities).size!==qualities.length)return unavailable();
+  if(!Array.isArray(qualities)||!qualities.length||qualities.some(value=>!FIXED_QUALITIES.includes(value)&&!LEGACY_QUALITIES.includes(value))||new Set(qualities).size!==qualities.length)return unavailable();
   if(qualities.includes('human-recast')&&config.funding!=='owner-provider')return unavailable();
   if(config.funding==='credits'&&(config.mode!=='live'||config.currency!=='EUR'))return unavailable();
   if(config.funding==='owner-provider'&&(config.mode!=='live'||config.providerCurrency!=='USD'))return unavailable();
@@ -36,13 +42,12 @@ export async function enableVideoIfAvailable({binding,window,document,loadScript
   window.rigVideoFunding=['credits','sponsored','owner-provider','owner'].includes(config.funding)?config.funding:null;
   window.rigVideoMode=['credits','owner-provider'].includes(config.funding)?'live':'test';
   window.rigVideoQualities=[...qualities];
-  const cleanup=config.cleanup;window.rigVideoCleanup=config.funding==='owner-provider'&&qualities.includes('human-recast')&&cleanup?.enabled===true&&cleanup.version==='owner-cleanup-v1'&&cleanup.quality==='human-recast'&&cleanup.maxDurationSeconds===15?Object.freeze({enabled:true,version:'owner-cleanup-v1',quality:'human-recast',maxDurationSeconds:15}):null;
   window.rigVideoUnavailableReason=invitation?.remainingAttempts===0?'invitation_limit':null;
   await loadGenerationUi();
   if (!binding.isActive()) return unavailable();
-  window.rigVideoEnabled=invitation?.remainingAttempts!==0;
+  window.rigVideoEnabled=invitation?.remainingAttempts!==0&&qualities.some(q=>FIXED_QUALITIES.includes(q));
   window.rigVideoAvailabilityMessage=invitation?invitation.remainingAttempts===0?'Je 2 videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.':`€5 RIG-tegoed · nog ${invitation.remainingAttempts} ${invitation.remainingAttempts===1?'videopoging':'videopogingen'} van maximaal ${qualities.includes('prompt-edit')?invitation.promptEditMaxDurationSeconds:invitation.maxDurationSeconds} seconden. Een mislukte poging kan meetellen, ook als je tegoed terugkrijgt.`:null;
-  document.getElementById('videoAvailabilityNote').textContent=window.rigVideoAvailabilityMessage??(window.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':window.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':window.rigVideoFunding==='sponsored'?'Je testvideo’s worden betaald uit je gratis testtegoed.':window.rigVideoFunding==='owner'?'Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.':'Je ziet de prijs vóór je een video maakt.');
+  document.getElementById('videoAvailabilityNote').textContent=window.rigVideoAvailabilityMessage??(window.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':window.rigVideoFunding==='credits'?'Je betaalt met je video’s.':window.rigVideoFunding==='sponsored'?'Je testvideo’s zijn gratis.':window.rigVideoFunding==='owner'?'Mollie staat in testmodus. Videogeneratie gebruikt echt fal-tegoed.':'Je betaalt met je video’s.');
   window.rigRefreshVideoCapabilities=()=>{
    if(!binding.isActive())return Promise.resolve(false);
    if(refreshes.has(binding))return refreshes.get(binding);

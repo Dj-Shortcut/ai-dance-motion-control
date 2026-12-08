@@ -63,11 +63,15 @@ export function startGooglePlayPayments({browser,document=browser?.document}={})
  const blocked=value=>value&&(value.recoveryPending||value.refundPending||value.state!=='prepared'&&value.newPurchasesBlocked||['pending','refund_pending','review'].includes(value.state)||value.state==='credited'&&!value.consumed);
  const terminal=value=>value&&['credited','refunded','cancelled','expired'].includes(value.state)&&!blocked(value);
  const canPay=productId=>config?.enabled===true&&service&&typeof browser.PaymentRequest==='function'&&intent?.state==='prepared'&&intent.productId===productId&&intent.accountId===config.accountId&&!blocked(intent)&&!expired(intent)&&catalog.has(productId);
+ // Customers count videos (250 credit cents each), not euros.
+ const videoCount=cents=>Math.max(0,Math.floor(cents/(browser.rigVideoUnitCents??250)));
+ const videosText=n=>n===1?'1 video':`${n} video's`;
+ const publishBalance=cents=>{browser.rigBalanceCents=Number.isSafeInteger(cents)?cents:null;document.dispatchEvent(new (browser.Event??Event)('rig-balance-updated'));};
  function controls(){
   const locked=busy||reconciling||!current();
   for(const [productId,button]of buttons){
    const item=catalog.get(productId),selected=intent?.state==='prepared'&&intent.productId===productId;
-   button.textContent=selected?`Betaal ${item.formatted} via Google Play`:`${money(item.creditsCents)} tegoed · ${item.formatted}`;
+   button.textContent=selected?`Betaal ${item.formatted} via Google Play`:`${videosText(videoCount(item.creditsCents))} · ${item.formatted}`;
    button.disabled=locked||!balanceKnown||frozen||unresolved||!config?.enabled||Boolean(intent)&&!canPay(productId);
   }
   el('creditsButton').disabled=locked;el('refreshPayment').disabled=locked;
@@ -131,10 +135,10 @@ export function startGooglePlayPayments({browser,document=browser?.document}={})
    const value=await request('/api/payments/balance');if(sequence!==balanceSequence||!current())return false;
    if(value?.currency!=='EUR'||!['live','test'].includes(value.mode)||!Number.isSafeInteger(value.balance))throw Error();
    balanceKnown=true;balanceMode=value.mode;frozen=value.frozen===true;
-   el('creditsButton').textContent=`${balanceMode==='test'?'RIG-testtegoed':'RIG-tegoed'} ${money(value.balance)}`;
-   if(!busy&&!reconciling)message(frozen?'Je tegoed wordt gecontroleerd. Neem contact op met de ondersteuning.':`Je hebt ${money(value.balance)} RIG-tegoed. Je ziet de prijs vóór je bevestigt.`);
+   el('creditsButton').textContent=videosText(videoCount(value.balance));publishBalance(value.balance);
+   if(!busy&&!reconciling)message(frozen?'Je tegoed wordt gecontroleerd. Neem contact op met de ondersteuning.':`Je hebt ${videosText(videoCount(value.balance))}.`);
    controls();return true;
-  }catch{if(sequence===balanceSequence&&current()){balanceKnown=false;balanceMode=null;frozen=true;el('creditsButton').textContent='RIG-tegoed';message('Je tegoed kon niet worden gecontroleerd. Probeer later opnieuw.');controls();}return false;}
+  }catch{if(sequence===balanceSequence&&current()){balanceKnown=false;balanceMode=null;frozen=true;el('creditsButton').textContent="Video's";publishBalance(null);message('Je video\'s konden niet worden gecontroleerd. Probeer later opnieuw.');controls();}return false;}
  }
  async function getStatus(id){
   const value=await request(STATUS+(id?'?intentId='+id:''));

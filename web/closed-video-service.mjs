@@ -18,7 +18,8 @@ import {getFalPricePreflight,recastPricePerSecond} from './price-preflight.mjs';
 import {RECAST_QUALITY,RECAST_MODEL,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-contract.mjs';
 import {createSponsoredInvitationStore} from './sponsored-invitation.mjs';
 import {r2InputsConfig} from './rig-r2-inputs.mjs';
-import {loadProfitPolicy,retailPriceCents,RetailPriceLimitError,validProfitSnapshot,profitable} from './profit-policy.mjs';
+import {loadProfitPolicy,retailPriceCents,flatRetailPriceCents,RetailPriceLimitError,validProfitSnapshot,profitable} from './profit-policy.mjs';
+import {FIXED_PRODUCTS,VIDEO_SWAP,isFixedQuality,fixedDurationAllowed} from './fixed-products.mjs';
 import {invitationRenderLimits,validInvitationRenderContract,validInvitationEstimate,invitationPolicyPermitted} from './invitation-render-budget.mjs';
 const id=/^[A-Za-z0-9_-]{1,100}$/;
 const version=/^[A-Za-z0-9_.-]{1,40}$/;
@@ -36,6 +37,9 @@ function providerTransport(fetcher){return async(input,init={})=>{const u=new UR
 function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){
  const seedanceReviewedHashes=reviewedSeedanceHashes(env.RIG_SEEDANCE_REVIEWED_MEDIA_SHA256);
  const recastAvailable=recastEnabled(env,{trustedUserId,accessMode,productionContext});
+ // Photo products reuse the always-on motion endpoints; the video swap reuses
+ // the O3 edit transfer path and is therefore gated by the existing edit switch.
+ function fixedProductAvailable(quality){return isFixedQuality(quality)&&(quality!==VIDEO_SWAP||editEnabled(env));}
  function checkReferenceAccess(seconds){
   if(accessMode!=='paid'||!referencePairEnabled(env)||!validReferencePairDuration(seconds))throw Error('Invalid reference-pair estimate');
  }
@@ -70,6 +74,11 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){
  }
  async function retailPrice(quality,durationSeconds,providerEstimateUsdMicros){
   if(quality===RECAST_QUALITY&&!recastAvailable)throw Error('Recast unavailable');
+  if(isFixedQuality(quality)){
+   if(!fixedProductAvailable(quality)||!fixedDurationAllowed(quality,durationSeconds))throw Error('Invalid retail price');
+   return flatRetailPriceCents(await loadProfitPolicy(env.DB),{quality,priceCents:FIXED_PRODUCTS[quality].priceCents,providerEstimateUsdMicros,
+    fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
+  }
   const rate=quality===RECAST_QUALITY?+env.RIG_PRICE_RECAST:(quality==='edit-standard'||quality===PROMPT_EDIT||quality===REFERENCE_PAIR)?+env.RIG_PRICE_EDIT:quality==='pro'?+env.RIG_PRICE_PRO:+env.RIG_PRICE_STANDARD;
   return retailPriceCents(await loadProfitPolicy(env.DB),{quality,billedSeconds:Math.ceil(durationSeconds),rateCents:rate,providerEstimateUsdMicros,
    fundingKind:productionFundingKind(productionContext,trustedUserId),maxPriceCents:+env.RIG_CLOSED_VIDEO_MAX_CENTS});
@@ -115,6 +124,8 @@ function guard(env,priceFetch,{trustedUserId,accessMode,productionContext}){
   if(pair){
     checkReferenceAccess(durationSeconds);
     if ((model===RECAST_MODEL&&!recastAvailable)||(model===PROMPT_EDIT_MODEL&&!promptEditEnabled(env))) throw Error('Scene editor unavailable');
+  }else if(isFixedQuality(quality)){
+   if(!fixedProductAvailable(quality)||!fixedDurationAllowed(quality,durationSeconds))throw Error('Invalid estimate');
   }else if(!(['standard','pro'].includes(quality)||(quality==='edit-standard'&&editEnabled(env))||(quality===PROMPT_EDIT&&promptEditEnabled(env))||(recast&&recastAvailable))||!Number.isFinite(durationSeconds)||durationSeconds<(recast?RECAST_MIN_DURATION:3)||durationSeconds>(recast?RECAST_MAX_DURATION:quality==='edit-standard'?15:30))throw Error('Invalid estimate');
   const preflight=await priceFetch(env.FAL_KEY,quality,pair?model:undefined);
   const rate=recast?recastPricePerSecond(preflight):preflight?.prices?.[quality];
@@ -210,7 +221,7 @@ export async function createClosedVideoService(env,{trustedUserId,lease,verifyTe
     return result;
    };
   }
-  return {...stores,...(paid?{productionContext,fundingKind:productionFundingKind(productionContext,trustedUserId),invitationLimits:await invitationRenderLimits(env.DB,trustedUserId)}:{}),inputGatewayOrigin:env.RIG_SITES_BRIDGE_ORIGIN,inputR2Config:r2Inputs,inlineO3Owner,testOwnerId,assets:makeAssets(),results:createResultStore(env.BUCKET,privateResultFetch(env.FAL_KEY,transport)),falKey:env.FAL_KEY,pricing:{standard:+env.RIG_PRICE_STANDARD,pro:+env.RIG_PRICE_PRO,...(paid&&referencePairEnabled(env)?{[REFERENCE_PAIR]:+env.RIG_PRICE_EDIT}:{}),...(paid&&promptEditEnabled(env)?{[PROMPT_EDIT]:+env.RIG_PRICE_EDIT}:{}),...(editEnabled(env)?{editStandard:+env.RIG_PRICE_EDIT}:{}),...(recastAvailable?{recast:+env.RIG_PRICE_RECAST}:{}),version:env.RIG_PRICE_VERSION},trialGuard:guard(env,currentPrice,{trustedUserId,accessMode,productionContext})};
+  return {...stores,...(paid?{productionContext,fundingKind:productionFundingKind(productionContext,trustedUserId),invitationLimits:await invitationRenderLimits(env.DB,trustedUserId)}:{}),inputGatewayOrigin:env.RIG_SITES_BRIDGE_ORIGIN,inputR2Config:r2Inputs,inlineO3Owner,testOwnerId,assets:makeAssets(),results:createResultStore(env.BUCKET,privateResultFetch(env.FAL_KEY,transport)),falKey:env.FAL_KEY,pricing:{standard:+env.RIG_PRICE_STANDARD,pro:+env.RIG_PRICE_PRO,...(paid&&referencePairEnabled(env)?{[REFERENCE_PAIR]:+env.RIG_PRICE_EDIT}:{}),...(paid&&promptEditEnabled(env)?{[PROMPT_EDIT]:+env.RIG_PRICE_EDIT}:{}),...(editEnabled(env)?{editStandard:+env.RIG_PRICE_EDIT}:{}),...(recastAvailable?{recast:+env.RIG_PRICE_RECAST}:{}),fixed:Object.fromEntries(Object.entries(FIXED_PRODUCTS).filter(([quality])=>quality!==VIDEO_SWAP||editEnabled(env)).map(([quality,product])=>[quality,product.priceCents])),version:env.RIG_PRICE_VERSION},trialGuard:guard(env,currentPrice,{trustedUserId,accessMode,productionContext})};
  },generationFactory:s=>{const generation=createGenerationHandler(s,transport),drafts=createVideoDraftHandler({...s,bucket:env.BUCKET});return req=>videoDraftPath(new URL(req.url).pathname,req.method)?drafts(req):generation(req);}});
  return async req=>{
   const p=new URL(req.url).pathname;

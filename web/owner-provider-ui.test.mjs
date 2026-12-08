@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {startNativeSiteApp} from './frontend/multiuser/native-site-boot.mjs';
+import {FIXED_PRODUCTS} from './fixed-products.mjs';
+import {fixedFlow,settle} from './fixed-flow-ui-test-helper.mjs';
 
 const html=readFileSync(new URL('./frontend/multiuser/index.html',import.meta.url),'utf8');
 const generation=readFileSync(new URL('./frontend/multiuser/generation-ui.js',import.meta.url),'utf8');
@@ -13,15 +15,14 @@ function page(){
  for(const dialog of d.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;};}
  return {dom,w,d,el};
 }
-function fixture({quote:quoteOverride={},quality='pro',create,status,store=new Map(),verificationHandler}={}){
+function fixture({quote:quoteOverride={},quality='photo-pro',create,status,store=new Map(),verificationHandler}={}){
  const f=page(),{w,el}=f,calls=[],verifications=[];let uploads=0,cancelled=0;
- w.Blob=Blob;w.rigNativeSite=true;w.rigVideoFunding='owner-provider';w.rigVideoMode='live';w.rigVideoQualities=['standard','pro','edit-standard'];w.rigSessionActive=()=>true;
+ w.Blob=Blob;w.rigNativeSite=true;w.rigVideoFunding='owner-provider';w.rigVideoMode='live';w.rigVideoQualities=['photo-standard','photo-pro','video-swap'];w.rigSessionActive=()=>true;w.rigFixedProducts=FIXED_PRODUCTS;
  w.rigScopedStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
- const media={image:{blob:new Blob(['image'],{type:'image/jpeg'})},video:{blob:new Blob(['video'],{type:'video/mp4'})},face:null,angles:[],quality,keepSound:true,steady:false,prompt:'Vervang alle honden in het orkest door mijn hond.'};
+ const media={image:{blob:new Blob(['image'],{type:'image/jpeg'})},video:{blob:new Blob(['video'],{type:'video/mp4'})},selectedSeconds:5,face:null,angles:[],quality,keepSound:true,steady:false,prompt:quality==='video-swap'?'':'Laat de persoon op mijn foto de bewegingen uit de video natuurlijk nadoen.'};
  w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>quality;w.rigOpenVideo=async()=> 'blob:private-result';
  w.rigOwnerVerification={cancel(){cancelled++;},async prepare(operation,payload){verifications.push({operation,payload:JSON.parse(JSON.stringify(payload))});return verificationHandler?verificationHandler(operation,payload):{challengeId:'test-only-challenge-'+verifications.length,credential:{id:'test-only-assertion-'+verifications.length}};}};
- el('duration').value='5';
- const quote={id:'q1',funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:700000,durationSeconds:5,billedSeconds:5,quality,approvalToken:'t'.repeat(43),idempotencyKey:'rigchatgpt_q1',...(quality==='edit-standard'?{transferPolicy:'fal-temporary-links-v1'}:{}),...quoteOverride};
+ const quote={id:'q1',funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:700000,durationSeconds:5,billedSeconds:5,quality,approvalToken:'t'.repeat(43),idempotencyKey:'rigchatgpt_q1',...(quality==='video-swap'?{transferPolicy:'fal-temporary-links-v1'}:{}),...quoteOverride};
  const failed={id:'job1',state:'failed',funding:'owner-provider',providerCurrency:'USD',providerEstimateUsdMicros:700000,finalizationConfirmed:true};
  w.rigRequest=async(path,init={})=>{
   calls.push([path,init]);
@@ -38,14 +39,12 @@ function fixture({quote:quoteOverride={},quality='pro',create,status,store=new M
 }
 async function price(f){
  f.d.dispatchEvent(new f.w.Event('rig-prepared-ready'));
- await waitFor(()=>f.el('uploadDialog').open);
- f.el('confirmUpload').click();
- await waitFor(()=>!f.el('confirmUpload').disabled);
+ await waitFor(()=>f.calls.some(([path])=>path==='/api/generation-quotes')&&!f.w.rigGenerationBusy());
 }
 
 test('native owner boot enables direct Fal without replacing its account note with a gift or RIG budget',async()=>{
  const f=page(),loaded=[],user='u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
- const auth={currentSession:async()=>true,sessionSubject:async()=>user,watchSession:()=>()=>{},dispose(){},api:async path=>Response.json(path==='/api/session'?{userId:user}:{enabled:true,funding:'owner-provider',mode:'live',providerCurrency:'USD',qualities:['standard','pro','edit-standard']})};
+ const auth={currentSession:async()=>true,sessionSubject:async()=>user,watchSession:()=>()=>{},dispose(){},api:async path=>Response.json(path==='/api/session'?{userId:user}:{enabled:true,funding:'owner-provider',mode:'live',providerCurrency:'USD',qualities:['photo-standard','photo-pro','video-swap']})};
  const app=await startNativeSiteApp({window:f.w,auth,loadScript:async name=>loaded.push(name)});
  try{
   assert.equal(f.w.rigVideoEnabled,true);assert.equal(f.w.rigVideoFunding,'owner-provider');assert.equal(f.w.rigVideoMode,'live');
@@ -63,7 +62,7 @@ test('owner account badge displays no invented balance and never asks for a Moll
   w.eval(payments);assert.equal(el('creditsButton').textContent,'Eigen fal-account');
   el('creditsButton').click();await waitFor(()=>el('creditsDialog').open);
   assert.equal(el('creditsTitle').textContent,'Eigen fal-account');
-  assert.match(el('creditExplanation').textContent,/geen RIG-tegoed te kopen.*Fal-raming/);
+  assert.match(el('creditExplanation').textContent,/gekoppelde fal-account.*geen video's te kopen/);
   assert.match(el('creditsMessage').textContent,/Fal-saldo niet uitlezen.*fal\.ai/);
   assert.doesNotMatch(el('creditsButton').textContent+el('creditsMessage').textContent,/€|US\$|\$\d|testbudget|teruggezet/);
   assert.equal(el('packageList').children.length,0);assert.equal(el('refreshPayment').hidden,true);assert.equal(el('resumePayment').hidden,true);
@@ -73,12 +72,11 @@ test('owner account badge displays no invented balance and never asks for a Moll
 });
 
 test('owner sees USD estimate without a RIG balance check and explicitly consents before the first Fal edit',async()=>{
- const f=fixture({quality:'edit-standard'});
+ const f=fixture({quality:'video-swap'});
  try{
   await price(f);assert.equal(f.el('confirmGeneration').hidden,false);
   assert.match(f.el('quoteMessage').textContent,/eigen fal-account.*Fal-raming:.*0,70.*5 seconden/);
   assert.match(f.el('quoteMessage').textContent,/werkelijke Fal-kosten kunnen afwijken.*Pas na je bevestiging/);
-  assert.match(f.el('quoteMessage').textContent,/tijdelijke links.*24 uur.*Iedereen met zo’n link/);
   assert.doesNotMatch(f.el('quoteMessage').textContent,/€|RIG-tegoed|fictief|testtegoed/);
   assert.equal(f.calls.some(([path])=>path.startsWith('/api/payments/')||path==='/api/generations'),false);
   f.el('confirmGeneration').click();await waitFor(()=>f.el('quoteMessage').textContent.includes('afgesloten'));
@@ -93,7 +91,7 @@ test('owner sees USD estimate without a RIG balance check and explicitly consent
 test('owner quote requires the live USD funding proof and a native approval',async()=>{
  const invalid=[{funding:'credits'},{providerCurrency:'EUR'},{providerEstimateUsdMicros:0},{providerEstimateUsdMicros:-1},{providerEstimateUsdMicros:Number.MAX_SAFE_INTEGER+1},{durationSeconds:0,billedSeconds:0},{priceCents:100},{currency:'EUR'},{approvalToken:null},{transferPolicy:'different-policy'}];
  for(const quote of invalid){
-  const f=fixture({quote,quality:'edit-standard'});
+  const f=fixture({quote,quality:'video-swap'});
   try{await price(f);assert.equal(f.el('confirmGeneration').hidden,true,JSON.stringify(quote));f.el('confirmGeneration').click();assert.equal(f.calls.some(([path])=>path==='/api/generations'),false);}
   finally{f.dom.window.close();}
  }
@@ -104,15 +102,14 @@ test('an owner quote cannot be confirmed after the displayed funding changes',as
  try{await price(f);assert.equal(f.el('confirmGeneration').hidden,false);f.w.rigVideoFunding='credits';f.el('confirmGeneration').click();assert.equal(f.el('confirmGeneration').hidden,true);assert.equal(f.calls.some(([path])=>path==='/api/generations'),false);}finally{f.dom.window.close();}
 });
 
-test('owner preview shows provider estimate without a customer-price proposal',async()=>{
- const f=fixture();
+test('owner confirmation screen names the own fal account instead of a video count and never requests an estimate',async()=>{
+ const f=await fixedFlow({funding:'owner-provider'});
  try{
-  Object.defineProperty(f.el('motionInput'),'files',{value:[{}],configurable:true});Object.defineProperty(f.el('motionVideo'),'duration',{value:10,configurable:true});f.el('start').value='0';
-  f.el('motionVideo').dispatchEvent(new f.w.Event('loadedmetadata'));
-  await waitFor(()=>!f.el('providerEstimate').hidden);
-  assert.match(f.el('providerEstimate').textContent,/Fal-raming:.*0,70.*eigen fal-account/);
-  assert.doesNotMatch(f.el('providerEstimate').textContent,/klantprijs|€|RIG-tegoed/);
- }finally{f.dom.window.close();}
+  await f.toConfirm({tier:'pro'});assert.equal(f.el('confirmCost').textContent,'Kost: je eigen fal-account');assert.equal(f.el('prepare').textContent,'Maak mijn video');
+  f.next();await settle(()=>f.quotes.length===1&&!f.w.rigGenerationBusy());
+  assert.equal(f.calls.some(([path])=>path.startsWith('/api/estimate')||path.startsWith('/api/payments/')),false);
+  assert.doesNotMatch(f.el('quoteMessage').textContent,/€|video's/);
+ }finally{f.close();}
 });
 
 test('uncertain owner failure retains recovery even if an unrelated refund flag is present',async()=>{
@@ -130,7 +127,7 @@ test('owner recovery clears only a proven finalization, while historical credit 
  for(const [job,cleared,pattern] of [
   [{state:'failed',funding:'owner-provider',finalizationConfirmed:true,failureCode:'provider_input_unavailable'},true,/Fal kon je foto of video niet openen.*afgesloten.*fal\.ai/],
   [{state:'unknown',funding:'owner-provider'},false,/wordt gecontroleerd.*Start niet opnieuw/],
-  [{state:'failed',funding:'credits',refundConfirmed:true},true,/Je tegoed is teruggezet/],
+  [{state:'failed',funding:'credits',refundConfirmed:true},true,/Je krijgt je video terug/],
   [{state:'failed',funding:'credits',finalizationConfirmed:true},false,/tegoed wordt gecontroleerd/],
  ]){
   const store=new Map([['rig-generation-job','job1']]),f=fixture({store,status:()=>Response.json({id:'job1',...job})});
@@ -144,7 +141,7 @@ test('owner recovery clears only a proven finalization, while historical credit 
 });
 
 test('owner verification finishes before a generation intent is persisted or submitted',async()=>{
- let finish;const f=fixture({quality:'edit-standard',verificationHandler:()=>new Promise(resolve=>{finish=resolve;})});try{
+ let finish;const f=fixture({quality:'video-swap',verificationHandler:()=>new Promise(resolve=>{finish=resolve;})});try{
   await price(f);assert.equal(f.verifications.length,0);f.el('confirmGeneration').click();await waitFor(()=>typeof finish==='function');
   assert.equal(f.store.size,0);assert.equal(f.calls.some(([path])=>path==='/api/generations'),false);assert.equal(f.el('confirmGeneration').disabled,true);f.el('confirmGeneration').click();assert.equal(f.verifications.length,1);
   finish({challengeId:'test-only-bound-challenge',credential:{id:'test-only-bound-assertion'}});await waitFor(()=>f.calls.some(([path])=>path==='/api/generations'));
@@ -174,9 +171,9 @@ test('changed media, quality or funding during owner verification cannot submit 
   let finish;const f=fixture({verificationHandler:()=>new Promise(resolve=>{finish=resolve;})});try{
    await price(f);f.el('confirmGeneration').click();await waitFor(()=>typeof finish==='function');
    if(change==='media'){f.w.rigPreparedMedia=()=>({...f.media});f.d.dispatchEvent(new f.w.Event('rig-prepared-change'));assert.equal(f.cancelled(),1);}
-   else if(change==='quality')f.w.rigGenerationQuality=()=> 'standard';else{f.w.rigVideoFunding='credits';f.d.dispatchEvent(new f.w.Event('rig-generation-mode-change'));assert.equal(f.cancelled(),1);}
+   else if(change==='quality')f.w.rigGenerationQuality=()=> 'photo-standard';else{f.w.rigVideoFunding='credits';f.d.dispatchEvent(new f.w.Event('rig-generation-mode-change'));assert.equal(f.cancelled(),1);}
    finish({challengeId:'test-only-stale-challenge',credential:{id:'test-only-stale-assertion'}});await waitFor(()=>!f.el('confirmGeneration').disabled);
-   assert.equal(f.calls.some(([path])=>path==='/api/generations'),false);assert.equal(f.store.size,0);assert.equal(f.el('confirmGeneration').hidden,true);assert.match(f.el('quoteMessage').textContent,/instellingen zijn gewijzigd/);
+   assert.equal(f.calls.some(([path])=>path==='/api/generations'),false);assert.equal(f.store.size,0);assert.equal(f.el('confirmGeneration').hidden,true);assert.match(f.el('quoteMessage').textContent,/keuze is gewijzigd/);
   }finally{f.dom.window.close();}
  }
 });

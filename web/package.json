@@ -6,11 +6,12 @@
     "check:syntax": "node scripts/check-syntax.mjs",
     "build": "node build-rig-sites.mjs",
     "fixtures": "node scripts/generate-fixtures.mjs",
+    "preview:ui": "node scripts/preview-multiuser.mjs",
     "test": "npm run test:unit && npm run test:workerd && npm run test:media",
     "test:unit": "node scripts/test.mjs unit",
     "test:workerd": "node scripts/test.mjs workerd",
     "test:media": "node scripts/test.mjs media",
-    "test:reference-browser": "node scripts/test-reference-pair-browser.mjs",
+    "test:fixed-browser": "node scripts/test-fixed-flow-browser.mjs",
     "ci": "npm run check:syntax && npm run build && npm test"
   },
   "dependencies": {

@@ -25,7 +25,7 @@ async function setup({orders=[],required=true,deferredOrders,automatic=false,bil
   if(path==='/api/payments/support-requests')return init.method==='POST'?Response.json({id:ticketId,monetaryActionPerformed:false}):Response.json({requests:[]});
   throw Error('Unexpected '+path);
  };
- w.eval(script);await wait(()=>calls.length&&d.getElementById('creditsButton').textContent.includes('5,00'));d.getElementById('creditsButton').click();await wait(()=>d.getElementById('packageList').children.length&&calls.some(([p])=>p==='/api/payments/orders'));
+ w.eval(script);await wait(()=>calls.length&&d.getElementById('creditsButton').textContent.includes("2 video's"));d.getElementById('creditsButton').click();await wait(()=>d.getElementById('packageList').children.length&&calls.some(([p])=>p==='/api/payments/orders'));
  const history=async()=>{const el=d.getElementById('customerHistory');el.open=true;el.dispatchEvent(new w.Event('toggle'));await wait(()=>d.getElementById('customerHelpMessage')||el.textContent.includes('nog geen aankopen'));return el;};
  return {dom,w,d,calls,redirects,downloads,revoked,history,stop:()=>{active=false;w.rigPaymentsDispose();},close:()=>dom.window.close()};
 }
