@@ -1418,7 +1418,7 @@ test('fixed products: modern web config advertises flat prices, estimates are ex
   let rate=null;const reads=[];
   const priceFetch=async(_key,quality)=>{reads.push(quality);return {currency:'USD',unit:'second',prices:{[quality]:rate??(quality==='photo-standard'?0.112:0.168)}};};
   const paused=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
-  assert.deepEqual((await(await f.call(paused,'/api/video-config?promptEdit=1')).json()).qualities.slice(-1),['video-swap'],'photo products stay paused without the test account');
+  assert.deepEqual((await(await f.call(paused,'/api/video-config?promptEdit=1')).json()).qualities.slice(-3),['photo-standard','photo-pro','video-swap'],'photo products are open without the test account');
   const h=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
   assert.deepEqual((await(await f.call(h,'/api/video-config')).json()).qualities,['standard','pro','edit-standard']);
   const modern=await(await f.call(h,'/api/video-config?promptEdit=1')).json();

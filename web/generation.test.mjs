@@ -585,11 +585,10 @@ test('photo products quote their exact flat price and submit to their own motion
   assert.equal(f.contexts[0],undefined);
  }
 });
-test('paused photo products stay closed to everyone except the owner test account',async()=>{
+test('photo products are open to every customer once unpaused',async()=>{
  for(const quality of ['photo-standard','photo-pro']){
-  const f=fixedFixture();f.services.photoTestOwner='someone-else';assert.equal((await quote(f,{...body,quality})).status,503);
-  const g=fixedFixture();delete g.services.photoTestOwner;assert.equal((await quote(g,{...body,quality})).status,503);
-  const h=fixedFixture();assert.equal((await quote(h,{...body,quality})).status,201);
+  const f=fixedFixture();f.services.photoTestOwner='someone-else';assert.equal((await quote(f,{...body,quality})).status,201);
+  const g=fixedFixture();delete g.services.photoTestOwner;assert.equal((await quote(g,{...body,quality})).status,201);
  }
 });
 test('fixed products enforce 9/10/10 second limits and are unavailable without their flat price',async()=>{

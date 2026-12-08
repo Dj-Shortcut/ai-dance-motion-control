@@ -51,7 +51,7 @@ function validPrepared(x,kind,id) { return !!x && x.verified===true && x.kind===
 function fixedPrice(s,quality) { const cents=s.pricing.fixed?.[quality];return isFixedQuality(quality)&&cents===FIXED_PRODUCTS[quality].priceCents?cents:null; }
 function configuredRate(s,quality) { return isFixedQuality(quality)?null:quality===RECAST_QUALITY?s.pricing.recast:quality==='edit-standard'?s.pricing.editStandard:s.pricing[quality]; }
 // Paused 8 Dec 2026: their private result download has never completed in production.
-export const PHOTO_PRODUCTS_PAUSED=true;
+export const PHOTO_PRODUCTS_PAUSED=false;
 const photoResult=quality=>quality===PHOTO_STANDARD||quality===PHOTO_PRO;
 export const photoPausedFor=(quality,userId,ownerId)=>PHOTO_PRODUCTS_PAUSED&&photoResult(quality)&&!(typeof ownerId==='string'&&ownerId.length>0&&userId===ownerId);
 function qualityEnabled(s,quality,userId) { if(photoPausedFor(quality,userId,s.photoTestOwner))return false; if(isFixedQuality(quality))return fixedPrice(s,quality)!==null; const rate=configuredRate(s,quality);return Number.isSafeInteger(rate)&&rate>0; }
@@ -282,7 +282,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
             if(accepted)return fail('Deze aanvraagcode is al gebruikt.',409);
             return capacityResponse();
           }
-        }catch{return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
+        }catch(e){console.error('rig-submit-failed',JSON.stringify({step:'price',name:e?.name,message:String(e?.message??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200)}));return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
       }
       if(services.trialGuard && !await services.trialGuard.permits({durationSeconds:quote.durationSeconds,priceCents:quote.priceCents,quote}))return fail(services.trialGuard.limitMessage||'Deze prijs past niet binnen het beschikbare testbudget.',409);
       if(MOTION_QUALITIES.includes(quote.input.data.quality)){
@@ -294,9 +294,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         try {if(await services.jobs.hasRejectedRecastPair(user.id,quote.input.refs))return rejectRecastPair(409);} catch {return fail('De fotocontrole is tijdelijk niet beschikbaar.',503);}
       }
       const authorizationError=quote.fundingKind==='owner-provider'?'Je fal-opdracht kon niet veilig worden vastgelegd.':'Tegoed kon niet worden gereserveerd.';
-      let started; try {started=await services.jobs.begin({userId:user.id,quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,quote,verification:data.verification,verificationPayload:{quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,...(Object.hasOwn(data,'transferConsent')?{transferConsent:data.transferConsent}:{})}});} catch {return fail(authorizationError,503);}
+      let started; try {started=await services.jobs.begin({userId:user.id,quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,quote,verification:data.verification,verificationPayload:{quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,...(Object.hasOwn(data,'transferConsent')?{transferConsent:data.transferConsent}:{})}});} catch(e) {console.error('rig-submit-failed',JSON.stringify({step:'begin',name:e?.name,message:String(e?.message??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200)}));return fail(authorizationError,503);}
       if(started?.kind==='verification'&&started.response instanceof Response)return started.response;
-      if (!started || !['created','existing','conflict','insufficient','pending','subject_rejected','reference_photo_previously_rejected','pricing'].includes(started.kind)) return fail(authorizationError,503);
+      if (!started || !['created','existing','conflict','insufficient','pending','subject_rejected','reference_photo_previously_rejected','pricing'].includes(started.kind)) {console.error('rig-submit-failed',JSON.stringify({step:'begin-kind',kind:String(started?.kind)}));return fail(authorizationError,503);}
       if (started.kind==='pricing') return fail('Vraag de prijs opnieuw op en bevestig die opnieuw.',409);
       if (started.kind==='reference_photo_previously_rejected') return rejectRecastPair(409);
       if (started.kind==='subject_rejected') return rejectSubject(409);
