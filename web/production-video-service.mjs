@@ -11,6 +11,7 @@ import {RECAST_QUALITY,RECAST_MIN_DURATION,RECAST_MAX_DURATION} from './recast-c
 import {d1Limit} from './router.mjs';
 import {loadProfitPolicy,retailPriceCents,flatRetailPriceCents,RetailPriceLimitError,createProfitSnapshot,profitable} from './profit-policy.mjs';
 import {FIXED_PRODUCTS,FIXED_QUALITIES,VIDEO_SWAP,isFixedQuality,fixedDurationAllowed} from './fixed-products.mjs';
+import {photoPausedFor} from './generation.mjs';
 import {createPreparationBudget,consumePreparationReservation,preparationRequestBytes,preparationDeniedResponse} from './preparation-budget.mjs';
 import {createWorkflowRuntime} from './workflow-runtime.mjs';
 import {createWorkflowHttp} from './workflow-http.mjs';
@@ -35,7 +36,7 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
  const ownerEditValidation=funding==='owner-provider'&&trustedUserId===env.RIG_PRODUCTION_OWNER_USER_ID&&env.RIG_OWNER_EDIT_VALIDATION_ENABLED==='yes'&&context.env.RIG_OWNER_EDIT_VALIDATION_ENABLED==='yes';
  const ownerRecastValidation=funding==='owner-provider'&&trustedUserId===env.RIG_PRODUCTION_OWNER_USER_ID&&env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes'&&context.env.RIG_OWNER_RECAST_VALIDATION_ENABLED==='yes';
  const publicEditEnabled=env.RIG_EDIT_ENABLED==='yes'&&context.env.RIG_EDIT_ENABLED==='yes';
- const mapped={...context.env,RIG_REFERENCE_PAIR_ENABLED:env.RIG_REFERENCE_PAIR_ENABLED==='yes'&&context.env.RIG_REFERENCE_PAIR_ENABLED==='yes'?'yes':'no',RIG_PROMPT_EDIT_ENABLED:env.RIG_PROMPT_EDIT_ENABLED==='yes'&&context.env.RIG_PROMPT_EDIT_ENABLED==='yes'?'yes':'no',RIG_EDIT_ENABLED:publicEditEnabled||ownerEditValidation?'yes':'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:ownerRecastValidation?'yes':'no',RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_R2_INPUTS_ENABLED:'no',RIG_O3_INLINE_INPUTS_ENABLED:'no'};
+ const mapped={...context.env,RIG_PHOTO_TEST_USER_ID:env.RIG_PHOTO_TEST_USER_ID,RIG_REFERENCE_PAIR_ENABLED:env.RIG_REFERENCE_PAIR_ENABLED==='yes'&&context.env.RIG_REFERENCE_PAIR_ENABLED==='yes'?'yes':'no',RIG_PROMPT_EDIT_ENABLED:env.RIG_PROMPT_EDIT_ENABLED==='yes'&&context.env.RIG_PROMPT_EDIT_ENABLED==='yes'?'yes':'no',RIG_EDIT_ENABLED:publicEditEnabled||ownerEditValidation?'yes':'no',RIG_OWNER_RECAST_VALIDATION_ENABLED:ownerRecastValidation?'yes':'no',RIG_SITES_BRIDGE_ORIGIN:env.RIG_PRODUCTION_BRIDGE_ORIGIN,RIG_R2_INPUTS_ENABLED:'no',RIG_O3_INLINE_INPUTS_ENABLED:'no'};
  const verifyTenant=async()=>{
   const current=await validateProductionTenant(env);
   return env.RIG_PRODUCTION_VIDEO_ENABLED==='yes'&&current?.DB===mapped.DB&&current.RIG_PUBLIC_ORIGIN===mapped.RIG_PUBLIC_ORIGIN;
@@ -58,7 +59,7 @@ export async function createProductionVideoService(env,{trustedUserId,lease,prov
     const invitationLimits=await invitationRenderLimits(mapped.DB,trustedUserId);
     // Only the current web clients (which already ask for a modern config) see
     // the fixed products; Android 0.2.25+ asks the same way. Legacy and connector clients are unchanged.
-    const fixedClient=promptClient&&!invitationLimits,fixedQualities=FIXED_QUALITIES.filter(quality=>fixedEnabled(mapped,quality));
+    const fixedClient=promptClient&&!invitationLimits,fixedQualities=FIXED_QUALITIES.filter(quality=>fixedEnabled(mapped,quality)&&!photoPausedFor(quality,trustedUserId,env.RIG_PHOTO_TEST_USER_ID));
     return reply({enabled:true,funding,mode:'live',...(funding==='owner-provider'?{providerCurrency:'USD'}:{currency:'EUR'}),qualities:['standard','pro',...(!invitationLimits&&editEnabled(mapped)?['edit-standard']:[]),...(!invitationLimits&&recastEnabled(mapped)?[RECAST_QUALITY]:[]),...(pairClient&&!invitationLimits&&referencePairEnabled(mapped)?[REFERENCE_PAIR]:[]),...(promptClient&&promptEditEnabled(mapped)?[PROMPT_EDIT]:[]),...(fixedClient?fixedQualities:[])],...(fixedClient&&fixedQualities.length?{fixedProducts:Object.fromEntries(fixedQualities.map(quality=>[quality,{maxDurationSeconds:FIXED_PRODUCTS[quality].maxSeconds,...(funding==='owner-provider'?{}:{priceCents:FIXED_PRODUCTS[quality].priceCents,currency:'EUR'})}]))}:{}),...(invitationLimits?{invitationLimits:promptClient?{...invitationLimits,promptEditMaxDurationSeconds:6}:invitationLimits}:{}),...(!invitationLimits&&await workflowRuntime.available()?{cleanup:{enabled:true,version:'owner-cleanup-v1',quality:RECAST_QUALITY,maxDurationSeconds:15}}:{})});
    }
    if(url.pathname==='/api/estimate/fal'){

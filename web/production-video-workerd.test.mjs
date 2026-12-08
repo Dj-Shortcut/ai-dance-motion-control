@@ -1406,16 +1406,25 @@ function authenticatedIngressCase(platform,kinds,{windowScene=false}={}){
 for(const platform of ['website','android'])for(const kinds of pairKinds)authenticatedIngressCase(platform,kinds);
 authenticatedIngressCase('website',['image','video'],{windowScene:true});
 
+test('the photo test account reaches the generation quote, everyone else stays paused',async()=>{
+ const f=await fixture();try{
+  const priceFetch=async(_key,quality)=>({currency:'USD',unit:'second',prices:{[quality]:quality==='photo-standard'?0.112:0.168}});
+  const h=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  assert.ok((await(await f.call(h,'/api/video-config?promptEdit=1')).json()).qualities.includes('photo-standard'));
+ }finally{await f.mf.dispose()}
+});
 test('fixed products: modern web config advertises flat prices, estimates are exact and unprofitable rates are refused',async()=>{
  const f=await fixture();try{
   let rate=null;const reads=[];
   const priceFetch=async(_key,quality)=>{reads.push(quality);return {currency:'USD',unit:'second',prices:{[quality]:rate??(quality==='photo-standard'?0.112:0.168)}};};
-  const h=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  const paused=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  assert.deepEqual((await(await f.call(paused,'/api/video-config?promptEdit=1')).json()).qualities.slice(-3),['photo-standard','photo-pro','video-swap'],'photo products are open without the test account');
+  const h=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
   assert.deepEqual((await(await f.call(h,'/api/video-config')).json()).qualities,['standard','pro','edit-standard']);
   const modern=await(await f.call(h,'/api/video-config?promptEdit=1')).json();
   assert.deepEqual(modern.qualities.slice(-3),['photo-standard','photo-pro','video-swap']);
   assert.deepEqual(modern.fixedProducts,{'photo-standard':{maxDurationSeconds:9,priceCents:250,currency:'EUR'},'photo-pro':{maxDurationSeconds:10,priceCents:500,currency:'EUR'},'video-swap':{maxDurationSeconds:10,priceCents:500,currency:'EUR'}});
-  const noEdit=await createProductionVideoService({...f.env,RIG_EDIT_ENABLED:'no'},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  const noEdit=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE,RIG_EDIT_ENABLED:'no'},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
   assert.ok(!(await(await f.call(noEdit,'/api/video-config?promptEdit=1')).json()).qualities.includes('video-swap'));
   assert.equal((await f.call(noEdit,'/api/estimate/fal?quality=video-swap&duration=5')).status,400);
   for(const [quality,duration,cents] of [['photo-standard','9',250],['photo-pro','10',500],['video-swap','10',500],['photo-standard','3',250]]){

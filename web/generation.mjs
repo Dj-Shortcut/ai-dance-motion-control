@@ -50,7 +50,11 @@ function validPrepared(x,kind,id) { return !!x && x.verified===true && x.kind===
 // Fixed products carry a flat price (s.pricing.fixed), never a per-second rate.
 function fixedPrice(s,quality) { const cents=s.pricing.fixed?.[quality];return isFixedQuality(quality)&&cents===FIXED_PRODUCTS[quality].priceCents?cents:null; }
 function configuredRate(s,quality) { return isFixedQuality(quality)?null:quality===RECAST_QUALITY?s.pricing.recast:quality==='edit-standard'?s.pricing.editStandard:s.pricing[quality]; }
-function qualityEnabled(s,quality) { if(isFixedQuality(quality))return fixedPrice(s,quality)!==null; const rate=configuredRate(s,quality);return Number.isSafeInteger(rate)&&rate>0; }
+// Paused 8 Dec 2026: their private result download has never completed in production.
+export const PHOTO_PRODUCTS_PAUSED=false;
+const photoResult=quality=>quality===PHOTO_STANDARD||quality===PHOTO_PRO;
+export const photoPausedFor=(quality,userId,ownerId)=>PHOTO_PRODUCTS_PAUSED&&photoResult(quality)&&!(typeof ownerId==='string'&&ownerId.length>0&&userId===ownerId);
+function qualityEnabled(s,quality,userId) { if(photoPausedFor(quality,userId,s.photoTestOwner))return false; if(isFixedQuality(quality))return fixedPrice(s,quality)!==null; const rate=configuredRate(s,quality);return Number.isSafeInteger(rate)&&rate>0; }
 function validEditVideo(video) { return video.durationVerified===true&&Number.isFinite(video.durationSeconds)&&video.durationSeconds>=3&&video.durationSeconds<=15&&Number.isSafeInteger(video.width)&&video.width>=720&&video.width<=3840&&Number.isSafeInteger(video.height)&&video.height>=720&&video.height<=3840&&Number.isFinite(video.fps)&&video.fps>=23&&video.fps<=60; }
 const inlineFiveSeconds=duration=>Number.isFinite(duration)&&duration>=4.9&&duration<=5;
 function editPrompt(prompt,hasIdentity=false) { return `Edit @Video1 using the subject shown in @Image1 as the replacement subject. Keep the original camera framing, camera movement and scene timing. ${hasIdentity?'Use @Element1 for the replacement subject identity and its appearance from different angles. ':''}${TEXT_CLEANUP_PROMPT}${prompt}`; }
@@ -176,7 +180,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       const raw=await readJSON(req);
       if(['edit-standard',VIDEO_SWAP].includes(raw?.quality)&&Array.isArray(raw.angleIds)&&raw.angleIds.length>2)return fail('Gebruik voor videobewerking maximaal vier foto’s: een hoofdbeeld, een close-up en twee hoeken.',400);
       const data=inputData(raw); if (!data) return fail('Controleer je invoer.',400);
-      if (!qualityEnabled(services,data.quality)) return fail('Dit videomodel is nog niet beschikbaar.',503);
+      if (!qualityEnabled(services,data.quality,user.id)) return fail('Dit videomodel is nog niet beschikbaar.',503);
       if(services.mode==='live'&&data.quality==='edit-standard'&&data.transferPolicy!==TEMPORARY_FAL_LINKS)return fail('Bevestig de tijdelijke bestandslinks voor deze videobewerking.',400);
       const prompt=generationPrompt(data);if(prompt.length>2500)return fail('Houd je beschrijving korter.',400);
       // The verified media service limits concurrent work. Resolve assets one at
@@ -261,7 +265,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if (!quote || quote.userId!==user.id || !Number.isSafeInteger(quote.priceCents) || quote.priceCents<=0 || !Number.isFinite(quote.expiresAt) || quote.expiresAt<=Date.now() || !quote.input || !inputData(quote.input.data) || !Array.isArray(quote.input.refs) || quote.input.refs.length<2 || quote.input.refs.length>6) return fail('Prijsopgave is niet geldig of verlopen.',409);
       const pair=quote.input.data.quality===REFERENCE_PAIR;
       if(pair&&!matchesPairQuote(quote))return fail('Vraag de prijs opnieuw op en bevestig die opnieuw.',409);
-      if ((!pair&&quote.model!==MODEL[quote.input.data.quality]) || !qualityEnabled(services,quote.input.data.quality)) return fail('Dit videomodel is niet beschikbaar. Vraag opnieuw de prijs op.',409);
+      if ((!pair&&quote.model!==MODEL[quote.input.data.quality]) || !qualityEnabled(services,quote.input.data.quality,user.id)) return fail('Dit videomodel is niet beschikbaar. Vraag opnieuw de prijs op.',409);
       if(services.mode==='live'&&quote.input.data.quality==='edit-standard'&&quote.input.data.transferPolicy!==TEMPORARY_FAL_LINKS)return fail('Bevestig de tijdelijke bestandslinks voor deze videobewerking.',409);
       const temporaryLinks=(pair||[MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL].includes(quote.model))&&quote.input.data.transferPolicy===TEMPORARY_FAL_LINKS;
       // Consent authorizes this quote only. Reject before credit reservation,
@@ -278,7 +282,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
             if(accepted)return fail('Deze aanvraagcode is al gebruikt.',409);
             return capacityResponse();
           }
-        }catch{return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
+        }catch(e){console.error('rig-submit-failed',JSON.stringify({step:'price',name:e?.name,message:String(e?.message??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200)}));return fail('De prijs kon tijdelijk niet worden gecontroleerd.',503)}
       }
       if(services.trialGuard && !await services.trialGuard.permits({durationSeconds:quote.durationSeconds,priceCents:quote.priceCents,quote}))return fail(services.trialGuard.limitMessage||'Deze prijs past niet binnen het beschikbare testbudget.',409);
       if(MOTION_QUALITIES.includes(quote.input.data.quality)){
@@ -290,9 +294,9 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         try {if(await services.jobs.hasRejectedRecastPair(user.id,quote.input.refs))return rejectRecastPair(409);} catch {return fail('De fotocontrole is tijdelijk niet beschikbaar.',503);}
       }
       const authorizationError=quote.fundingKind==='owner-provider'?'Je fal-opdracht kon niet veilig worden vastgelegd.':'Tegoed kon niet worden gereserveerd.';
-      let started; try {started=await services.jobs.begin({userId:user.id,quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,quote,verification:data.verification,verificationPayload:{quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,...(Object.hasOwn(data,'transferConsent')?{transferConsent:data.transferConsent}:{})}});} catch {return fail(authorizationError,503);}
+      let started; try {started=await services.jobs.begin({userId:user.id,quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,quote,verification:data.verification,verificationPayload:{quoteId:data.quoteId,idempotencyKey:data.idempotencyKey,...(Object.hasOwn(data,'transferConsent')?{transferConsent:data.transferConsent}:{})}});} catch(e) {console.error('rig-submit-failed',JSON.stringify({step:'begin',name:e?.name,message:String(e?.message??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200)}));return fail(authorizationError,503);}
       if(started?.kind==='verification'&&started.response instanceof Response)return started.response;
-      if (!started || !['created','existing','conflict','insufficient','pending','subject_rejected','reference_photo_previously_rejected','pricing'].includes(started.kind)) return fail(authorizationError,503);
+      if (!started || !['created','existing','conflict','insufficient','pending','subject_rejected','reference_photo_previously_rejected','pricing'].includes(started.kind)) {console.error('rig-submit-failed',JSON.stringify({step:'begin-kind',kind:String(started?.kind)}));return fail(authorizationError,503);}
       if (started.kind==='pricing') return fail('Vraag de prijs opnieuw op en bevestig die opnieuw.',409);
       if (started.kind==='reference_photo_previously_rejected') return rejectRecastPair(409);
       if (started.kind==='subject_rejected') return rejectSubject(409);
@@ -432,7 +436,8 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       }
       try {
         const signal=AbortSignal.timeout(30000);
-        const lifecycle=temporaryLinks?{expiration_duration_seconds:86400}:{expiration_duration_seconds:86400,initial_acl:{default:'forbid',rules:[]}};
+        // Photo products: private inputs, but a 24-hour unlisted result like every route that has completed in production.
+        const lifecycle=temporaryLinks||photoResult(quote.input.data.quality)?{expiration_duration_seconds:86400}:{expiration_duration_seconds:86400,initial_acl:{default:'forbid',rules:[]}};
         const r=await fetchImpl(`${QUEUE}/${quote.model}`,{method:'POST',redirect:'manual',signal,headers:{Authorization:`Key ${services.falKey}`,'Content-Type':'application/json','X-Fal-No-Retry':'1','X-Fal-Request-Start-Timeout':'300','x-app-fal-disable-fallback':'true','X-Fal-Store-IO':'0','X-Fal-Object-Lifecycle-Preference':JSON.stringify(lifecycle)},body:providerBody});
         if(!r.ok){
           if(typeof services.jobs.markSubmissionRejected==='function'){
@@ -475,11 +480,12 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         model=q.model;
         expectedSeconds=expectedResultDuration(q);
         const pair=q.input.data.quality===REFERENCE_PAIR;
-        if(pair?!referenceAdapter(model):MODEL[q.input.data.quality]!==model)return fail('Status is tijdelijk niet beschikbaar.',503);
+        if(pair?!referenceAdapter(model):MODEL[q.input.data.quality]!==model){console.error('rig-status-model-mismatch',JSON.stringify({job:job.id}));return fail('Status is tijdelijk niet beschikbaar.',503);}
         requestFamily=pair?referenceAdapter(model).queue:model===PROMPT_EDIT_MODEL?PROMPT_EDIT_QUEUE:model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
         if((pair||[MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model))&&q.input.data.transferPolicy===TEMPORARY_FAL_LINKS)resultTransferPolicy=TEMPORARY_FAL_LINKS;
+        if(photoResult(q.input.data.quality))resultTransferPolicy=TEMPORARY_FAL_LINKS;
         allowInlineEcho=resultTransferPolicy===undefined&&services.inlineO3Owner===user.id&&q.model===MODEL['edit-standard']&&inlineFiveSeconds(q.durationSeconds);
-      }catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
+      }catch(error){console.error('rig-status-quote-failed',JSON.stringify({job:job.id,name:error?.name,message:String(error?.message??'').slice(0,200)}));return fail('Status is tijdelijk niet beschikbaar.',503);}
       const url=`${QUEUE}/${requestFamily}/requests/${encodeURIComponent(job.falRequestId)}`;
       let claim; try {claim=await services.jobs.claimPoll(user.id,job.id);} catch {return fail('Status is tijdelijk niet beschikbaar.',503);}
       if(!claim || claim.kind!=='acquired' || !REQ_ID.test(claim.token??'')) {
@@ -542,6 +548,8 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);return respond(await publicFailure(failed));}
           catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
         }
+        // Name and message only: no URL, key or provider payload.
+        console.error('rig-status-poll-failed',JSON.stringify({job:job.id,name:error?.name,message:String(error?.message??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200)}));
         return fail('Status is tijdelijk niet beschikbaar.',503);
       }
       finally {try {await services.jobs.releasePoll(user.id,job.id,claim.token);} catch {/* lease expiry permits recovery */}}
