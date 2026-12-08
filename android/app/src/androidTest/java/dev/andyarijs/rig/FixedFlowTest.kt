@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -82,6 +83,14 @@ class FixedFlowTest : DutchRigUiTest() {
         assertTrue(fixture.model.state.value.showCredits)
         compose.onNodeWithTag("rig-buy-balance").assertTextEquals("Je hebt 2 video's.")
         compose.saveScreen("fixed-buy-sheet")
+    }
+
+    @Test fun startScreenShowsBothExamplesLikeTheWebsite() = flow { _ ->
+        compose.onNodeWithTag("rig-start-examples").assertExists()
+        compose.onNodeWithText("Zo ziet het eruit").assertExists()
+        compose.onNodeWithContentDescription("Voorbeeld Op je foto: de man van de foto doet de dans na.").assertExists()
+        compose.onNodeWithContentDescription("Voorbeeld In de video: de man van de foto danst in de kamer uit de video.").assertExists()
+        compose.onNodeWithText("Linksboven zie je de foto en de video die we gebruikten.").assertExists()
     }
 
     @Test fun qualitySliderMovesBetweenOneAndTwoVideos() = flow { fixture ->

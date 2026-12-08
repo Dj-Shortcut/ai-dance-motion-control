@@ -89,4 +89,8 @@
     <string name="msgf_starting">Ta vidéo démarre…</string>
     <string name="msgf_quote_failed">Ta vidéo n’a pas pu être préparée. Réessaie.</string>
     <string name="msgf_transfer_failed">Le transfert des fichiers n’a pas pu être confirmé. Réessaie.</string>
+    <string name="flow_examples_title">Voici le résultat</string>
+    <string name="flow_examples_note">En haut à gauche : la photo et la vidéo utilisées.</string>
+    <string name="flow_example_photo_label">Exemple Sur ta photo : l’homme de la photo reproduit la danse.</string>
+    <string name="flow_example_video_label">Exemple Dans la vidéo : l’homme de la photo danse dans la pièce de la vidéo.</string>
 </resources>

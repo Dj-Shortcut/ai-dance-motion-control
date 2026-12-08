@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -318,6 +319,7 @@ private fun StartScreen(s: RigScreenState, choosePhoto: () -> Unit, chooseVideo:
         }
     }
     Text(rigString(R.string.flow_photo_tip), color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+    StartExamples()
     if (s.session == null) TextButton(onClick = openPrivacy,
         modifier = Modifier.testTag("rig-start-privacy")) { Text(rigString(R.string.rig_privacy), color = Muted, fontSize = 13.sp) }
 }
@@ -802,6 +804,52 @@ private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: Nor
         Text(if (preview == null) rigString(R.string.screen_image_loading) else rigString(R.string.screen_preview_failed), color = Muted, fontSize = 12.sp)
     }
 }
+/** Two fixed examples on the start screen; the same videos as the website. */
+@Composable
+private fun StartExamples() {
+    Text(rigString(R.string.flow_examples_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+        modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
+    Row(Modifier.fillMaxWidth().testTag("rig-start-examples"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ExampleCard(R.raw.rig_voorbeeld_op_je_foto, rigString(R.string.flow_example_photo_label),
+            rigString(R.string.flow_mode_photo), rigString(R.string.flow_mode_photo_help), Modifier.weight(1f))
+        ExampleCard(R.raw.rig_voorbeeld_in_de_video, rigString(R.string.flow_example_video_label),
+            rigString(R.string.flow_mode_video), rigString(R.string.flow_mode_video_help), Modifier.weight(1f))
+    }
+    Text(rigString(R.string.flow_examples_note), color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 10.dp))
+}
+
+@Composable
+private fun ExampleCard(rawId: Int, label: String, title: String, help: String, modifier: Modifier) {
+    Column(modifier) {
+        ExampleVideo(rawId, Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF07090A)).clearAndSetSemantics { contentDescription = label })
+        Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        Text(help, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+/** Muted, looping, no controls. The player exists only while the screen is started. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun ExampleVideo(rawId: Int, modifier: Modifier) {
+    val context = LocalContext.current
+    var player by remember(rawId) { mutableStateOf<ExoPlayer?>(null) }
+    LifecycleStartEffect(rawId) {
+        val active = ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.parse("android.resource://${context.packageName}/$rawId")))
+            volume = 0f
+            repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            prepare()
+        }
+        player = active
+        onStopOrDispose { player = null; active.release() }
+    }
+    AndroidView(factory = { PlayerView(it).apply { useController = false
+        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM; this.player = player } },
+        update = { it.player = player }, modifier = modifier)
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable internal fun NativeVideo(uri: Uri, positionMs: Long, onPosition: (Uri, Long) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current

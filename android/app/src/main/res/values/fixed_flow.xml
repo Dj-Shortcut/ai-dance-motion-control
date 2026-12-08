@@ -114,4 +114,8 @@
         <item>@string/msgf_quote_failed</item>
         <item>@string/msgf_transfer_failed</item>
     </array>
+    <string name="flow_examples_title">Zo ziet het eruit</string>
+    <string name="flow_examples_note">Linksboven zie je de foto en de video die we gebruikten.</string>
+    <string name="flow_example_photo_label">Voorbeeld Op je foto: de man van de foto doet de dans na.</string>
+    <string name="flow_example_video_label">Voorbeeld In de video: de man van de foto danst in de kamer uit de video.</string>
 </resources>

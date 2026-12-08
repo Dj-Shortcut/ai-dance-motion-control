@@ -89,4 +89,8 @@
     <string name="msgf_starting">Your video is starting…</string>
     <string name="msgf_quote_failed">Your video could not be set up. Try again.</string>
     <string name="msgf_transfer_failed">The file transfer could not be confirmed. Try again.</string>
+    <string name="flow_examples_title">This is what it looks like</string>
+    <string name="flow_examples_note">Top left: the photo and the video we used.</string>
+    <string name="flow_example_photo_label">Example On your photo: the man from the photo copies the dance.</string>
+    <string name="flow_example_video_label">Example In the video: the man from the photo dances in the room from the video.</string>
 </resources>
