@@ -1,5 +1,6 @@
 import {REFERENCE_PAIR,REFERENCE_PAIR_CONFIG_PATH} from './reference-pair-contract.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_CONFIG_PATH} from './prompt-edit-contract.mjs';
+import {isFixedQuality} from './fixed-products.mjs';
 // A deliberately small native transport for the existing private handlers.
 // Authentication and server-side re-signing never expose the Sites bridge key.
 import {SITE_HEADER_NAMES,SIGNED_CONTENT_HEADERS,sitesCanonical,sitesHmac,sitesDigest,sitesRequestBodyLimit,sitesPreparationWrite,sitesGooglePlayPath,sitesCustomerSecurityPath,sitesVideoDraftPath,sitesAccountServicePath,sitesTesterCodePath} from './sites-bridge-protocol.mjs';
@@ -143,7 +144,7 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
   const value=await result.json(),ready=Boolean(configuredAndroidOrigin(env));
   if(target==='/api/session')return json({...value,nativeSecurityReady:ready});
   const {cleanup,...config}=value;
-  return json({...config,...(Array.isArray(config.qualities)?{qualities:config.qualities.filter(quality=>['standard','pro','edit-standard','human-recast',PROMPT_EDIT,REFERENCE_PAIR].includes(quality))}:{}),nativeSecurityReady:ready,...(!ready?{enabled:false,code:'android_passkey_not_configured'}:{})});
+  return json({...config,...(Array.isArray(config.qualities)?{qualities:config.qualities.filter(quality=>['standard','pro','edit-standard','human-recast',PROMPT_EDIT,REFERENCE_PAIR].includes(quality)||isFixedQuality(quality))}:{}),nativeSecurityReady:ready,...(!ready?{enabled:false,code:'android_passkey_not_configured'}:{})});
  }
  return result;
 }
