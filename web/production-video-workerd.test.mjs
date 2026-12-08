@@ -1410,12 +1410,14 @@ test('fixed products: modern web config advertises flat prices, estimates are ex
  const f=await fixture();try{
   let rate=null;const reads=[];
   const priceFetch=async(_key,quality)=>{reads.push(quality);return {currency:'USD',unit:'second',prices:{[quality]:rate??(quality==='photo-standard'?0.112:0.168)}};};
-  const h=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  const paused=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  assert.deepEqual((await(await f.call(paused,'/api/video-config?promptEdit=1')).json()).qualities.slice(-1),['video-swap'],'photo products stay paused without the test account');
+  const h=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
   assert.deepEqual((await(await f.call(h,'/api/video-config')).json()).qualities,['standard','pro','edit-standard']);
   const modern=await(await f.call(h,'/api/video-config?promptEdit=1')).json();
   assert.deepEqual(modern.qualities.slice(-3),['photo-standard','photo-pro','video-swap']);
   assert.deepEqual(modern.fixedProducts,{'photo-standard':{maxDurationSeconds:9,priceCents:250,currency:'EUR'},'photo-pro':{maxDurationSeconds:10,priceCents:500,currency:'EUR'},'video-swap':{maxDurationSeconds:10,priceCents:500,currency:'EUR'}});
-  const noEdit=await createProductionVideoService({...f.env,RIG_EDIT_ENABLED:'no'},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
+  const noEdit=await createProductionVideoService({...f.env,RIG_PHOTO_TEST_USER_ID:ALICE,RIG_EDIT_ENABLED:'no'},{trustedUserId:ALICE,providerFetch:f.provider,priceFetch});
   assert.ok(!(await(await f.call(noEdit,'/api/video-config?promptEdit=1')).json()).qualities.includes('video-swap'));
   assert.equal((await f.call(noEdit,'/api/estimate/fal?quality=video-swap&duration=5')).status,400);
   for(const [quality,duration,cents] of [['photo-standard','9',250],['photo-pro','10',500],['video-swap','10',500],['photo-standard','3',250]]){

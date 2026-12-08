@@ -570,7 +570,7 @@ test('missing or corrupted quote policy prevents result access before any provid
 
 // Fixed-price products: flat price, model per quality, duration limits.
 const fixedPricing={'photo-standard':250,'photo-pro':500,'video-swap':500};
-function fixedFixture(){const f=temporaryFixture();f.services.pricing.fixed={...fixedPricing};Object.assign(f.assets.image,{width:1080,height:1440});return f;}
+function fixedFixture(){const f=temporaryFixture();f.services.pricing.fixed={...fixedPricing};f.services.photoTestOwner='u1';Object.assign(f.assets.image,{width:1080,height:1440});return f;}
 test('photo products quote their exact flat price and submit to their own motion-control endpoint',async()=>{
  for(const [quality,model,cents,payloadKeys] of [
   ['photo-standard','fal-ai/kling-video/v2.6/pro/motion-control',250,['character_orientation','image_url','keep_original_sound','prompt','video_url']],
@@ -580,7 +580,16 @@ test('photo products quote their exact flat price and submit to their own motion
   assert.equal(value.priceCents,cents);assert.equal(value.quality,quality);assert.equal(f.qs.get('quote1').model,model);
   assert.equal((await submit(f)).status,202);const sent=f.calls().submitted;
   assert.equal(sent.url,`https://queue.fal.run/${model}`);assert.deepEqual(Object.keys(sent.body).sort(),payloadKeys);assert.equal(sent.body.character_orientation,'video');
+  // Private ACL results never completed in production; photo results use the 24-hour unlisted route.
+  assert.deepEqual(JSON.parse(sent.headers['X-Fal-Object-Lifecycle-Preference']),{expiration_duration_seconds:86400});
   assert.equal(f.contexts[0],undefined);
+ }
+});
+test('paused photo products stay closed to everyone except the owner test account',async()=>{
+ for(const quality of ['photo-standard','photo-pro']){
+  const f=fixedFixture();f.services.photoTestOwner='someone-else';assert.equal((await quote(f,{...body,quality})).status,503);
+  const g=fixedFixture();delete g.services.photoTestOwner;assert.equal((await quote(g,{...body,quality})).status,503);
+  const h=fixedFixture();assert.equal((await quote(h,{...body,quality})).status,201);
  }
 });
 test('fixed products enforce 9/10/10 second limits and are unavailable without their flat price',async()=>{
