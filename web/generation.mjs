@@ -114,6 +114,12 @@ async function readJSON(req) {
   } catch { try { await reader.cancel(); } catch {} return null; }
 }
 
+// Logs fal's own status and reason (URLs stripped, truncated). Never the key.
+async function logFalError(step,ids,res,extra){
+  let detail='';
+  try{if(res)detail=(await res.clone().text()).slice(0,800).replace(/https?:\/\/\S+/g,'<url>').replace(/\s+/g,' ').slice(0,300);}catch{}
+  try{console.error('rig-fal-error',JSON.stringify({step,...ids,status:res?.status??null,detail,...(extra??{})}));}catch{}
+}
 function inputData(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   if(o.quality===REFERENCE_PAIR){
@@ -440,6 +446,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         const lifecycle=temporaryLinks||photoResult(quote.input.data.quality)?{expiration_duration_seconds:86400}:{expiration_duration_seconds:86400,initial_acl:{default:'forbid',rules:[]}};
         const r=await fetchImpl(`${QUEUE}/${quote.model}`,{method:'POST',redirect:'manual',signal,headers:{Authorization:`Key ${services.falKey}`,'Content-Type':'application/json','X-Fal-No-Retry':'1','X-Fal-Request-Start-Timeout':'300','x-app-fal-disable-fallback':'true','X-Fal-Store-IO':'0','X-Fal-Object-Lifecycle-Preference':JSON.stringify(lifecycle)},body:providerBody});
         if(!r.ok){
+          await logFalError('submit',{job:jobId,model:quote.model},r);
           if(typeof services.jobs.markSubmissionRejected==='function'){
             const proof=await providerSubmissionRejection(r,{signal,userId:user.id,jobId,model:quote.model});
             if(proof){
@@ -505,10 +512,11 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       try {
         const status=await fetchImpl(`${url}/status`,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
         if(status.status===404)return await checkHistoricalFailure();
-        if(!status.ok)throw Error();
-        const s=await providerJSON(status,{signal}); if(s.request_id!==job.falRequestId || !['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status)) throw Error();
+        if(!status.ok){await logFalError('status',{job:job.id,model},status);throw Error('fal status '+status.status);}
+        const s=await providerJSON(status,{signal}); if(s.request_id!==job.falRequestId || !['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status)) {await logFalError('status-body',{job:job.id,model},null,{falStatus:String(s?.status??'').slice(0,40)});throw Error('fal status body');}
         if(s.status!=='COMPLETED') return respond({...publicJob(job),state:s.status==='IN_QUEUE'?'queued':'processing'});
         if(s.error || s.error_type) {
+          await logFalError('completed-with-error',{job:job.id,model},null,{error:String(s.error??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,300),errorType:String(s.error_type??'').slice(0,80)});
           const reason=await completedStatusFailure(s,{signal,requestId:job.falRequestId,allowInlineEcho,model,
             fetchResult:deadline=>fetchImpl(url,{signal:deadline,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}})});
           if(!reason)return respond({...publicJob(job),state:'needs_review'});
@@ -517,13 +525,14 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }
         const response=await fetchImpl(url,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
         if(!response.ok){
+          await logFalError('result',{job:job.id,model},response);
           const reason=await providerInputValidation(response,{signal,requestId:job.falRequestId,allowInlineEcho,model});
           if(reason){
             const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
             return respond(await publicFailure(failed));
           }
           if(response.status===404 || response.status===422)return await checkHistoricalFailure();
-          throw Error();
+          throw Error('fal result '+response.status);
         }
         if(response.status!==200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||'')){
           throw Error('Unverified provider result');
