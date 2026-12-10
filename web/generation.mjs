@@ -114,11 +114,14 @@ async function readJSON(req) {
   } catch { try { await reader.cancel(); } catch {} return null; }
 }
 
-// Logs fal's own status and reason (URLs stripped, truncated). Never the key.
-async function logFalError(step,ids,res,extra){
-  let detail='';
-  try{if(res)detail=(await res.clone().text()).slice(0,800).replace(/https?:\/\/\S+/g,'<url>').replace(/\s+/g,' ').slice(0,300);}catch{}
-  try{console.error('rig-fal-error',JSON.stringify({step,...ids,status:res?.status??null,detail,...(extra??{})}));}catch{}
+function logFalError(step, job, model, status, reason) {
+  // Provider prose, status fields and parse exceptions can echo customer inputs.
+  try {
+    console.error('rig-fal-error', JSON.stringify({step, job, model, status, reason: failureMessage(reason) ? reason : null}));
+  } catch {}
+}
+function discardUnreadBody(response) {
+  if (!response.bodyUsed) void response.body?.cancel().catch(() => {});
 }
 function inputData(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
@@ -446,13 +449,13 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         const lifecycle=temporaryLinks||photoResult(quote.input.data.quality)?{expiration_duration_seconds:86400}:{expiration_duration_seconds:86400,initial_acl:{default:'forbid',rules:[]}};
         const r=await fetchImpl(`${QUEUE}/${quote.model}`,{method:'POST',redirect:'manual',signal,headers:{Authorization:`Key ${services.falKey}`,'Content-Type':'application/json','X-Fal-No-Retry':'1','X-Fal-Request-Start-Timeout':'300','x-app-fal-disable-fallback':'true','X-Fal-Store-IO':'0','X-Fal-Object-Lifecycle-Preference':JSON.stringify(lifecycle)},body:providerBody});
         if(!r.ok){
-          await logFalError('submit',{job:jobId,model:quote.model},r);
-          if(typeof services.jobs.markSubmissionRejected==='function'){
-            const proof=await providerSubmissionRejection(r,{signal,userId:user.id,jobId,model:quote.model});
-            if(proof){
-              const failed=await services.jobs.markSubmissionRejected(user.id,jobId,proof);
-              return respond(await publicFailure(failed));
-            }
+          const proof = typeof services.jobs.markSubmissionRejected === 'function'
+            ? await providerSubmissionRejection(r,{signal,userId:user.id,jobId,model:quote.model}) : null;
+          discardUnreadBody(r);
+          logFalError('submit',jobId,quote.model,r.status,proof?.code);
+          if(proof){
+            const failed=await services.jobs.markSubmissionRejected(user.id,jobId,proof);
+            return respond(await publicFailure(failed));
           }
           throw Error('ambiguous');
         }
@@ -492,7 +495,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         if((pair||[MODEL['edit-standard'],RECAST_MODEL,PROMPT_EDIT_MODEL].includes(q.model))&&q.input.data.transferPolicy===TEMPORARY_FAL_LINKS)resultTransferPolicy=TEMPORARY_FAL_LINKS;
         if(photoResult(q.input.data.quality))resultTransferPolicy=TEMPORARY_FAL_LINKS;
         allowInlineEcho=resultTransferPolicy===undefined&&services.inlineO3Owner===user.id&&q.model===MODEL['edit-standard']&&inlineFiveSeconds(q.durationSeconds);
-      }catch(error){console.error('rig-status-quote-failed',JSON.stringify({job:job.id,name:error?.name,message:String(error?.message??'').slice(0,200)}));return fail('Status is tijdelijk niet beschikbaar.',503);}
+      }catch{console.error('rig-status-quote-failed',JSON.stringify({job:job.id}));return fail('Status is tijdelijk niet beschikbaar.',503);}
       const url=`${QUEUE}/${requestFamily}/requests/${encodeURIComponent(job.falRequestId)}`;
       let claim; try {claim=await services.jobs.claimPoll(user.id,job.id);} catch {return fail('Status is tijdelijk niet beschikbaar.',503);}
       if(!claim || claim.kind!=='acquired' || !REQ_ID.test(claim.token??'')) {
@@ -511,22 +514,31 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       }
       try {
         const status=await fetchImpl(`${url}/status`,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
-        if(status.status===404)return await checkHistoricalFailure();
-        if(!status.ok){await logFalError('status',{job:job.id,model},status);throw Error('fal status '+status.status);}
-        const s=await providerJSON(status,{signal}); if(s.request_id!==job.falRequestId || !['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status)) {await logFalError('status-body',{job:job.id,model},null,{falStatus:String(s?.status??'').slice(0,40)});throw Error('fal status body');}
+        if(!status.ok){
+          discardUnreadBody(status);
+          logFalError('status',job.id,model,status.status);
+          if(status.status===404)return await checkHistoricalFailure();
+          throw Error('fal status '+status.status);
+        }
+        const s=await providerJSON(status,{signal});
+        if(s?.request_id!==job.falRequestId || !['IN_QUEUE','IN_PROGRESS','COMPLETED'].includes(s.status)) {
+          logFalError('status-body',job.id,model,status.status);
+          throw Error('fal status body');
+        }
         if(s.status!=='COMPLETED') return respond({...publicJob(job),state:s.status==='IN_QUEUE'?'queued':'processing'});
         if(s.error || s.error_type) {
-          await logFalError('completed-with-error',{job:job.id,model},null,{error:String(s.error??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,300),errorType:String(s.error_type??'').slice(0,80)});
           const reason=await completedStatusFailure(s,{signal,requestId:job.falRequestId,allowInlineEcho,model,
             fetchResult:deadline=>fetchImpl(url,{signal:deadline,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}})});
+          logFalError('completed-with-error',job.id,model,status.status,reason);
           if(!reason)return respond({...publicJob(job),state:'needs_review'});
           const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
           return respond(await publicFailure(failed));
         }
         const response=await fetchImpl(url,{signal,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}});
         if(!response.ok){
-          await logFalError('result',{job:job.id,model},response);
           const reason=await providerInputValidation(response,{signal,requestId:job.falRequestId,allowInlineEcho,model});
+          discardUnreadBody(response);
+          logFalError('result',job.id,model,response.status,reason);
           if(reason){
             const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
             return respond(await publicFailure(failed));
@@ -557,8 +569,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
           try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);return respond(await publicFailure(failed));}
           catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
         }
-        // Name and message only: no URL, key or provider payload.
-        console.error('rig-status-poll-failed',JSON.stringify({job:job.id,name:error?.name,message:String(error?.message??'').replace(/https?:\/\/\S+/g,'<url>').slice(0,200)}));
+        console.error('rig-status-poll-failed',JSON.stringify({job:job.id,model}));
         return fail('Status is tijdelijk niet beschikbaar.',503);
       }
       finally {try {await services.jobs.releasePoll(user.id,job.id,claim.token);} catch {/* lease expiry permits recovery */}}

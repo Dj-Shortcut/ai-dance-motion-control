@@ -157,13 +157,22 @@ test('audit reports corrupt and orphan records without repairing them and reject
 test('real D1 isolates a proven subject failure by owner and immutable image and rejects stale motion reservations atomically',async()=>{
  const user='subject-owner',other='subject-other',sha='a'.repeat(64),changed='b'.repeat(64),image='image',video='video';
  const input=(hash,quality)=>({data:{imageId:image,videoId:video,quality},refs:[{id:image,kind:'image',sha256:hash},{id:video,kind:'video',sha256:'c'.repeat(64)}]});
- const createQuote=async(u,quality,hash=sha)=>{const model=quality==='edit-standard'?'fal-ai/kling-video/o3/standard/video-to-video/edit':`fal-ai/kling-video/v3/${quality}/motion-control`,body=input(hash,quality);const q=await stores.quotes.create({userId:u,model,input:body,priceCents:125,pricingVersion:'test',durationSeconds:5});return {...q,model,input:body,priceCents:125}};
+ const models={
+  standard:'fal-ai/kling-video/v3/standard/motion-control',pro:'fal-ai/kling-video/v3/pro/motion-control',
+  'photo-standard':'fal-ai/kling-video/v2.6/pro/motion-control','edit-standard':'fal-ai/kling-video/o3/standard/video-to-video/edit'
+ };
+ const createQuote=async(u,quality,hash=sha)=>{
+  const model=models[quality],body=input(hash,quality);
+  const q=await stores.quotes.create({userId:u,model,input:body,priceCents:125,pricingVersion:'test',durationSeconds:5});
+  return {...q,model,input:body,priceCents:125};
+ };
  await fund(user,500);await fund(other,500);
- const standard=await createQuote(user,'standard'),pro=await createQuote(user,'pro'),o3=await createQuote(user,'edit-standard'),different=await createQuote(other,'pro');
- const rejected=await createQuote(user,'pro');
+ const standard=await createQuote(user,'standard'),pro=await createQuote(user,'pro'),photo=await createQuote(user,'photo-standard');
+ const o3=await createQuote(user,'edit-standard'),different=await createQuote(other,'photo-standard');
+ const rejected=await createQuote(user,'photo-standard');
  await db.prepare("INSERT INTO rig_generation_jobs(id,user_id,quote_id,idempotency_key,price_cents,state,fal_request_id,failure_code,created_at) VALUES(?,?,?,?,125,'failed','known-request','provider_subject_not_detected',?)").bind('subject-failed',user,rejected.id,'old',Date.now()).run();
  assert.equal(await stores.jobs.hasKnownSubjectRejection(user,sha),true);assert.equal(await stores.jobs.hasKnownSubjectRejection(user,changed),false);assert.equal(await stores.jobs.hasKnownSubjectRejection(other,sha),false);
- for(const q of [standard,pro])assert.equal((await stores.jobs.begin({userId:user,quoteId:q.id,idempotencyKey:'attempt-'+q.input.data.quality,quote:q})).kind,'subject_rejected');
+ for(const q of [standard,pro,photo])assert.equal((await stores.jobs.begin({userId:user,quoteId:q.id,idempotencyKey:'attempt-'+q.input.data.quality,quote:q})).kind,'subject_rejected');
  assert.equal((await db.prepare('SELECT SUM(delta) n FROM rig_ledger WHERE user_id=?').bind(user).first()).n,500);
  assert.equal((await db.prepare("SELECT COUNT(*) n FROM rig_generation_jobs WHERE user_id=? AND state='submitting'").bind(user).first()).n,0);
  assert.equal((await stores.jobs.begin({userId:user,quoteId:o3.id,idempotencyKey:'edit',quote:o3})).kind,'created');

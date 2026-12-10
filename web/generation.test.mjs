@@ -59,6 +59,51 @@ test('explicit provider failure is terminal while transient result storage remai
  const f=fixture();await quote(f);await submit(f);f.setTerminalError('Model failed');const r=await f.handler(get('/api/generations/job1'));assert.equal((await r.json()).state,'failed');
  const g=fixture();await quote(g);await submit(g);g.services.results.store=async()=>{throw Error('storage unavailable')};assert.equal((await g.handler(get('/api/generations/job1'))).status,503);assert.equal((await g.services.jobs.getOwned('u1','job1')).state,'queued');
 });
+test('Fal diagnostics retain HTTP status and classified reasons without retaining input echoes',async t=>{
+ const logs=[];
+ t.mock.method(console,'error',(...args)=>logs.push(args));
+ const privateText='customer_fixture';
+ const detail=[{loc:['body','prompt'],type:'value_error',msg:privateText,input:privateText}];
+ const rejection=()=>Response.json({detail},{status:422});
+ const rejected=fixture();
+ rejected.handler=createGenerationHandler(rejected.services,rejection);
+ rejected.services.jobs.markSubmissionRejected=async(user,id,proof)=>
+   Object.assign(await rejected.services.jobs.getOwned(user,id),{state:'failed',failureCode:proof.code});
+ await quote(rejected);
+ assert.equal((await (await submit(rejected)).json()).failureCode,'provider_prompt_rejected');
+
+ const polled=fixture();
+ await quote(polled);await submit(polled);
+ const poll=()=>polled.handler(get('/api/generations/job1'));
+ polled.setStatusResponse(()=>Response.json({request_id:'abc-123',status:privateText}));
+ assert.equal((await poll()).status,503);
+ polled.setStatusResponse(()=>new Response(privateText));
+ assert.equal((await poll()).status,503);
+
+ let reads=0,cancels=0;
+ polled.setStatusResponse(()=>new Response(new ReadableStream({
+   pull(controller){reads++;controller.enqueue(new TextEncoder().encode(privateText));controller.close();},
+   cancel(){cancels++;}
+ },{highWaterMark:0}),{status:503}));
+ assert.equal((await poll()).status,503);
+ assert.equal(reads,0);
+ assert.equal(cancels,1);
+
+ polled.setStatusResponse(()=>Response.json({request_id:'abc-123',status:'COMPLETED',error:privateText,error_type:privateText}));
+ polled.setResultResponse(rejection);
+ assert.equal((await (await poll()).json()).state,'failed');
+ const result=fixture();
+ await quote(result);await submit(result);
+ result.setResultResponse(rejection);
+ assert.equal((await (await result.handler(get('/api/generations/job1'))).json()).state,'failed');
+
+ assert.doesNotMatch(JSON.stringify(logs),/customer_fixture/);
+ const diagnostics=logs.filter(([name])=>name==='rig-fal-error').map(([,entry])=>JSON.parse(entry));
+ assert.deepEqual(diagnostics.map(({step,status,reason})=>[step,status,reason]),[
+   ['submit',422,'provider_prompt_rejected'],['status-body',200,null],['status',503,null],
+   ['completed-with-error',200,'provider_prompt_rejected'],['result',422,'provider_prompt_rejected']
+ ]);
+});
 test('a deterministically invalid provider artifact becomes terminal and is not parsed by later polls',async()=>{
  const f=fixture();await quote(f);await submit(f);let stores=0,failures=0;const markFailed=f.services.jobs.markProviderFailed;
  f.services.results.store=async()=>{stores++;throw new InvalidResultMp4Error('Unsupported sample timing')};
