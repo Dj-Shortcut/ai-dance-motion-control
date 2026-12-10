@@ -1,3 +1,4 @@
+import {motionSubjectHash, motionSubjectAdmission, subjectRejectionQuery} from './motion-subject.mjs';
 import {VIDEO_SWAP} from './fixed-products.mjs';
 import {REFERENCE_PAIR} from './reference-pair-contract.mjs';
 import {isPolledFailure} from './generation-failure.mjs';
@@ -46,13 +47,11 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
  const active=j=>`(${creditActive(j)} OR ${ownerProof(j)})`;
  const creditFinal=(j,kind)=>`(${creditReserve(j)} AND EXISTS(SELECT 1 FROM rig_ledger l WHERE l.event_id='${kind}:'||${j}.id AND l.user_id=${j}.user_id AND l.order_id IS NULL AND l.delta=${kind==='settle'?'0':`${j}.price_cents`}) AND NOT EXISTS(SELECT 1 FROM rig_ledger WHERE event_id='${kind==='settle'?'release':'settle'}:'||${j}.id))`;
  const finalized=(j,state)=>`(${creditFinal(j,state==='completed'?'settle':'release')} OR ${ownerProof(j,state)})`;
- const subjectMatch=(user,sha)=>`SELECT 1 FROM rig_generation_jobs rejected JOIN rig_generation_quotes original ON original.id=rejected.quote_id AND original.user_id=rejected.user_id
-   WHERE rejected.user_id=${user} AND rejected.state='failed' AND rejected.failure_code='provider_subject_not_detected'
-    AND length(rejected.fal_request_id) BETWEEN 1 AND 100 AND rejected.fal_request_id NOT GLOB '*[^A-Za-z0-9_-]*'
-    AND original.model IN ('fal-ai/kling-video/v3/standard/motion-control','fal-ai/kling-video/v3/pro/motion-control')
-    AND CASE WHEN json_valid(original.input_json) THEN json_extract(original.input_json,'$.refs[0].kind')='image'
-     AND json_extract(original.input_json,'$.refs[0].id')=json_extract(original.input_json,'$.data.imageId')
-     AND json_extract(original.input_json,'$.refs[0].sha256')=${sha} ELSE 0 END`;
+ // A definitive queue rejection has no provider request ID. Its dispatch and
+ // final funding decision must both be present in the production journals.
+ const directSubjectProof=`rejected.finalized_at IS NOT NULL AND EXISTS(
+   SELECT 1 FROM rig_generation_costs c WHERE c.job_id=rejected.id AND c.user_id=rejected.user_id AND c.quote_id=rejected.quote_id)
+   AND ${finalized('rejected','failed')}`;
  // Match the prepared bytes in either upload order. A previous refusal applies
  // to this account, model and pair only, and a later success supersedes it.
  const refHash=(alias,kind)=>`(SELECT json_extract(value,'$.sha256') FROM json_each(CASE WHEN json_valid(${alias}.input_json) THEN ${alias}.input_json ELSE '{}' END,'$.refs') WHERE json_extract(value,'$.kind')='${kind}' LIMIT 1)`;
@@ -127,7 +126,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
  },jobs:{
   async hasKnownSubjectRejection(user,sha){
    if(!requestId.test(user||'')||!/^[a-f0-9]{64}$/.test(sha||''))throw Error('Invalid subject lookup');
-   const row=await db.prepare(`SELECT EXISTS(${subjectMatch('?','?')}) AS found`).bind(user,sha).first();
+   const row=await db.prepare(`SELECT EXISTS(${subjectRejectionQuery('?','?',directSubjectProof)}) AS found`).bind(user,sha).first();
    if(row?.found!==0&&row?.found!==1)throw Error('Subject lookup unavailable');return row.found===1;
   },
   async hasRejectedRecastPair(user,refs){
@@ -167,7 +166,7 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
     AND NOT EXISTS(SELECT 1 FROM rig_generation_cancelled_intents WHERE user_id=q.user_id AND idempotency_key=?)
     AND NOT EXISTS(SELECT 1 FROM rig_generation_jobs WHERE quote_id=q.id OR(user_id=q.user_id AND idempotency_key=?))
     AND (q.model<>'${RECAST_MODEL}' OR ${recentRecastRejection('q.user_id',refHash('q','image'),refHash('q','video'))}=0)
-    AND (q.model NOT IN ('fal-ai/kling-video/v3/standard/motion-control','fal-ai/kling-video/v3/pro/motion-control') OR NOT EXISTS(${subjectMatch('q.user_id',"CASE WHEN json_valid(q.input_json) THEN json_extract(q.input_json,'$.refs[0].sha256') END")}))`;
+    AND ${motionSubjectAdmission(directSubjectProof)}`;
    const args=[quoteId,userId,now,quote.priceCents,quote.model,quote.pricingVersion,quote.durationSeconds,quote.fundingKind,JSON.stringify(quote.input),idempotencyKey,idempotencyKey];
    const reserve=db.prepare(`INSERT INTO rig_ledger(event_id,user_id,order_id,delta) SELECT ?,q.user_id,NULL,-q.price_cents FROM rig_generation_quotes q
     WHERE ${eligible} AND (${security.gate.sql}) AND q.funding_kind='credits' AND COALESCE((SELECT SUM(delta) FROM rig_ledger WHERE user_id=q.user_id),0)>=q.price_cents`).bind(`reserve:${id}`,...args,...security.gate.params);
@@ -185,7 +184,8 @@ export function createProductionD1GenerationStores(db,{productionContext,funding
    const existing=await getByKey(userId,idempotencyKey);if(existing)return {kind:existing.quote_id===quoteId?'existing':'conflict',job:jobFrom(existing)};
    if(await db.prepare('SELECT 1 FROM rig_generation_jobs WHERE quote_id=?').bind(quoteId).first())return {kind:'conflict'};
    if(quote.model===RECAST_MODEL&&await stores.jobs.hasRejectedRecastPair(userId,quote.input.refs))return {kind:'reference_photo_previously_rejected'};
-   if(['fal-ai/kling-video/v3/standard/motion-control','fal-ai/kling-video/v3/pro/motion-control'].includes(quote.model)&&/^[a-f0-9]{64}$/.test(quote.input?.refs?.[0]?.sha256||'')&&await stores.jobs.hasKnownSubjectRejection(userId,quote.input.refs[0].sha256))return {kind:'subject_rejected'};
+   const subjectHash=motionSubjectHash(quote);
+   if(subjectHash && await stores.jobs.hasKnownSubjectRejection(userId,subjectHash))return {kind:'subject_rejected'};
    if(await db.prepare('SELECT 1 FROM rig_generation_cancelled_intents WHERE user_id=? AND idempotency_key=?').bind(userId,idempotencyKey).first())return {kind:'conflict'};
    if(await db.prepare("SELECT 1 FROM rig_generation_jobs WHERE user_id=? AND state IN ('submitting','unknown','queued')").bind(userId).first())return {kind:'pending'};
    return {kind:'insufficient'};

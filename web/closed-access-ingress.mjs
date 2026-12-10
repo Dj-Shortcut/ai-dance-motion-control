@@ -1,5 +1,6 @@
 // Public RIG entrypoint; private data is verified in the bound private Worker.
 // Test-mode only, default disabled. The Mollie callback uses a separate ingress.
+import {EXAMPLE_ASSETS,publicBrandResponse} from './public-brand-assets.mjs';
 import frontend from './closed-ui-bundle.mjs';
 const deny=(status=403)=>Response.json({error:status===401?'Meld je aan om verder te gaan.':'RIG is tijdelijk niet beschikbaar.'},{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 function authConfig(env){
@@ -34,8 +35,11 @@ export default {async fetch(req,env){
   if(!config)return deny(503);
   return Response.json(config,{headers:{'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  }
+ if(Object.hasOwn(EXAMPLE_ASSETS,url.pathname)){
+  return publicBrandResponse(req,frontend[url.pathname],EXAMPLE_ASSETS[url.pathname],'no-store')??deny(404);
+ }
  const asset=(url.pathname==='/'||url.pathname==='/auth/callback')?'/multiuser/index.html':url.pathname;
- if(Object.hasOwn(frontend,asset)){
+ if(Object.hasOwn(frontend,asset)&&typeof frontend[asset]==='string'){
   if(!['GET','HEAD'].includes(req.method))return deny(405);
   return new Response(req.method==='HEAD'?null:frontend[asset],{headers:uiHeaders(config,asset)});
  }

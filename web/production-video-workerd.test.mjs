@@ -1444,3 +1444,53 @@ test('fixed products: modern web config advertises flat prices, estimates are ex
   assert.equal(f.stats().dispatches,0);
  }finally{await f.mf.dispose()}
 });
+
+for (const stage of ['submission','result']) {
+ test(`photo-standard retains the customer's verified subject rejection from ${stage} across quote and atomic reservation`,async()=>{
+  const f=await fixture();
+  try {
+   await f.fund();
+   const selection={imageId:f.imageId,videoId:f.videoId,quality:'photo-standard'};
+   const subjectError=()=>Response.json({detail:[{loc:['body'],type:'input_value_error',msg:
+    'Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.'}]},{status:422});
+   const priceFetch=async(_key,quality)=>({currency:'USD',unit:'second',prices:{[quality]:0.112}});
+   let submissions=0;
+   const providerFetch=async(url,init)=>{
+    const endpoint=new URL(url);
+    if(endpoint.origin==='https://queue.fal.run'){
+     if(init.method==='POST'){
+      assert.equal(endpoint.pathname,'/'+KLING_MOTION);
+      submissions++;
+      if(stage==='submission')return subjectError();
+     }else if(!endpoint.pathname.endsWith('/status'))return subjectError();
+    }
+    return f.provider(url,init);
+   };
+   const service=await createProductionVideoService(f.env,{trustedUserId:ALICE,providerFetch,priceFetch});
+   const quote=()=>f.call(service,'/api/generation-quotes',selection);
+   const initial=await quote(),stale=await quote();
+   assert.equal(initial.status,201);assert.equal(stale.status,201);
+   const initialQuote=await initial.json(),staleQuote=await stale.json();
+   const submitted=await f.call(service,'/api/generations',{quoteId:initialQuote.id,idempotencyKey:'fixed-photo'});
+   const job=await submitted.json();
+   const failure=stage==='result'?await (await f.call(service,'/api/generations/'+job.id)).json():job;
+   assert.equal(failure.failureCode,'provider_subject_not_detected');
+   assert.equal(failure.refundConfirmed,true);
+   const denied=await quote();assert.equal(denied.status,400);assert.equal((await denied.json()).code,'subject_rejected');
+   const confirmation=await f.call(service,'/api/generations',{quoteId:staleQuote.id,idempotencyKey:'stale-fixed-photo'});
+   assert.equal(confirmation.status,409);assert.equal((await confirmation.json()).code,'subject_rejected');
+
+   // Exercise the reservation write itself, independently of the HTTP precheck.
+   const productionContext=await createProductionGenerationContext(f.env);
+   const stores=createD1GenerationStores(f.db,{mode:'live',dispatchMode:'paid',productionContext});
+   const stored=await stores.quotes.getOwned(ALICE,staleQuote.id);
+   const admission=await beginCustomer(f.db,stores,{userId:ALICE,quoteId:stored.id,idempotencyKey:'atomic-fixed-photo',quote:stored});
+   assert.equal(admission.kind,'subject_rejected');
+   assert.equal(await stores.jobs.hasKnownSubjectRejection(BOB,stored.input.refs[0].sha256),false);
+   assert.equal(await stores.jobs.hasKnownSubjectRejection(ALICE,'f'.repeat(64)),false);
+   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_generation_jobs').first()).n,1);
+   assert.equal(await f.balance(),500);
+   assert.equal(submissions,1);
+  } finally {await f.mf.dispose();}
+ });
+}

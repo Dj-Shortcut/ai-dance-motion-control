@@ -1,3 +1,4 @@
+import {KLING_MOTION_V26_PRO, KLING_MOTION_V3_PRO} from './motion-subject.mjs';
 import {RECAST_MODEL} from './recast-contract.mjs';
 import {validationFailureCode,statusFailureCode} from './generation-failure.mjs';
 
@@ -54,10 +55,11 @@ export async function providerBillingRejection(response,{signal,userId,jobId}={}
 }
 export function isProviderBillingRejection(proof,{userId,jobId}={}){return Boolean(proof&&billingRejections.has(proof)&&proof.userId===userId&&proof.jobId===jobId);}
 
-const KLING_MOTION_PRO='fal-ai/kling-video/v3/pro/motion-control';
+const klingSubjectMessage='Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.';
 const subjectMessageByModel=new Map([
  [RECAST_MODEL,'None of the reference images shows a person to put in the video. Recast replaces people: each reference image must show the person who takes a place in the video.'],
- [KLING_MOTION_PRO,'Image recognition failed. Please make sure your image meets the requirements. Error: No complete upper body detected in the image; ensure the upper body is clearly visible.']
+ [KLING_MOTION_V3_PRO,klingSubjectMessage],
+ [KLING_MOTION_V26_PRO,klingSubjectMessage]
 ]);
 function reportedMissingSubject(model,message){
  return typeof message==='string' && subjectMessageByModel.get(model)===message;
@@ -93,7 +95,7 @@ async function validationReason(response, {signal, requestId, allowInlineEcho, m
   if(model===RECAST_MODEL && d.type==='value_error' && d.loc.length===2 && d.loc[1]==='reference_image_urls' && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
   if(d.type==='input_value_error' && d.loc.length===1){
    if(d.msg==='Failed to access the input file. Please ensure the URL is publicly accessible and in a supported format.')return 'provider_input_unavailable';
-   if(model===KLING_MOTION_PRO && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
+   if(model!==RECAST_MODEL && reportedMissingSubject(model,d.msg))return 'provider_subject_not_detected';
   }
   return validationFailureCode(d);
  });

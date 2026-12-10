@@ -149,7 +149,9 @@ test('a fetched gzip result keeps the exact reason, request identity and decompr
 test('a verified completed status can retain an exact model-specific reason when the result expires',async()=>{
  const options={requestId:'accepted-kling',model:klingMotion,signal:AbortSignal.timeout(1000),fetchResult:async()=>new Response(null,{status:404})};
  const status={status:'COMPLETED',request_id:options.requestId,error:klingSubject,error_type:'bad_request'};
- assert.equal(await completedStatusFailure(status,options),'provider_subject_not_detected');
+ for(const model of [klingMotion,'fal-ai/kling-video/v2.6/pro/motion-control']){
+  assert.equal(await completedStatusFailure(status,{...options,model}),'provider_subject_not_detected');
+ }
  assert.equal(await completedStatusFailure({...status,error:klingSubject+' private details'},options),'provider_input_rejected');
  assert.equal(await completedStatusFailure(status,{...options,model:'other/model'}),'provider_input_rejected');
  for(const invalid of [{request_id:'different'},{request_id:undefined},{status:'IN_PROGRESS'}]){
