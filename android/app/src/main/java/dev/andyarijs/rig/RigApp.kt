@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -208,7 +210,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                     RigFlowStep.START -> StartScreen(s, choosePhoto, chooseVideo, { crop = it }, { startPhotoEdit = it }, openPrivacy)
                     RigFlowStep.CHOOSE -> {
                         FlowHeader(2, R.string.flow_choose_title) { model.step(RigFlowStep.START) }
-                        ChooseScreen(s, model)
+                        ChooseScreen(s, model, choosePhoto)
                     }
                     RigFlowStep.CONFIRM -> {
                         FlowHeader(3, R.string.flow_confirm_title) { model.step(RigFlowStep.CHOOSE) }
@@ -361,13 +363,17 @@ private fun FlowHeader(step: Int, title: Int, onBack: () -> Unit) {
 private fun clock(ms: Long): String { val t = (ms + 500) / 1000; return "%d:%02d".format(Locale.ROOT, t / 60, t % 60) }
 
 @Composable
-private fun ChooseScreen(s: RigScreenState, model: RigViewModel) {
+private fun ChooseScreen(s: RigScreenState, model: RigViewModel, choosePhoto: () -> Unit) {
     val photo = s.mode == MODE_PHOTO
     Column(Modifier.selectableGroup()) {
         ModeCard(rigString(R.string.flow_mode_photo), rigString(R.string.flow_mode_photo_help), photo,
             !s.busy && s.photoOffered, "rig-mode-photo") { model.mode(MODE_PHOTO) }
         ModeCard(rigString(R.string.flow_mode_video), rigString(R.string.flow_mode_video_help), !photo,
             !s.busy && s.offered(VIDEO_SWAP), "rig-mode-video") { model.mode(MODE_VIDEO) }
+    }
+    if (!photo) {
+        val face by model.swapFace.collectAsStateWithLifecycle()
+        face?.takeIf { it.subject == s.subject && it.crop == s.subjectCrop }?.let { SwapFaceVerdict(it, !s.busy, choosePhoto) }
     }
     when (val issue = s.swapIssue) {
         RigSwapIssue.TooSmall -> Text(rigString(R.string.flow_swap_too_small), color = Ink, fontSize = 14.sp,
@@ -483,6 +489,8 @@ private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?)
             OutlinedButton(onClick = { share(file) }, modifier = Modifier.weight(1f)) { Text(rigString(R.string.flow_share)) }
         }
         Text(rigString(R.string.flow_result_ready_help), color = Muted)
+    } else if (job?.terminal == false && job.state != "failed") {
+        DitherWaiting(s.motion?.takeIf { it.isVideo }, s.startMs, s.motionCrop, Modifier.fillMaxWidth().height(360.dp))
     } else Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp, Border),
         modifier = Modifier.fillMaxWidth().height(240.dp)) {
         Box(contentAlignment = Alignment.Center) { Text(rigString(R.string.flow_result_empty), color = Muted) }
@@ -954,3 +962,84 @@ internal fun historyDate(value: Any?, locale: Locale, zone: ZoneId = ZoneId.syst
     "needs_review" -> R.string.screen_status_review
     else -> R.string.screen_check_job_status
 })
+
+private val BadBackground = Color(0xff3a1214)
+private val BadBorder = Color(0xffff5a5f)
+private val BadInk = Color(0xffffd7d8)
+private val GoodBackground = Color(0xff12301f)
+
+/** 0–100 for people: square root of the Laplacian variance, 600 and above is 100. */
+private fun faceScore(sharpness: Double): Int = (kotlin.math.sqrt(sharpness.coerceAtLeast(0.0) / 600.0) * 100).roundToInt().coerceIn(0, 100)
+
+@Composable
+internal fun SwapFaceVerdict(check: SwapFaceCheck, enabled: Boolean, choosePhoto: () -> Unit) {
+    val result = check.result
+    val good = result is SwapFaceResult.Usable
+    val neutral = !check.checked
+    val color = when { neutral -> Muted; good -> Accent; else -> BadBorder }
+    val label = rigString(when {
+        neutral -> R.string.flow_face_checking
+        result is SwapFaceResult.Usable -> R.string.flow_face_good
+        result is SwapFaceResult.Blurry -> R.string.flow_face_blurry
+        result == SwapFaceResult.NoFace -> R.string.flow_face_missing
+        else -> R.string.flow_face_unknown
+    })
+    val sharpness = when (result) { is SwapFaceResult.Usable -> result.sharpness; is SwapFaceResult.Blurry -> result.sharpness; else -> 0.0 }
+    val score = faceScore(sharpness)
+    val needed = faceScore(SWAP_FACE_MIN_SHARPNESS) / 100f
+    Surface(color = when { neutral -> Surface; good -> GoodBackground; else -> BadBackground }, shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(2.dp, if (neutral) Border else color),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)
+            .testTag(when { neutral -> "rig-face-checking"; good -> "rig-face-good"; else -> "rig-face-bad" })) {
+        Column {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).background(color, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                Text(when { neutral -> "…"; good -> "✓"; else -> "✗" }, color = Background, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    if (!neutral) Text("$score", color = color, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(end = 6.dp).testTag("rig-face-score"))
+                    Text(label, color = if (neutral) Muted else Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                // Score bar with a white tick at the minimum.
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).background(Border, RoundedCornerShape(4.dp))) {
+                    if (!neutral) Box(Modifier.fillMaxWidth(score / 100f).height(8.dp).background(color, RoundedCornerShape(4.dp)))
+                    if (!neutral) Box(Modifier.fillMaxWidth(needed).height(8.dp)) { Box(Modifier.align(Alignment.CenterEnd).width(2.dp).height(8.dp).background(Ink)) }
+                }
+            }
+        }
+        if (!neutral && !good) OutlinedButton(onClick = choosePhoto, enabled = enabled, border = BorderStroke(1.5.dp, BadBorder),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).testTag("rig-face-change")) {
+            Text(rigString(R.string.flow_face_change), color = BadBorder, fontWeight = FontWeight.Bold)
+        }
+        }
+    }
+}
+
+private val BAYER_4 = floatArrayOf(0f, 8f, 2f, 10f, 12f, 4f, 14f, 6f, 3f, 11f, 1f, 9f, 15f, 7f, 13f, 5f)
+
+/** While the video is being made: the chosen clip, faint, under a moving ordered-dither pattern. */
+@Composable
+private fun DitherWaiting(source: NativeMediaSource?, frameMs: Long, crop: NormalizedCrop, modifier: Modifier) {
+    val phase by androidx.compose.animation.core.rememberInfiniteTransition(label = "dither").animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2600, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "dither-phase")
+    Box(modifier.clip(RoundedCornerShape(18.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(18.dp))) {
+        if (source != null) MediaThumbnail(source, frameMs, Modifier.fillMaxSize().alpha(0.3f), crop)
+        Canvas(Modifier.fillMaxSize().testTag("rig-result-dither")) {
+            val cell = 5.dp.toPx()
+            val cols = (size.width / cell).toInt() + 1
+            val rows = (size.height / cell).toInt() + 1
+            val dot = androidx.compose.ui.geometry.Size(cell * 0.8f, cell * 0.8f)
+            for (y in 0 until rows) for (x in 0 until cols) {
+                val nx = x.toFloat() / cols
+                val ny = y.toFloat() / rows
+                val wave = 0.5f + 0.25f * kotlin.math.sin(nx * 6f + ny * 3f + phase) + 0.25f * kotlin.math.cos(ny * 7f - nx * 2f - phase * 2f)
+                if (wave > (BAYER_4[(y % 4) * 4 + x % 4] + 0.5f) / 16f)
+                    drawRect(Accent.copy(alpha = 0.22f + 0.5f * wave * wave), androidx.compose.ui.geometry.Offset(x * cell, y * cell), dot)
+            }
+        }
+    }
+}

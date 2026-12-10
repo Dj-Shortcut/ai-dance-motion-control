@@ -132,6 +132,10 @@ class RigMediaPreparer(context: Context) {
     internal fun photoCheckBitmap(source: NativeMediaSource, frameMs: Long, crop: NormalizedCrop): Bitmap =
         selectedBitmap(source, frameMs, crop, PHOTO_CHECK_SIDE)
 
+    /** Large enough that a full-body photo keeps a measurable face for the swap check. */
+    internal fun faceCheckBitmap(source: NativeMediaSource, crop: NormalizedCrop): Bitmap =
+        selectedBitmap(source, 0, crop, FACE_CHECK_SIDE)
+
     private fun selectedBitmap(source: NativeMediaSource, frameMs: Long, crop: NormalizedCrop, maxSide: Int): Bitmap {
         val croppedInDecoder = !source.isVideo && Build.VERSION.SDK_INT >= 28
         val bitmap = if (source.isVideo) {
@@ -446,6 +450,7 @@ class RigMediaPreparer(context: Context) {
 
     companion object {
         private const val PHOTO_CHECK_SIDE = 1024
+        private const val FACE_CHECK_SIDE = 1600
         private val IMAGE_MIMES = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")
         private val ROTATED_EXIF = setOf(ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE)
     }

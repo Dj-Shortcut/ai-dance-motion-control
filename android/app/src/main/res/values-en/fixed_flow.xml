@@ -69,6 +69,13 @@
     <string name="msgf_photo_type">Choose a JPG, PNG or WebP photo.</string>
     <string name="msgf_photo_min">Choose a photo of at least 340 × 340 pixels.</string>
     <string name="msgf_video_type">Choose an MP4, MOV or WebM video.</string>
+    <string name="flow_face_checking">Checking photo…</string>
+    <string name="flow_face_good">Good photo</string>
+    <string name="flow_face_blurry">Face too blurry</string>
+    <string name="flow_face_missing">No face</string>
+    <string name="flow_face_unknown">Could not check</string>
+    <string name="flow_face_change">Choose another photo</string>
+    <string name="msgf_swap_face">Not a good photo: your face is not sharp. Nothing was charged.</string>
     <string name="msgf_photo_small">Your photo is too small. Choose a photo of at least 340 × 340 pixels.</string>
     <string name="msgf_photo_ratio">Your photo is too wide or too tall. Crop your photo (Crop photo) and try again.</string>
     <string name="msgf_capacity">This video cannot be made right now. Choose a shorter clip or try again later.</string>

@@ -40,11 +40,13 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
             compose.onNodeWithText("Verder").performClick()
             compose.onNodeWithText("Kost: 2 video's").assertIsDisplayed()
             quote(fixture)
-            assertEquals(listOf("image", "video:8"), uploads)
+            // The swap also uploads the face close-up and sends it as faceId.
+            assertEquals(listOf("image", "video:8", "image"), uploads)
             val request = quotes.single()
             assertEquals(VIDEO_SWAP, request.getString("quality"))
             assertEquals("upload-image", request.getString("imageId"))
             assertEquals("upload-video", request.getString("videoId"))
+            assertEquals("upload-image-2", request.getString("faceId"))
             assertEquals("", request.getString("prompt"))
             assertEquals("fal-temporary-links-v1", request.getString("transferPolicy"))
         }
@@ -75,6 +77,23 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
         }
     }
 
+    @Test fun swapRefusesABlurredFaceBeforeUploadingOrPaying() {
+        val blurred: suspend (dev.andyarijs.rig.media.NativeMediaSource, dev.andyarijs.rig.media.NormalizedCrop) -> dev.andyarijs.rig.media.SwapFaceResult =
+            { _, _ -> dev.andyarijs.rig.media.SwapFaceResult.Blurry(20.0) }
+        withSignedInSelection(listOf(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP), blurred) { fixture, uploads, quotes ->
+            compose.onNodeWithTag("rig-mode-video").assertIsEnabled().performClick()
+            compose.onNodeWithText("Verder").performClick()
+            compose.onNodeWithText("Klaar om te maken").assertIsDisplayed()
+            compose.onNodeWithTag("rig-consent").performScrollTo().performClick()
+            compose.onNodeWithText("Maak mijn video").assertIsEnabled().performClick()
+            val refused = fixture.awaitState { !it.busy && it.error != null }
+            assertEquals(SWAP_FACE_MESSAGE, refused.error)
+            assertNull(refused.quote)
+            assertEquals(emptyList<String>(), uploads)
+            assertEquals(emptyList<JSONObject>(), quotes)
+        }
+    }
+
     private fun quote(fixture: NativeViewModelFixture) {
         compose.onNodeWithText("Klaar om te maken").assertIsDisplayed()
         compose.onNodeWithText("Maak mijn video").assertIsNotEnabled()
@@ -87,11 +106,13 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
 
     private fun withSignedInSelection(
         qualities: List<String>,
+        faceCheck: suspend (dev.andyarijs.rig.media.NativeMediaSource, dev.andyarijs.rig.media.NormalizedCrop) -> dev.andyarijs.rig.media.SwapFaceResult =
+            { _, crop -> dev.andyarijs.rig.media.SwapFaceResult.Usable(crop, 500.0) },
         checkSelection: (NativeViewModelFixture, List<String>, List<JSONObject>) -> Unit,
     ) {
         val quotes = CopyOnWriteArrayList<JSONObject>()
         val media = FixedFlowMedia()
-        NativeViewModelFixture(funding = "sponsored", qualities = qualities, signedIn = false) { request ->
+        NativeViewModelFixture(funding = "sponsored", qualities = qualities, signedIn = false, swapFaceCheck = faceCheck) { request ->
             when (request.url.encodedPath) {
                 "/api/native/auth/exchange" -> 200 to JSONObject().put("accessToken", "rig_native_" + "a".repeat(43))
                     .put("tokenType", "Bearer").put("userId", "u-12345678-1234-4123-8123-123456789abc")

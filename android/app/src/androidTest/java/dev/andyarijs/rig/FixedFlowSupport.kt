@@ -32,8 +32,10 @@ internal class FixedFlowMedia(photoWidth: Int = 720, photoHeight: Int = 1280) : 
 
     fun asset(request: Request): JSONObject {
         val kind = requireNotNull(request.header("X-Rig-Asset-Kind"))
+        val earlier = uploads.count { it.substringBefore(':') == kind }
         uploads.add(kind + (request.header("X-Rig-Duration-Seconds")?.let { ":$it" } ?: ""))
-        return JSONObject().put("id", "upload-$kind").put("kind", kind).put("status", "ready")
+        val id = if (earlier == 0) "upload-$kind" else "upload-$kind-${earlier + 1}"
+        return JSONObject().put("id", id).put("kind", kind).put("status", "ready")
     }
 
     override fun close() { directory.deleteRecursively() }

@@ -69,6 +69,13 @@
     <string name="msgf_photo_type">Choisis une photo JPG, PNG ou WebP.</string>
     <string name="msgf_photo_min">Choisis une photo d’au moins 340 × 340 pixels.</string>
     <string name="msgf_video_type">Choisis une vidéo MP4, MOV ou WebM.</string>
+    <string name="flow_face_checking">Vérification…</string>
+    <string name="flow_face_good">Bonne photo</string>
+    <string name="flow_face_blurry">Visage flou</string>
+    <string name="flow_face_missing">Aucun visage</string>
+    <string name="flow_face_unknown">Vérification impossible</string>
+    <string name="flow_face_change">Choisir une autre photo</string>
+    <string name="msgf_swap_face">Pas une bonne photo : ton visage n’est pas net. Rien n’a été facturé.</string>
     <string name="msgf_photo_small">Ta photo est trop petite. Choisis une photo d’au moins 340 × 340 pixels.</string>
     <string name="msgf_photo_ratio">Ta photo est trop large ou trop haute. Recadre ta photo (Recadrer la photo) et réessaie.</string>
     <string name="msgf_capacity">Cette vidéo ne peut pas être créée maintenant. Choisis un extrait plus court ou réessaie plus tard.</string>

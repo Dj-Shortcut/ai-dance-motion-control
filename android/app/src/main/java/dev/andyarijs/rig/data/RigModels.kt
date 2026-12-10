@@ -80,6 +80,8 @@ data class RigQuoteRequest(
     val videoId: String,
     val quality: String,
     val keepSound: Boolean = true,
+    /** Swap only: a close-up of the face in [imageId], sent as Kling's frontal identity image. */
+    val faceId: String? = null,
 ) {
     val swap: Boolean get() = quality == VIDEO_SWAP
     val prompt: String get() = if (swap) "" else PHOTO_PROMPT
@@ -87,8 +89,9 @@ data class RigQuoteRequest(
     fun toJson(): JSONObject {
         require(RIG_ID.matches(imageId) && RIG_ID.matches(videoId) && imageId != videoId)
         require(isFixedQuality(quality))
+        require(faceId == null || swap && RIG_ID.matches(faceId) && faceId != imageId && faceId != videoId)
         return JSONObject().put("imageId", imageId).put("videoId", videoId)
-            .put("faceId", JSONObject.NULL).put("angleIds", JSONArray())
+            .put("faceId", faceId ?: JSONObject.NULL).put("angleIds", JSONArray())
             .put("quality", quality).put("keepSound", keepSound).put("prompt", prompt)
             .apply { if (swap) put("transferPolicy", TEMPORARY_TRANSFER) else put("steadyCamera", false) }
     }

@@ -39,6 +39,9 @@ internal class NativeViewModelFixture(
     playConfig: JSONObject = JSONObject().put("enabled", false),
     private val playGateway: PlayStoreGateway? = null,
     private val credentialAssertion: dev.andyarijs.rig.security.CredentialAssertion? = null,
+    /** Instrumented fixtures use generated photos without a face; real checks have their own test. */
+    private val swapFaceCheck: suspend (dev.andyarijs.rig.media.NativeMediaSource, dev.andyarijs.rig.media.NormalizedCrop) -> dev.andyarijs.rig.media.SwapFaceResult =
+        { _, crop -> dev.andyarijs.rig.media.SwapFaceResult.Usable(crop, 500.0) },
     balanceCents: () -> Long = { 500L },
     respond: (Request) -> Pair<Int, JSONObject>,
 ) : Closeable {
@@ -102,7 +105,7 @@ internal class NativeViewModelFixture(
     fun recreate() {
         onMain {
             if (::model.isInitialized) disposeModel()
-            model = RigViewModel(app, repository, playGateway, credentialAssertion)
+            model = RigViewModel(app, repository, playGateway, credentialAssertion, swapFaceCheck)
         }
         val expectedUser = store.session()?.userId
         awaitState { it.session?.userId == expectedUser && !it.busy }
