@@ -15,6 +15,10 @@ import dev.andyarijs.rig.security.RigDeviceSecurity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
@@ -151,6 +155,9 @@ internal fun trimFragmentEnd(motionMs: Long, startMs: Long, valueMs: Long, limit
 private const val STATUS_RETRY_NOTICE = "De status is tijdelijk niet beschikbaar. RIG controleert je bestaande opdracht automatisch opnieuw."
 private const val STATUS_INTERVAL_MS = 5_000L
 internal const val CAPACITY_MESSAGE = "Deze video kan nu niet gemaakt worden. Kies een korter fragment of probeer later opnieuw."
+/** [result] null while [checked] is false: still checking; null after checking: the check itself failed. */
+internal data class SwapFaceCheck(val subject: NativeMediaSource, val crop: NormalizedCrop, val result: SwapFaceResult?, val checked: Boolean = false)
+internal const val SWAP_FACE_MESSAGE = "Geen goede foto: je gezicht is niet scherp. Er is niets betaald."
 internal const val INSUFFICIENT_MESSAGE = "Je hebt niet genoeg video's voor deze video. Koop video's om verder te gaan."
 private fun Exception.isTemporaryStatusFailure() = this is IOException ||
     this is RigApiException && (status in setOf(408, 429) || status in 500..599)
@@ -158,14 +165,19 @@ private fun Exception.isTemporaryStatusFailure() = this is IOException ||
 class RigViewModel internal constructor(
     app: Application, val repository: RigRepository, playGateway: PlayStoreGateway? = null,
     credentialAssertion: CredentialAssertion? = null,
+    swapFaceCheck: (suspend (NativeMediaSource, NormalizedCrop) -> SwapFaceResult)? = null,
 ) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, RigRepository(app))
     private val media = RigMediaPreparer(app)
+    private val checkSwapFace = swapFaceCheck ?: SwapFaceGate(media)::check
     private val security = if (credentialAssertion == null) RigDeviceSecurity(repository) else RigDeviceSecurity(repository, credentialAssertion)
     private val mutable = MutableStateFlow(RigScreenState())
     val billing = if (playGateway == null) RigPlayBilling(app, repository, viewModelScope) { user -> mutable.value.session?.takeIf { it.userId == user }?.funding }
         else RigPlayBilling(null, repository, viewModelScope, { user -> mutable.value.session?.takeIf { it.userId == user }?.funding }, playGateway, Dispatchers.Main.immediate)
     val state = mutable.asStateFlow()
+    private val faceCheck = MutableStateFlow<SwapFaceCheck?>(null)
+    /** The face verdict for the selected photo while 'In de video' is chosen; shown in red or green. */
+    internal val swapFace: StateFlow<SwapFaceCheck?> = faceCheck.asStateFlow()
     val testerCredits = RigTesterCredits(repository, viewModelScope, onBalance = { balance ->
         mutable.update { current ->
             if (current.session?.userId == balance.userId)
@@ -183,6 +195,16 @@ class RigViewModel internal constructor(
 
     init {
         media.pruneCache()
+        viewModelScope.launch {
+            state.map { st -> st.subject?.takeIf { st.mode == MODE_VIDEO && !it.isVideo }?.let { it to st.subjectCrop } }
+                .distinctUntilChanged().collectLatest { selection ->
+                    if (selection == null) { faceCheck.value = null; return@collectLatest }
+                    faceCheck.value = SwapFaceCheck(selection.first, selection.second, null)
+                    val result = try { checkSwapFace(selection.first, selection.second) }
+                    catch (error: CancellationException) { throw error } catch (_: Exception) { null }
+                    faceCheck.value = SwapFaceCheck(selection.first, selection.second, result, checked = true)
+                }
+        }
         running = viewModelScope.launch {
             mutable.update { it.copy(busy = true, stage = "Je selectie terughalen") }
             try {
@@ -630,7 +652,18 @@ class RigViewModel internal constructor(
         check(min(rect[2], rect[3]) >= RigMediaLimits.MIN_SIDE) { "Je foto is te klein. Kies een foto van minstens 340 × 340 pixels." }
         check(rect[2].toDouble() / rect[3] in 0.4..2.5) { "Je foto is te breed of te hoog. Snij je foto bij (Foto bijsnijden) en probeer opnieuw." }
         val swap = quality == VIDEO_SWAP
+        // Kling O3 returns, and fal bills, the unchanged video when it finds no usable
+        // face. Refuse that photo here, before anything is uploaded or paid.
+        val face = if (swap) {
+            mutable.update { it.copy(stage = "Je gezicht controleren…") }
+            when (val result = checkSwapFace(subject, s.subjectCrop)) {
+                is SwapFaceResult.Usable -> result
+                SwapFaceResult.NoFace, is SwapFaceResult.Blurry -> error(SWAP_FACE_MESSAGE)
+            }
+        } else null
+        checkUnchanged(s)
         val image = media.prepareImage(subject, s.subjectCrop)
+        val closeUp = face?.let { media.prepareImage(subject, it.closeUp) }
         mutable.update { it.copy(stage = "Je fragment voorbereiden… Houd RIG in beeld.") }
         val clip = media.prepareMotion(motion, s.startMs, seconds, s.motionCrop, true,
             minSide = if (swap) SWAP_MIN_SIDE else 0, maxDurationSeconds = 15,
@@ -639,7 +672,8 @@ class RigViewModel internal constructor(
         mutable.update { it.copy(stage = "Je bestanden worden veilig verstuurd…", progress = null) }
         val imageId = repository.upload("image", image.file, session = session)
         val videoId = repository.upload("video", clip.file, seconds, true, session)
-        val request = RigQuoteRequest(imageId, videoId, quality, keepSound = true)
+        val faceId = closeUp?.let { repository.upload("image", it.file, session = session) }
+        val request = RigQuoteRequest(imageId, videoId, quality, keepSound = true, faceId = faceId)
         checkUnchanged(s)
         val quote = try { repository.quote(request, session) } catch (error: RigApiException) {
             if (error.status == 402 && error.code == "insufficient_credits") { openBuySheet(INSUFFICIENT_MESSAGE); return@work }

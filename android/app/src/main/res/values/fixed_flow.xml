@@ -69,6 +69,13 @@
     <string name="msgf_photo_type">Kies een JPG-, PNG- of WebP-foto.</string>
     <string name="msgf_photo_min">Kies een foto van minstens 340 × 340 pixels.</string>
     <string name="msgf_video_type">Kies een MP4-, MOV- of WebM-video.</string>
+    <string name="flow_face_checking">Foto controleren…</string>
+    <string name="flow_face_good">Goede foto</string>
+    <string name="flow_face_blurry">Gezicht te wazig</string>
+    <string name="flow_face_missing">Geen gezicht</string>
+    <string name="flow_face_unknown">Niet te controleren</string>
+    <string name="flow_face_change">Andere foto kiezen</string>
+    <string name="msgf_swap_face">Geen goede foto: je gezicht is niet scherp. Er is niets betaald.</string>
     <string name="msgf_photo_small">Je foto is te klein. Kies een foto van minstens 340 × 340 pixels.</string>
     <string name="msgf_photo_ratio">Je foto is te breed of te hoog. Snij je foto bij (Foto bijsnijden) en probeer opnieuw.</string>
     <string name="msgf_capacity">Deze video kan nu niet gemaakt worden. Kies een korter fragment of probeer later opnieuw.</string>
@@ -94,6 +101,7 @@
         <item>@string/msgf_photo_min</item>
         <item>@string/msgf_video_type</item>
         <item>@string/msgf_photo_small</item>
+        <item>@string/msgf_swap_face</item>
         <item>@string/msgf_photo_ratio</item>
         <item>@string/msgf_capacity</item>
         <item>@string/msgf_insufficient</item>

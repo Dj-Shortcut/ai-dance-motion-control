@@ -106,6 +106,10 @@ class RigContractsTest {
     }
 
     @Test fun videoSwapSendsNoPromptAndTheTemporaryTransferConsent() {
+        assertEquals(JSONObject.NULL, RigQuoteRequest("image-1", "video-1", VIDEO_SWAP).toJson().get("faceId"))
+        assertEquals("face-1", RigQuoteRequest("image-1", "video-1", VIDEO_SWAP, faceId = "face-1").toJson().getString("faceId"))
+        assertThrows(Exception::class.java) { RigQuoteRequest("image-1", "video-1", PHOTO_PRO, faceId = "face-1").toJson() }
+        assertThrows(Exception::class.java) { RigQuoteRequest("image-1", "video-1", VIDEO_SWAP, faceId = "image-1").toJson() }
         val swap = RigQuoteRequest("image-1", "video-1", VIDEO_SWAP)
         val json = swap.toJson()
         assertEquals("", json.getString("prompt"))
