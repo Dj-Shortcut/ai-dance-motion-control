@@ -490,7 +490,7 @@ private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?)
         }
         Text(rigString(R.string.flow_result_ready_help), color = Muted)
     } else if (job?.terminal == false && job.state != "failed") {
-        DitherWaiting(s.motion?.takeIf { it.isVideo }, s.startMs, s.motionCrop, Modifier.fillMaxWidth().height(360.dp))
+        DitherWaiting(Modifier.fillMaxWidth().height(360.dp))
     } else Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp, Border),
         modifier = Modifier.fillMaxWidth().height(240.dp)) {
         Box(contentAlignment = Alignment.Center) { Text(rigString(R.string.flow_result_empty), color = Muted) }
@@ -1019,26 +1019,26 @@ internal fun SwapFaceVerdict(check: SwapFaceCheck, enabled: Boolean, choosePhoto
 
 private val BAYER_4 = floatArrayOf(0f, 8f, 2f, 10f, 12f, 4f, 14f, 6f, 3f, 11f, 1f, 9f, 15f, 7f, 13f, 5f)
 
-/** While the video is being made: the chosen clip, faint, under a moving ordered-dither pattern. */
+/** While the video is being made: a quiet, slowly moving ordered-dither pattern in the accent colour. */
 @Composable
-private fun DitherWaiting(source: NativeMediaSource?, frameMs: Long, crop: NormalizedCrop, modifier: Modifier) {
+private fun DitherWaiting(modifier: Modifier) {
     val phase by androidx.compose.animation.core.rememberInfiniteTransition(label = "dither").animateFloat(
         0f, (2 * Math.PI).toFloat(),
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2600, easing = androidx.compose.animation.core.LinearEasing)),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing)),
         label = "dither-phase")
     Box(modifier.clip(RoundedCornerShape(18.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(18.dp))) {
-        if (source != null) MediaThumbnail(source, frameMs, Modifier.fillMaxSize().alpha(0.3f), crop)
         Canvas(Modifier.fillMaxSize().testTag("rig-result-dither")) {
-            val cell = 5.dp.toPx()
+            val cell = 6.dp.toPx()
             val cols = (size.width / cell).toInt() + 1
             val rows = (size.height / cell).toInt() + 1
-            val dot = androidx.compose.ui.geometry.Size(cell * 0.8f, cell * 0.8f)
+            val dot = androidx.compose.ui.geometry.Size(cell * 0.5f, cell * 0.5f)
             for (y in 0 until rows) for (x in 0 until cols) {
                 val nx = x.toFloat() / cols
                 val ny = y.toFloat() / rows
-                val wave = 0.5f + 0.25f * kotlin.math.sin(nx * 6f + ny * 3f + phase) + 0.25f * kotlin.math.cos(ny * 7f - nx * 2f - phase * 2f)
-                if (wave > (BAYER_4[(y % 4) * 4 + x % 4] + 0.5f) / 16f)
-                    drawRect(Accent.copy(alpha = 0.22f + 0.5f * wave * wave), androidx.compose.ui.geometry.Offset(x * cell, y * cell), dot)
+                val wave = 0.5f + 0.25f * kotlin.math.sin(nx * 4f + ny * 2f + phase) + 0.25f * kotlin.math.cos(ny * 5f - nx * 1.5f - phase)
+                // Only the brighter half of the wave draws, so most of the block stays empty.
+                if (wave * 0.7f > (BAYER_4[(y % 4) * 4 + x % 4] + 0.5f) / 16f)
+                    drawRect(Accent.copy(alpha = 0.05f + 0.25f * wave * wave), androidx.compose.ui.geometry.Offset(x * cell, y * cell), dot)
             }
         }
     }
