@@ -1024,21 +1024,21 @@ private val BAYER_4 = floatArrayOf(0f, 8f, 2f, 10f, 12f, 4f, 14f, 6f, 3f, 11f, 1
 private fun DitherWaiting(modifier: Modifier) {
     val phase by androidx.compose.animation.core.rememberInfiniteTransition(label = "dither").animateFloat(
         0f, (2 * Math.PI).toFloat(),
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(6000, easing = androidx.compose.animation.core.LinearEasing)),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(8000, easing = androidx.compose.animation.core.LinearEasing)),
         label = "dither-phase")
     Box(modifier.clip(RoundedCornerShape(18.dp)).background(Surface).border(1.dp, Border, RoundedCornerShape(18.dp))) {
         Canvas(Modifier.fillMaxSize().testTag("rig-result-dither")) {
             val cell = 6.dp.toPx()
             val cols = (size.width / cell).toInt() + 1
             val rows = (size.height / cell).toInt() + 1
-            val dot = androidx.compose.ui.geometry.Size(cell * 0.5f, cell * 0.5f)
+            val dot = androidx.compose.ui.geometry.Size(cell * 0.4f, cell * 0.4f)
             for (y in 0 until rows) for (x in 0 until cols) {
                 val nx = x.toFloat() / cols
                 val ny = y.toFloat() / rows
                 val wave = 0.5f + 0.25f * kotlin.math.sin(nx * 4f + ny * 2f + phase) + 0.25f * kotlin.math.cos(ny * 5f - nx * 1.5f - phase)
                 // Only the brighter half of the wave draws, so most of the block stays empty.
-                if (wave * 0.7f > (BAYER_4[(y % 4) * 4 + x % 4] + 0.5f) / 16f)
-                    drawRect(Accent.copy(alpha = 0.05f + 0.25f * wave * wave), androidx.compose.ui.geometry.Offset(x * cell, y * cell), dot)
+                if (wave * 0.55f > (BAYER_4[(y % 4) * 4 + x % 4] + 0.5f) / 16f)
+                    drawRect(Accent.copy(alpha = 0.03f + 0.15f * wave * wave), androidx.compose.ui.geometry.Offset(x * cell, y * cell), dot)
             }
         }
     }
