@@ -304,13 +304,13 @@ private fun StartScreen(s: RigScreenState, model: RigViewModel, choosePhoto: () 
     Spacer(Modifier.height(24.dp))
     Text(rigString(R.string.flow_start_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
     Text(rigString(R.string.flow_start_body), color = Muted, fontSize = 16.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 12.dp))
-    Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = if (s.filter == null) 24.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         PickTile(s.subject, rigString(R.string.flow_choose_photo), rigString(R.string.flow_other_photo), !s.busy, choosePhoto,
             Modifier.weight(1f).testTag("rig-pick-photo"), s.subjectCrop, 0)
         PickTile(s.motion, rigString(R.string.flow_choose_video), rigString(R.string.flow_other_video), !s.busy, chooseVideo,
             Modifier.weight(1f).testTag("rig-pick-video"), s.motionCrop, s.startMs)
     }
-    s.filter?.let { Box(Modifier.fillMaxWidth().offset(y = (-16).dp), contentAlignment = Alignment.CenterEnd) { FilterCredit(it) } }
+    s.filter?.let { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { FilterCredit(it) } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (s.subject != null) TextButton(onClick = { crop("subject") }, enabled = !s.busy) { Text(rigString(R.string.flow_crop_photo)) }
         if (s.motion != null) TextButton(onClick = { crop("motion") }, enabled = !s.busy) { Text(rigString(R.string.flow_crop_video)) }
