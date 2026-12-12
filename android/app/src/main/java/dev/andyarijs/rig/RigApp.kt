@@ -189,6 +189,8 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
         }) { padding ->
             val screenScroll = remember(s.step, s.showHistory, s.showCredits) { ScrollState(0) }
             LaunchedEffect(s.error, screenScroll) { if (s.error != null && s.quote == null) screenScroll.animateScrollTo(0) }
+            // After choosing a filter the next thing to do is adding a photo, at the top.
+            LaunchedEffect(s.filter?.id) { if (s.filter != null && s.step == RigFlowStep.START) screenScroll.animateScrollTo(0) }
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(screenScroll).padding(horizontal = 20.dp)) {
                 if (s.error != null && s.quote == null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     Column(Modifier.padding(16.dp)) {
@@ -207,7 +209,7 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 } else if (s.showCredits) {
                     BuySheet(s, billing, model, onPurchase)
                 } else when (s.step) {
-                    RigFlowStep.START -> StartScreen(s, choosePhoto, chooseVideo, { crop = it }, { startPhotoEdit = it }, openPrivacy)
+                    RigFlowStep.START -> StartScreen(s, model, choosePhoto, chooseVideo, { crop = it }, { startPhotoEdit = it }, openPrivacy)
                     RigFlowStep.CHOOSE -> {
                         FlowHeader(2, R.string.flow_choose_title) { model.step(RigFlowStep.START) }
                         ChooseScreen(s, model, choosePhoto)
@@ -297,7 +299,7 @@ private fun PrimaryAction(s: RigScreenState, model: RigViewModel, onLogin: () ->
 }
 
 @Composable
-private fun StartScreen(s: RigScreenState, choosePhoto: () -> Unit, chooseVideo: () -> Unit, crop: (String) -> Unit,
+private fun StartScreen(s: RigScreenState, model: RigViewModel, choosePhoto: () -> Unit, chooseVideo: () -> Unit, crop: (String) -> Unit,
     startPhoto: (Boolean) -> Unit, openPrivacy: () -> Unit) {
     Spacer(Modifier.height(24.dp))
     Text(rigString(R.string.flow_start_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
@@ -308,6 +310,7 @@ private fun StartScreen(s: RigScreenState, choosePhoto: () -> Unit, chooseVideo:
         PickTile(s.motion, rigString(R.string.flow_choose_video), rigString(R.string.flow_other_video), !s.busy, chooseVideo,
             Modifier.weight(1f).testTag("rig-pick-video"), s.motionCrop, s.startMs)
     }
+    s.filter?.let { Box(Modifier.fillMaxWidth().offset(y = (-16).dp), contentAlignment = Alignment.CenterEnd) { FilterCredit(it) } }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (s.subject != null) TextButton(onClick = { crop("subject") }, enabled = !s.busy) { Text(rigString(R.string.flow_crop_photo)) }
         if (s.motion != null) TextButton(onClick = { crop("motion") }, enabled = !s.busy) { Text(rigString(R.string.flow_crop_video)) }
@@ -321,7 +324,8 @@ private fun StartScreen(s: RigScreenState, choosePhoto: () -> Unit, chooseVideo:
             Text(rigString(R.string.screen_edit_photo))
         }
     }
-    Text(rigString(R.string.flow_photo_tip), color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp))
+    Text(rigString(R.string.flow_photo_tip), color = Muted, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+    FilterGallery(s, model)
     StartExamples()
     if (s.session == null) TextButton(onClick = openPrivacy,
         modifier = Modifier.testTag("rig-start-privacy")) { Text(rigString(R.string.rig_privacy), color = Muted, fontSize = 13.sp) }
@@ -830,7 +834,7 @@ private fun StartExamples() {
 @Composable
 private fun ExampleCard(rawId: Int, label: String, title: String, help: String, modifier: Modifier) {
     Column(modifier) {
-        ExampleVideo(rawId, Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))
+        LoopingVideo(Uri.parse("android.resource://${LocalContext.current.packageName}/$rawId"), Modifier.fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF07090A)).clearAndSetSemantics { contentDescription = label })
         Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
         Text(help, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
@@ -840,12 +844,12 @@ private fun ExampleCard(rawId: Int, label: String, title: String, help: String, 
 /** Muted, looping, no controls. The player exists only while the screen is started. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun ExampleVideo(rawId: Int, modifier: Modifier) {
+internal fun LoopingVideo(uri: Uri, modifier: Modifier) {
     val context = LocalContext.current
-    var player by remember(rawId) { mutableStateOf<ExoPlayer?>(null) }
-    LifecycleStartEffect(rawId) {
+    var player by remember(uri) { mutableStateOf<ExoPlayer?>(null) }
+    LifecycleStartEffect(uri) {
         val active = ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.parse("android.resource://${context.packageName}/$rawId")))
+            setMediaItem(MediaItem.fromUri(uri))
             volume = 0f
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
             playWhenReady = true

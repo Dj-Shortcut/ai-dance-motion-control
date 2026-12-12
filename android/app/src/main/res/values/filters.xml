@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="filter_title">Of kies een filter</string>
+    <string name="filter_help">Een kant-en-klare video. Jij voegt alleen je foto toe.</string>
+    <string name="filter_any">%1$d seconden</string>
+    <string name="filter_in_video">%1$d seconden · het mooist met ‘In de video’</string>
+    <string name="filter_use">Gebruik deze video</string>
+    <string name="filter_retry">Opnieuw proberen</string>
+    <string name="filter_failed">Deze video kon niet worden geladen. Controleer je verbinding.</string>
+    <string name="filter_credit">Video: %1$s via Pexels</string>
+</resources>

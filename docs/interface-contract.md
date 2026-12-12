@@ -22,6 +22,15 @@ Latere expliciete correcties gaan voor op die schets:
   seconde, de vrije A/B-bronnen, `Meer opties` (close-up/hoeken), de
   opschoonmasker-bediening en het instellingenvenster zijn uit de klantflow
   verwijderd.
+- 12 december 2026, **filters** (Android, eerst alleen op de interne testtrack):
+  kant-en-klare clips van één persoon onder de twee tegels op Start. Een filter
+  is gewoon een gekozen video: producten, kosten en stappen veranderen niet.
+  Bij elke clip staat altijd de maker, met een link naar het origineel: op de
+  kaart van het filter en onder de gekozen video. Een clip zonder maker of
+  Pexels-link wordt niet getoond. De lijst en clips komen van een eigen
+  openbare host zonder accountgegevens; zonder verbinding valt alleen de rij
+  weg. Clips met een dier of voorwerp kiezen `In de video`, omdat `Op je foto`
+  alleen de beweging overneemt.
 
 ## Vaste producten
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="filter_title">Ou choisis un filtre</string>
+    <string name="filter_help">Une vidéo toute prête. Tu ajoutes seulement ta photo.</string>
+    <string name="filter_any">%1$d secondes</string>
+    <string name="filter_in_video">%1$d secondes · idéal avec « Dans la vidéo »</string>
+    <string name="filter_use">Utiliser cette vidéo</string>
+    <string name="filter_retry">Réessayer</string>
+    <string name="filter_failed">Cette vidéo n’a pas pu être chargée. Vérifie ta connexion.</string>
+    <string name="filter_credit">Vidéo : %1$s via Pexels</string>
+</resources>
