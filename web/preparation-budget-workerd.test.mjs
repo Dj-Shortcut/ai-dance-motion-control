@@ -117,15 +117,20 @@ test('arbitrary positive ledger entries cannot buy preparation resources and rev
  }finally{await f.mf.dispose();}
 });
 
-test('the owner keeps daily limits without consuming a customer lifetime allowance',async()=>{
+test('only the owner has the higher daily count, without consuming a customer lifetime allowance',async()=>{
  const f=await fixture({owner:true});try{
+  assert.equal(PREPARATION_LIMITS.ownerOperations,100);assert.equal(PREPARATION_LIMITS.userOperations,20);
+  await f.seed(BOB);
   for(let day=0;day<3;day++){
-   const outcomes=await Promise.all(Array.from({length:PREPARATION_LIMITS.userOperations},()=>f.budget.reserve({userId:ALICE,bytes:1})));
+   const outcomes=await Promise.all(Array.from({length:PREPARATION_LIMITS.ownerOperations},()=>f.budget.reserve({userId:ALICE,bytes:1})));
    assert.ok(outcomes.every(value=>value.state==='reserved'));
    assert.deepEqual(await f.budget.reserve({userId:ALICE,bytes:1}),{state:'limited',scope:'day'});
    f.nextDay();
   }
-  assert.deepEqual(await f.totals(),{operations:60,bytes:60});
+  assert.deepEqual(await f.totals(),{operations:300,bytes:300});
+  // A customer next to the owner still stops at the customer count.
+  const customer=await Promise.all(Array.from({length:25},()=>f.budget.reserve({userId:BOB,bytes:1})));
+  assert.equal(customer.filter(x=>x.state==='reserved').length,PREPARATION_LIMITS.userOperations);
  }finally{await f.mf.dispose();}
 });
 

@@ -4,11 +4,14 @@
 // retries and UTC day changes never replenish that permanent allowance.
 // A EUR 5 tester needs room for several refused or failed attempts before the
 // first delivered video: the allowance is sized for about thirty price requests.
+// The owner pays fal directly and tests a lot; an 'In de video' attempt prepares
+// three files, so twenty a day stops after six attempts. Only the owner's own
+// daily count is higher: byte and shared ceilings stay the same for everyone.
 import {isProductionGenerationContext,productionFundingKind} from './production-generation-context.mjs';
 import {issuedCreditCentsSQL} from './credit-backing.mjs';
 
 export const PREPARATION_MAX_BYTES=16*1024*1024;
-export const PREPARATION_LIMITS=Object.freeze({userOperations:20,userBytes:128*1024*1024,globalOperations:300,globalBytes:1536*1024*1024});
+export const PREPARATION_LIMITS=Object.freeze({userOperations:20,ownerOperations:100,userBytes:128*1024*1024,globalOperations:300,globalBytes:1536*1024*1024});
 export const PREPARATION_LIFETIME_ALLOWANCE=Object.freeze({creditCents:500,operations:60,bytes:512*1024*1024});
 const USER=/^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const reservations=new WeakMap();
@@ -54,7 +57,7 @@ export function createPreparationBudget(db,{productionContext,clock=Date.now}={}
    AND (?=1 OR ((${backing}) BETWEEN 1 AND 100000000
     AND (SELECT COUNT(*) FROM rig_preparation_reservations WHERE user_id=candidate.user_id)<CAST((${backing})*${PREPARATION_LIFETIME_ALLOWANCE.operations}/${PREPARATION_LIFETIME_ALLOWANCE.creditCents} AS INTEGER)
     AND COALESCE((SELECT SUM(bytes) FROM rig_preparation_reservations WHERE user_id=candidate.user_id),0)<=CAST((${backing})*${PREPARATION_LIFETIME_ALLOWANCE.bytes}/${PREPARATION_LIFETIME_ALLOWANCE.creditCents} AS INTEGER)-?))
-   RETURNING id`).bind(id,userId,day,bytes,now,userId,userId,owner?1:0,userId,day,userId,PREPARATION_LIMITS.userOperations,day,userId,PREPARATION_LIMITS.userBytes-bytes,day,PREPARATION_LIMITS.globalOperations,day,PREPARATION_LIMITS.globalBytes-bytes,owner?1:0,bytes).first();
+   RETURNING id`).bind(id,userId,day,bytes,now,userId,userId,owner?1:0,userId,day,userId,owner?PREPARATION_LIMITS.ownerOperations:PREPARATION_LIMITS.userOperations,day,userId,PREPARATION_LIMITS.userBytes-bytes,day,PREPARATION_LIMITS.globalOperations,day,PREPARATION_LIMITS.globalBytes-bytes,owner?1:0,bytes).first();
   if(row?.id!==id){
    // Read-only: tell a customer whose permanent allowance is used up apart from
    // one who can simply return tomorrow. A failed read keeps the daily wording.
