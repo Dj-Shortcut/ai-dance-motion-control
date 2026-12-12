@@ -155,6 +155,9 @@ try{
   await run("document.querySelector('#confirmGeneration').click()");
   for(let i=0;i<200&&jobs.length===before.jobs;i++)await new Promise(r=>setTimeout(r,20));
   assert.equal(jobs.length,before.jobs+1,'Start mijn video creates exactly one job');
+  // The page saves the accepted job after the server counts it; wait, or the
+  // next case's storage reset is undone and that visit resumes this job.
+  for(let i=0;i<200&&!await run("!!sessionStorage.getItem('rig-generation-job')");i++)await new Promise(r=>setTimeout(r,20));
   assert.deepEqual(notice,[],notice.join('\n'));
   console.log(`PASS ${c.quality}${c.phone?' (phone)':''}: ${seconds} s fragment with sound uploaded, one quote, one job after explicit start`);
  }
