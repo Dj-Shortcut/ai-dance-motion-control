@@ -143,10 +143,13 @@ A trial uses its own shorter selection and quote.
 
 The result reader checks timed video samples in progressive and fragmented
 MP4s and applies normal-speed video edits. The permitted difference is 125 ms
-(three frames at 24 fps). Audio and blank edit segments contribute no picture
+(three frames at 24 fps), or 500 ms for O3 editing, whose results can be a few
+frames shorter or longer than the clip. The server logs the measured length of every rejected
+result as `rig-result-rejected`. Audio and blank edit segments contribute no picture
 time. A measured mismatch closes the job with `output_duration_mismatch`;
 unverifiable MP4 timing closes it with `output_invalid`. Failed customer jobs
-release the reservation once. Owner-funded jobs record the failure separately.
+release the reservation once. Owner-funded jobs get no refund, so their result is
+kept whatever its length, within the absolute media limits.
 Jobs already completed keep their existing private downloads.
 
 Multi-step cleanup and composition use their own per-step contracts: the

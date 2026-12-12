@@ -1,4 +1,4 @@
-import {fullClipTimeline, readVideoEdit, ResultDurationMismatchError, RESULT_DURATION_TOLERANCE_SECONDS} from './result-video-duration.mjs';
+import {fullClipTimeline, readVideoEdit, ResultDurationMismatchError, RESULT_DURATION_TOLERANCE_SECONDS, SWAP_RESULT_DURATION_TOLERANCE_SECONDS} from './result-video-duration.mjs';
 // Bounded ISO-BMFF structural validation for generated results. This verifies
 // container/track/sample structure, not video decoding or visual correctness.
 // The accepted source contract is at most 30 seconds at 60 frames per second.
@@ -20,12 +20,15 @@ function disjoint(ranges,count,message){
  for(let i=1;i<count;i++)if(ranges[order[i]*2]<ranges[order[i-1]*2+1])throw Error(message);
 }
 export const resultMp4Testing={mediaContains,limits:Object.freeze({maxResultSeconds:MAX_RESULT_SECONDS,maxResultFps:MAX_RESULT_FPS,maxSamples:MAX_SAMPLES})};
-function inspect(data,expectedSeconds){
+function inspect(data,expectedSeconds,toleranceSeconds){
  if(expectedSeconds!==undefined && (!Number.isFinite(expectedSeconds)||expectedSeconds<=0||expectedSeconds>MAX_RESULT_SECONDS))throw Error('Invalid expected duration');
+ if(toleranceSeconds!==Infinity&&(!Number.isFinite(toleranceSeconds)||toleranceSeconds<0||toleranceSeconds>SWAP_RESULT_DURATION_TOLERANCE_SECONDS))throw Error('Invalid duration tolerance');
+ // Accepting any length never lifts the absolute media limits.
+ const boundarySeconds=Math.min(toleranceSeconds,SWAP_RESULT_DURATION_TOLERANCE_SECONDS);
  if(!(data instanceof Uint8Array)||data.length<32||data.length>MAX)throw Error('Invalid result size');
  // Encoders commonly include one additional final frame. At the 30 s boundary
  // retain the same bounded tolerance used to compare against the signed quote.
- const maxMediaSeconds=MAX_RESULT_SECONDS+(expectedSeconds===undefined?0:RESULT_DURATION_TOLERANCE_SECONDS);
+ const maxMediaSeconds=MAX_RESULT_SECONDS+(expectedSeconds===undefined?0:boundarySeconds);
  const maxSamples=Math.floor(maxMediaSeconds*MAX_RESULT_FPS);
  const v=new DataView(data.buffer,data.byteOffset,data.byteLength);let visited=0,totalSamples=0;
  const u32=p=>{if(p<0||p+4>data.length)throw Error('Truncated MP4');return v.getUint32(p)};
@@ -110,13 +113,13 @@ function inspect(data,expectedSeconds){
   if(timeline){
    const edit=readVideoEdit({track:tc,movie:root,child,one,need,u32,view:v});
    const seconds=timeline.duration(edit);
-   if(validVideo||!Number.isFinite(seconds)||seconds<=0||seconds>MAX_RESULT_SECONDS+RESULT_DURATION_TOLERANCE_SECONDS)throw Error('Unsupported video track timing');
-   if(Math.abs(seconds-expectedSeconds)>RESULT_DURATION_TOLERANCE_SECONDS)throw new ResultDurationMismatchError();
+   if(validVideo||!Number.isFinite(seconds)||seconds<=0||seconds>MAX_RESULT_SECONDS+boundarySeconds)throw Error('Unsupported video track timing');
+   if(Math.abs(seconds-expectedSeconds)>toleranceSeconds)throw new ResultDurationMismatchError(seconds);
   }
   validVideo++;
  }
  if(!validVideo)throw Error('Missing video track');return {inspectionLevel:'container-only',fragmented:fragments.length>0};
 }
-export function inspectResultMp4(data,expectedSeconds){
- try{return inspect(data,expectedSeconds)}catch(cause){if(cause instanceof InvalidResultMp4Error||cause instanceof ResultDurationMismatchError)throw cause;throw new InvalidResultMp4Error(cause instanceof Error?cause.message:'Invalid result',{cause})}
+export function inspectResultMp4(data,expectedSeconds,toleranceSeconds=RESULT_DURATION_TOLERANCE_SECONDS){
+ try{return inspect(data,expectedSeconds,toleranceSeconds)}catch(cause){if(cause instanceof InvalidResultMp4Error||cause instanceof ResultDurationMismatchError)throw cause;throw new InvalidResultMp4Error(cause instanceof Error?cause.message:'Invalid result',{cause})}
 }

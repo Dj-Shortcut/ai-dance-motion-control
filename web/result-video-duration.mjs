@@ -2,8 +2,23 @@
 // The existing workflow accepts 125 ms of encoding/trim drift (3 frames at 24 fps).
 export const RESULT_DURATION_TOLERANCE_SECONDS = 0.125;
 
+// O3 editing returns its own length at 24 fps: a 4.963 s clip came back as
+// 4.708 s. Losing a paid video over a few frames is worse than that drift.
+export const SWAP_RESULT_DURATION_TOLERANCE_SECONDS = 0.5;
+const O3_EDIT = 'fal-ai/kling-video/o3/standard/video-to-video/edit';
+
 export class ResultDurationMismatchError extends Error {
-  constructor() { super('Returned video duration differs from the confirmed duration'); }
+  constructor(seconds) {
+    super('Returned video duration differs from the confirmed duration');
+    this.seconds = seconds;
+  }
+}
+
+// A mismatch refunds a customer. The owner pays the provider directly and gets
+// nothing back, so rejecting their video only loses it: accept any length.
+export function resultDurationTolerance(quote) {
+  if (quote?.fundingKind === 'owner-provider') return Infinity;
+  return quote?.model === O3_EDIT ? SWAP_RESULT_DURATION_TOLERANCE_SECONDS : RESULT_DURATION_TOLERANCE_SECONDS;
 }
 
 export function expectedResultDuration(quote) {

@@ -867,7 +867,7 @@ test('prompt edit validates quotes and stops before transfer when the provider b
 });
 
 
-for (const owner of [false,true]) test('a short returned video fails once for '+(owner?'owner funding':'customer credit'), async () => {
+for (const owner of [false,true]) test('a short returned video '+(owner?'is kept for owner funding':'fails once for customer credit'), async () => {
  const f=await fixture({owner,recastVideoDuration:12,shortResult:true});
  try {
   if (!owner) await f.fund();
@@ -879,16 +879,17 @@ for (const owner of [false,true]) test('a short returned video fails once for '+
   assert.equal(started.status,202,await started.clone().text());
   const {id}=await started.json(), path='/api/generations/'+id;
   for (let poll=0;poll<2;poll++) {
-   const status=await (await f.call(h,path)).json();assert.equal(status.state,'failed');
+   const status=await (await f.call(h,path)).json();assert.equal(status.state,owner?'completed':'failed');
+   if (owner) {assert.equal(status.videoPath,path+'/video');continue;}
    assert.equal(status.failureCode,'output_duration_mismatch');
-   assert.equal(status.refundConfirmed,owner?undefined:true);
-   assert.equal(status.finalizationConfirmed,owner?true:undefined);
+   assert.equal(status.refundConfirmed,true);
   }
-  assert.equal((await f.call(h,path+'/video')).status,404);
+  const video=await f.call(h,path+'/video');assert.equal(video.status,owner?200:404);
+  if (owner) assert.ok((await video.arrayBuffer()).byteLength>0);
   const count=event=>f.db.prepare('SELECT count(*) n FROM rig_ledger WHERE event_id=?').bind(event+':'+id).first('n');
   assert.equal(await count('release'),owner?0:1);assert.equal(await count('settle'),0);
   assert.equal(await f.balance(),before);assert.equal(f.stats().dispatches,1);
-  if (owner) assert.equal(await f.db.prepare('SELECT state FROM rig_owner_provider_usage WHERE job_id=?').bind(id).first('state'),'failed');
+  if (owner) assert.equal(await f.db.prepare('SELECT state FROM rig_owner_provider_usage WHERE job_id=?').bind(id).first('state'),'completed');
  }finally{await f.mf.dispose()}
 });
 for(const kinds of pairKinds){

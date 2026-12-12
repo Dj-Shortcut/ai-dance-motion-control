@@ -1,5 +1,5 @@
 import {RetailPriceLimitError} from './profit-policy.mjs';
-import {expectedResultDuration, ResultDurationMismatchError} from './result-video-duration.mjs';
+import {expectedResultDuration,resultDurationTolerance, ResultDurationMismatchError} from './result-video-duration.mjs';
 import {referenceAdapter,referenceModelAccepts,buildSelectedReferencePayload} from './reference-model-adapters.mjs';
 import {REFERENCE_PAIR,validReferencePairDuration,validReferencePairMedia} from './reference-pair-contract.mjs';
 import {failureMessage} from './generation-failure.mjs';
@@ -483,12 +483,13 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
       if(match[2]) { if(job.state!=='completed') return fail('Video is nog niet beschikbaar.',404); try {return await services.results.read(job);} catch {return fail('Video is tijdelijk niet beschikbaar.',503);} }
       if(job.state==='completed') return respond({...publicJob(job),videoPath:`/api/generations/${job.id}/video`});
       if(job.state!=='queued' || !REQ_ID.test(job.falRequestId??'')) return respond(await publicFailure(job));
-      let allowInlineEcho=false,resultTransferPolicy,requestFamily,model,expectedSeconds;
+      let allowInlineEcho=false,resultTransferPolicy,requestFamily,model,expectedSeconds,toleranceSeconds;
       try{
         const q=await services.quotes.getOwned(user.id,job.quoteId);
         if(!q||q.userId!==user.id||q.id!==job.quoteId||!inputData(q.input?.data))return fail('Status is tijdelijk niet beschikbaar.',503);
         model=q.model;
         expectedSeconds=expectedResultDuration(q);
+        toleranceSeconds=resultDurationTolerance(q);
         const pair=q.input.data.quality===REFERENCE_PAIR;
         if(pair?!referenceAdapter(model):MODEL[q.input.data.quality]!==model){console.error('rig-status-model-mismatch',JSON.stringify({job:job.id}));return fail('Status is tijdelijk niet beschikbaar.',503);}
         requestFamily=pair?referenceAdapter(model).queue:model===PROMPT_EDIT_MODEL?PROMPT_EDIT_QUEUE:model===RECAST_MODEL?RECAST_QUEUE_FAMILY:'fal-ai/kling-video';
@@ -558,7 +559,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         if(!isFalMedia(result.video.url) || (resultTransferPolicy && new URL(result.video.url).search)){
           throw new InvalidResultMp4Error('Unsupported result URL');
         }
-        const key=await services.results.store(job,result.video.url,{signal,expectedSeconds,...(resultTransferPolicy?{transferPolicy:resultTransferPolicy}:{})});
+        const key=await services.results.store(job,result.video.url,{signal,expectedSeconds,toleranceSeconds,...(resultTransferPolicy?{transferPolicy:resultTransferPolicy}:{})});
         const completed=await services.jobs.markCompleted(user.id,job.id,job.falRequestId,key,claim.token);
         return respond({...publicJob(completed),videoPath:`/api/generations/${job.id}/video`});
       } catch(error) {
@@ -566,6 +567,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         // MP4 contract must not be downloaded and parsed again on every poll.
         if(error instanceof InvalidResultMp4Error || error instanceof ResultDurationMismatchError){
           const reason=error instanceof ResultDurationMismatchError?'output_duration_mismatch':'output_invalid';
+          console.error('rig-result-rejected',JSON.stringify({job:job.id,model,reason,expectedSeconds,seconds:error.seconds??null}));
           try{const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);return respond(await publicFailure(failed));}
           catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
         }
