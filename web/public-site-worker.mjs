@@ -3,6 +3,14 @@
 // the legal and company pages are read from the existing RIG website, so there
 // is one source for terms, privacy, help and seller details. Account actions and
 // the app itself stay on the existing RIG origin.
+import {PACKAGES} from './website-packages.mjs';
+import {FIXED_PRODUCTS, PHOTO_STANDARD} from './fixed-products.mjs';
+
+const euro = new Intl.NumberFormat('nl-BE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const packageRows = PACKAGES.map(({credits, amountCents}) =>
+  `<tr><td>${credits / FIXED_PRODUCTS[PHOTO_STANDARD].priceCents} video's</td><td>€ ${euro.format(amountCents / 100)}</td></tr>`
+).join('');
+
 export const APP_ORIGIN = 'https://rig-motion-studio.shortcutcomputerguy.chatgpt.site';
 export const PUBLIC_ORIGIN = 'https://rig.leaderbot.live';
 const LEGAL = new Set(['/voorwaarden', '/privacy', '/hulp', '/bedrijfsgegevens']);
@@ -28,26 +36,25 @@ const nav = `<nav aria-label="RIG"><a href="/">RIG</a><a href="/voorwaarden">Voo
 
 export function landingPage() {
   return `<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RIG — Zet je foto in beweging</title><meta name="description" content="RIG maakt van één foto en één video een nieuwe video: jouw foto doet de beweging uit de video na.">
+<title>RIG — Zet je foto in beweging</title><meta name="description" content="Laat de persoon op je foto een beweging nadoen of iemand in een video vervangen.">
 <link rel="canonical" href="${PUBLIC_ORIGIN}/"><style>${style}</style></head><body><main>${nav}
 <h1>Zet je foto in beweging.</h1>
-<p class="lead">Eén foto + één video = jouw nieuwe video. RIG laat de persoon op je foto de beweging uit een video nadoen, bijvoorbeeld een dansje.</p>
+<p class="lead">Eén foto + één video = jouw nieuwe video.</p>
+<p><strong>Op je foto</strong> doet de persoon op je foto de beweging uit de video na. De achtergrond van je foto blijft.</p>
+<p><strong>In de video</strong> neemt de persoon op je foto de plaats in van iemand in de video.</p>
 <a class="cta" href="${APP_ORIGIN}/">RIG openen</a>
 
 <h2>Hoe het werkt</h2>
 <ol><li>Kies een foto van een persoon en een video met de beweging.</li>
-<li>Kies het fragment en beschrijf kort wat je wilt zien.</li>
-<li>Je ziet de totaalprijs. Pas na jouw bevestiging maakt RIG de video.</li>
+<li>Kies Op je foto of In de video en selecteer een fragment. Bij Op je foto kies je ook Standaard of Pro.</li>
+<li>Je ziet hoeveel video’s het kost. Pas na jouw bevestiging maakt RIG de video.</li>
 <li>De video komt in je RIG-account. Je kunt hem bekijken en bewaren.</li></ol>
 <p class="note">Upload alleen beelden die je mag gebruiken, met toestemming van de mensen die erop staan.</p>
 
 <h2>Prijzen</h2>
-<p>Je koopt RIG-tegoed in euro en betaalt daarmee je video's. Op de website betaal je via Mollie.</p>
-<table><thead><tr><th>Tegoedpakket</th><th>Prijs</th><th>Tegoed</th></tr></thead><tbody>
-<tr><td>Klein</td><td>€ 5,00</td><td>€ 5,00</td></tr>
-<tr><td>Middel</td><td>€ 10,00</td><td>€ 10,00</td></tr>
-<tr><td>Groot</td><td>€ 25,00</td><td>€ 25,00</td></tr></tbody></table>
-<p>Een video kost vanaf € 0,30 per seconde en hoogstens € 12,00. De prijs hangt af van de lengte en de soort bewerking. Je ziet de exacte totaalprijs altijd vóór je bevestigt; zonder bevestiging wordt niets afgerekend.</p>
+<p>Op je foto met <strong>Standaard</strong> kost 1 video. Op je foto met <strong>Pro</strong> en <strong>In de video</strong> kosten elk 2 video's.</p>
+<p>Je koopt tegoed in pakketten en betaalt via Mollie. Met 2 video's kun je bijvoorbeeld twee keer Standaard kiezen of één keer Pro.</p>
+<table><thead><tr><th>Tegoed</th><th>Pakketprijs</th></tr></thead><tbody>${packageRows}</tbody></table>
 <p class="note">De prijzen zijn totale consumentenprijzen voor particulieren in België en Nederland. RIG valt onder de bijzondere vrijstellingsregeling van belasting; er wordt geen btw aangerekend.</p>
 
 <h2>Terugbetaling en herroepen</h2>

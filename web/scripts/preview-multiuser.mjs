@@ -7,12 +7,12 @@ import {existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {join,extname} from 'node:path';
+import {PACKAGES} from '../website-packages.mjs';
 import {FIXED_PRODUCTS,isFixedQuality} from '../fixed-products.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),frontend=join(root,'frontend/multiuser');
 const port=Number(process.env.PORT)||8788,host='127.0.0.1';
 const START_BALANCE=1250,VIDEO_SECONDS_TO_FINISH=Number(process.env.RIG_PREVIEW_RENDER_SECONDS)||8;
-const PACKAGES=[{id:'videos-2',amountCents:500,credits:500},{id:'videos-4',amountCents:1000,credits:1000},{id:'videos-10',amountCents:2500,credits:2500}];
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.mp4':'video/mp4','.jpg':'image/jpeg'};
 // Only the files the browser UI needs; never the server modules beside them.
 const SERVED=new Set(['style.css','media.js','app.js','flow.js','payments.js','generation-ui.js','video-capability.mjs','screen-recording-crop.mjs','cleanup-contract.mjs']);
