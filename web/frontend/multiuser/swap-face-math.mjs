@@ -60,6 +60,31 @@ export function faceSharpness(rgba,width,height,box) {
   return laplacianVariance(gray,outputWidth,outputHeight);
 }
 
+// Move one representable step without adding a visible margin to the crop.
+// These values are positive percentages; decreasing zero is never needed.
+function adjacentPercent(value,increase) {
+  const view=new DataView(new ArrayBuffer(8));
+  view.setFloat64(0,value);
+  view.setBigUint64(0,view.getBigUint64(0)+(increase?1n:-1n));
+  return view.getFloat64(0);
+}
+
+function closeUpAxis(pixelStart,pixelSide,sourceSide,minimum,span) {
+  const end=Math.min(100,minimum+span);
+  let limit=span;
+  while (minimum+limit>end) limit=adjacentPercent(limit,false);
+  if (!(limit>0)) throw new RangeError('Ongeldige uitsnede.');
+  let size=Math.min(limit,pixelSide/sourceSide*100);
+  // prepareImage multiplies source * percentage / 100, then floors to even
+  // pixels. A rounded 339.99999999999994 must not turn a 340px crop into 338px.
+  const evenPixels=Math.floor(pixelSide/2)*2;
+  while (sourceSide*size/100<evenPixels && size<limit) size=Math.min(limit,adjacentPercent(size,true));
+  let start=Math.max(minimum,Math.min(pixelStart/sourceSide*100,end-size));
+  // Bound the exact sum checked by rigMedia.bounds, including at the far edge.
+  while (start+size>end) start=Math.max(minimum,adjacentPercent(start,false));
+  return {start,size};
+}
+
 /** Returns the same percentage coordinates used by rigMedia.prepareImage. */
 export function swapFaceCloseUp(bitmapWidth,bitmapHeight,box,sourceWidth,sourceHeight,crop=FULL_FACE_CROP) {
   const selected=checkedFaceCrop(crop);
@@ -71,9 +96,9 @@ export function swapFaceCloseUp(bitmapWidth,bitmapHeight,box,sourceWidth,sourceH
   const side=Math.min(Math.max(faceSide*2.2,340),cropWidth,cropHeight);
   const centerX=minX+(box.left+box.right)/2*scaleX;
   const centerY=minY+(box.top+box.bottom)/2*scaleY;
-  const x=Math.min(Math.max(centerX-side/2,minX),minX+cropWidth-side);
-  const y=Math.min(Math.max(centerY-side*0.45,minY),minY+cropHeight-side);
-  return {x:x/sourceWidth*100,y:y/sourceHeight*100,w:side/sourceWidth*100,h:side/sourceHeight*100};
+  const horizontal=closeUpAxis(centerX-side/2,side,sourceWidth,selected.x,selected.w);
+  const vertical=closeUpAxis(centerY-side*0.45,side,sourceHeight,selected.y,selected.h);
+  return {x:horizontal.start,y:vertical.start,w:horizontal.size,h:vertical.size};
 }
 
 export function assessDetectedFaces(faces,rgba,width,height) {

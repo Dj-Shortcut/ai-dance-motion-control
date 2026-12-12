@@ -203,6 +203,11 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    if(!['GET','HEAD'].includes(req.method)||url.search)return reject(404);
    return new Response(req.method==='HEAD'?null:JSON.stringify(androidDocument.body),{headers:{'content-type':androidDocument.type,'cache-control':'public, max-age=300','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'"}});
   }
+  if(url.pathname==='/rig-release.json'){
+   const manifest=uiFiles['/rig-release.json'];
+   if(!['GET','HEAD'].includes(req.method)||/[?#]/.test(req.url)||typeof manifest!=='string')return reject(404);
+   return new Response(req.method==='HEAD'?null:manifest,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
   // Only these fixed, account-independent assets may be publicly cached.
   // Typed build entries preserve binary bytes; their content type is not input.
   if(Object.hasOwn(PUBLIC_BRAND_ASSETS,url.pathname)){

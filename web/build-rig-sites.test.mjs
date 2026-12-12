@@ -9,17 +9,25 @@ import {CLEANUP_STATIC_ASSETS} from './cleanup-static-assets.mjs';
 import {FACE_STATIC_ASSETS} from './face-static-assets.mjs';
 import {createHash} from 'node:crypto';
 import {Script} from 'node:vm';
+import {readReleaseManifest} from './release-manifest.mjs';
 const exec=promisify(execFile),root=fileURLToPath(new URL('./',import.meta.url));
 test('a fresh portable build creates its metadata and serves current UI without changing source bundles',async()=>{
  const directory=await mkdtemp(join(root,'.rig-build-test-')),output=join(directory,'site output');
  const sourceFiles=['rig-sites-ui-bundle.mjs','frontend/multiuser/native-site-auth-bundle.js'];
  const before=await Promise.all(sourceFiles.map(path=>readFile(join(root,path))));
+ const expectedRelease=await readReleaseManifest(join(root,'..'));
  try{
   await exec(process.execPath,[join(root,'build-rig-sites.mjs'),'--out-dir',output],{cwd:root,timeout:30000});
   const server=await readFile(join(output,'dist/server/index.js'),'utf8'),metadata=JSON.parse(await readFile(join(output,'.openai/hosting.json'),'utf8'));
   assert.deepEqual(metadata,{capabilities:['mcp']});
   const {default:worker,createRigSitesApp}=await import('data:text/javascript;base64,'+Buffer.from(server).toString('base64'));
   const origin='https://rig.example.chatgpt.site',env={RIG_SITES_PRODUCER_ORIGIN:origin};
+  const release=await worker.fetch(new Request(origin+'/rig-release.json'),env);
+  assert.equal(release.status,200);assert.equal(release.headers.get('content-type'),'application/json; charset=utf-8');assert.equal(release.headers.get('cache-control'),'no-store');assert.equal(release.headers.get('x-content-type-options'),'nosniff');assert.deepEqual(await release.json(),expectedRelease);
+  const releaseHead=await worker.fetch(new Request(origin+'/rig-release.json',{method:'HEAD'}),env);
+  assert.equal(releaseHead.status,200);assert.equal(releaseHead.body,null);assert.equal(releaseHead.headers.get('cache-control'),'no-store');assert.equal(releaseHead.headers.get('content-type'),'application/json; charset=utf-8');
+  for(const path of ['/rig-release.json?','/rig-release.json?version=old','/rig-release.json#old'])assert.equal((await worker.fetch(new Request(origin+path),env)).status,404,path);
+  assert.equal((await worker.fetch(new Request(origin+'/rig-release.json',{method:'POST'}),env)).status,404);
   const page=await worker.fetch(new Request(origin+'/'),env);assert.equal(page.status,200);const html=await page.text();
   assert.doesNotMatch(html,/name="rig-app-channel"/,'ordinary website must keep its existing checkout channel');
   const androidPage=await worker.fetch(new Request(origin+'/android/'),env);assert.equal(androidPage.status,200);const androidHtml=await androidPage.text();

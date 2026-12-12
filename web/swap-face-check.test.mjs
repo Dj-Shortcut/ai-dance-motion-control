@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
 import {assessDetectedFaces,checkedFaceCrop,faceSharpness,laplacianVariance,largestFaceBox,swapFaceCloseUp} from './frontend/multiuser/swap-face-math.mjs';
 import {createFaceCheckTransport,SWAP_FACE_WORKER_URL} from './frontend/multiuser/swap-face-check.mjs';
 import {createLocalFaceDetector,FACE_MODEL_ASSETS,readLocalFaceModel} from './frontend/multiuser/swap-face-runtime.mjs';
@@ -65,6 +66,47 @@ test('close-ups at the edge stay in the selected crop and use the minimum 340 pi
   assert.equal(small.w,25);
   assert.throws(()=>checkedFaceCrop({x:90,y:0,w:20,h:100}));
   assert.throws(()=>checkedFaceCrop({x:0,y:0,w:NaN,h:100}));
+});
+
+// Execute production prepareImage, including its strict bounds and even-pixel
+// rounding. Only canvas drawing/JPEG encoding is stubbed for this geometry test.
+const mediaWindow={};
+runInNewContext(await readFile(new URL('./frontend/multiuser/media.js',import.meta.url),'utf8'),{
+  window:mediaWindow,
+  document:{createElement(name){
+    assert.equal(name,'canvas');
+    return {width:0,height:0,getContext:()=>({drawImage(){}}),toBlob(callback,type){callback(new Blob([],{type}));}};
+  }}
+});
+
+test('real image preparation preserves the 340px close-up on landscape and portrait phone photos',async()=>{
+  for(const [width,height]of [[4032,3024],[3024,4032]]){
+    const bitmapWidth=Math.round(width*1600/Math.max(width,height)),bitmapHeight=Math.round(height*1600/Math.max(width,height));
+    const crop=swapFaceCloseUp(bitmapWidth,bitmapHeight,{left:300,top:300,right:340,bottom:340},width,height);
+    const prepared=await mediaWindow.rigMedia.prepareImage({naturalWidth:width,naturalHeight:height},crop);
+    assert.equal(prepared.width,340,`${width}×${height} width`);
+    assert.equal(prepared.height,340,`${width}×${height} height`);
+    assert.ok(crop.x>=0&&crop.y>=0&&crop.x+crop.w<=100&&crop.y+crop.h<=100);
+  }
+});
+
+test('real image preparation accepts bottom-edge crops without floating-point bounds overflow',async()=>{
+  const crop=swapFaceCloseUp(1280,960,{left:500,top:800,right:600,bottom:900},1280,960);
+  assert.ok(crop.y+crop.h<=100);
+  const prepared=await mediaWindow.rigMedia.prepareImage({naturalWidth:1280,naturalHeight:960},crop);
+  assert.equal(prepared.width,340);assert.equal(prepared.height,340);
+});
+
+test('close-ups stay within a selected edge crop and retain the available pixels of a small source',async()=>{
+  const selected={x:25,y:10,w:75,h:90};
+  const crop=swapFaceCloseUp(960,864,{left:850,top:780,right:940,bottom:860},1280,960,selected);
+  assert.ok(crop.x>=selected.x&&crop.y>=selected.y&&crop.x+crop.w<=100&&crop.y+crop.h<=100);
+  const prepared=await mediaWindow.rigMedia.prepareImage({naturalWidth:1280,naturalHeight:960},crop);
+  assert.equal(prepared.width,340);assert.equal(prepared.height,340);
+  const small=swapFaceCloseUp(338,507,{left:300,top:470,right:338,bottom:507},338,507);
+  assert.ok(small.x+small.w<=100&&small.y+small.h<=100);
+  const smallPrepared=await mediaWindow.rigMedia.prepareImage({naturalWidth:338,naturalHeight:507},small);
+  assert.equal(smallPrepared.width,338);assert.equal(smallPrepared.height,338);
 });
 
 class WorkerFixture {
