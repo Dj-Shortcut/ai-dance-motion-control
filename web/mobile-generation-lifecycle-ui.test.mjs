@@ -15,7 +15,8 @@ function fixture({owner=false,swap=false,submit,status,reconcile,draft,storage=n
  for(const video of d.querySelectorAll('video'))video.pause=()=>{};
  w.URL.createObjectURL=()=> 'blob:owned-result';w.URL.revokeObjectURL=()=>{};w.rigOpenVideo=async()=> 'blob:owned-result';
  w.rigScopedStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
- const media={image:{blob:new Blob(['jpeg'],{type:'image/jpeg'})},video:{blob:new Blob(['mp4'],{type:'video/mp4'})},selectedSeconds:swap?6:5,face:null,angles:[],quality:swap?'video-swap':'photo-pro',keepSound:true,steady:false,prompt:swap?'':'Mijn eigen beweging.'};w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>media.quality;
+ const media={image:{blob:new Blob(['jpeg'],{type:'image/jpeg'})},video:{blob:new Blob(['mp4'],{type:'video/mp4'})},selectedSeconds:swap?6:5,face:swap?{blob:new Blob(['face'],{type:'image/jpeg'})}:null,swapFaceChecked:swap,angles:[],quality:swap?'video-swap':'photo-pro',keepSound:true,steady:false,prompt:swap?'':'Mijn eigen beweging.'};w.rigPreparedMedia=()=>media;w.rigGenerationQuality=()=>media.quality;
+ w.rigSwapFaceCurrent=candidate=>active&&candidate===media&&w.rigPreparedMedia()===candidate&&candidate.swapFaceChecked===true;
  w.rigOwnerVerification={prepare:async()=>{proofs++;return {proof:'explicit-device-proof'};},cancel:()=>{cancels++;}};
  installCustomerVerificationStub(w);
  for(const name of ['intent','accepted','tracking','completed','failed','not-started'])d.addEventListener('rig-generation-'+name,event=>events.push([name,event.detail]));

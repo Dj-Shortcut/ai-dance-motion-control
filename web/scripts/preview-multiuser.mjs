@@ -1,5 +1,6 @@
 // Local click-through preview of the customer UI. Fake in-memory backend only:
-// no sign-in, no Mollie, no fal.ai, no network calls, no stored user media.
+// no sign-in, no Mollie, no fal.ai, no stored user media. Only the optional
+// public filter catalog/media are fetched through the production read-only proxy.
 // Run: npm run preview:ui  ->  http://localhost:8788
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -8,14 +9,25 @@ import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {join,extname} from 'node:path';
 import {FIXED_PRODUCTS,isFixedQuality} from '../fixed-products.mjs';
+import {handleFilterCatalogRequest} from '../filter-catalog-proxy.mjs';
+import {FACE_STATIC_ASSETS} from '../face-static-assets.mjs';
+import {build} from 'esbuild';
+import {parseArgs} from 'node:util';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),frontend=join(root,'frontend/multiuser');
-const port=Number(process.env.PORT)||8788,host='127.0.0.1';
+const {values:previewOptions}=parseArgs({options:{port:{type:'string'},host:{type:'string'},strictPort:{type:'boolean'}}});
+const port=Number(previewOptions.port??process.env.PORT)||8788,host=previewOptions.host??(process.env.SITES_MANAGED_LINUX_CONTAINER==='1'?'0.0.0.0':'127.0.0.1');
+if(!Number.isInteger(port)||port<1||port>65535||!['127.0.0.1','0.0.0.0','localhost'].includes(host))throw Error('Invalid local preview address.');
 const START_BALANCE=1250,VIDEO_SECONDS_TO_FINISH=Number(process.env.RIG_PREVIEW_RENDER_SECONDS)||8;
 const PACKAGES=[{id:'videos-2',amountCents:500,credits:500},{id:'videos-4',amountCents:1000,credits:1000},{id:'videos-10',amountCents:2500,credits:2500}];
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.mp4':'video/mp4','.jpg':'image/jpeg'};
 // Only the files the browser UI needs; never the server modules beside them.
-const SERVED=new Set(['style.css','media.js','app.js','flow.js','payments.js','generation-ui.js','video-capability.mjs','screen-recording-crop.mjs','cleanup-contract.mjs']);
+const SERVED=new Set(['style.css','media.js','app.js','flow.js','payments.js','generation-ui.js','video-capability.mjs','screen-recording-crop.mjs','cleanup-contract.mjs','rig-filters.mjs','rig-filter-gallery.mjs']);
+const browserBundles=new Map();
+for(const [url,name,format]of [['/multiuser/swap-face-check.mjs','swap-face-check.mjs','esm'],['/multiuser/swap-face-worker.js','swap-face-worker.mjs','iife']]){
+ const result=await build({entryPoints:[join(frontend,name)],bundle:true,format,platform:'browser',target:'es2022',write:false,logLevel:'silent'});
+ browserBundles.set(url,result.outputFiles[0].text);
+}
 
 const sample=['test/fixtures/reference-720.mp4','test/fixtures/input.mp4','test/fixtures/silent-6.mp4'].map(path=>join(root,path)).find(existsSync)??null;
 const state={balance:START_BALANCE,assets:new Map(),quotes:new Map(),jobs:new Map(),orders:new Map(),latestJob:null};
@@ -114,8 +126,20 @@ async function api(req,res,url){
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);
+  if(url.pathname.startsWith('/rig-filters/')){
+   const response=await handleFilterCatalogRequest(new Request(url,{method:req.method}));
+   res.writeHead(response.status,Object.fromEntries(response.headers));return res.end(Buffer.from(await response.arrayBuffer()));
+  }
   if(url.pathname.startsWith('/api/'))return await api(req,res,url);
   if(req.method!=='GET')return json(res,{error:'Niet gevonden.'},404);
+  if(url.pathname==='/preview/phone'){
+   res.writeHead(200,{'content-type':TYPES['.html'],'cache-control':'no-store'});
+   return res.end('<!doctype html><html lang="nl"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RIG telefoonpreview</title><style>body{margin:0;background:#252b2c;display:grid;place-items:center;min-height:100vh}iframe{width:390px;height:844px;max-width:100vw;border:0;background:#0f1517}</style><iframe src="/" title="RIG telefoonweergave — 390 × 844"></iframe></html>');
+  }
+  if(!url.search&&browserBundles.has(url.pathname)){res.writeHead(200,{'content-type':TYPES['.mjs'],'cache-control':'no-store'});return res.end(browserBundles.get(url.pathname));}
+  if(!url.search&&Object.hasOwn(FACE_STATIC_ASSETS,url.pathname)){
+   const config=FACE_STATIC_ASSETS[url.pathname];res.writeHead(200,{'content-type':config.type,'cache-control':'no-store'});return res.end(await readFile(join(root,'vendor/face/v1',config.name)));
+  }
   if(url.pathname==='/'||url.pathname==='/index.html'){
    const html=(await readFile(join(frontend,'index.html'),'utf8')).replace(/<script src="\/multiuser\/auth-bundle\.js"[^>]*><\/script>/,'<script type="module" src="/preview/boot.mjs"></script>');
    res.writeHead(200,{'content-type':TYPES['.html'],'cache-control':'no-store'});return res.end(html);

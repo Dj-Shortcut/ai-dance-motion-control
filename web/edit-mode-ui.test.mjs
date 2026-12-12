@@ -50,7 +50,8 @@ test('video-swap sends an empty prompt, the transfer policy, and transfer consen
   await f.quote({mode:'video'});
   const request=f.quotes[0];
   assert.equal(request.quality,'video-swap');assert.equal(request.prompt,'');assert.equal(request.transferPolicy,'fal-temporary-links-v1');
-  assert.equal(Object.hasOwn(request,'steadyCamera'),false);assert.equal(request.faceId,null);assert.deepEqual(request.angleIds,[]);
+  assert.equal(Object.hasOwn(request,'steadyCamera'),false);assert.equal(request.faceId,'asset-2');assert.deepEqual(request.angleIds,[]);
+  assert.deepEqual(f.uploads.map(upload=>upload.kind),['image','image','video']);
   assert.equal(f.prepared[0].options.minSide,720);assert.equal(f.prepared[0].options.maxDuration,15);
   assert.equal(f.uploads.find(upload=>upload.kind==='video').headers['X-Rig-Duration-Seconds'],'10');
   assert.equal(f.el('quoteTitle').textContent,'In de video');

@@ -1,4 +1,6 @@
 import {EXAMPLE_ASSETS} from './public-brand-assets.mjs';
+import {FACE_STATIC_ASSETS} from './face-static-assets.mjs';
+import {readReleaseManifest} from './release-manifest.mjs';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +12,7 @@ const {values}=parseArgs({options:{'out-dir':{type:'string'},'project-id':{type:
 const output=resolve(values['out-dir']??join(root,'dist/site'));
 if(output===root)throw Error('Choose a separate build output directory.');
 if(values['project-id']&&!/^appgprj_[A-Za-z0-9]{20,80}$/.test(values['project-id']))throw Error('Invalid optional Site project ID.');
+const releaseManifest=await readReleaseManifest(resolve(root,'..'));
 // Build in memory: source bundles and sibling checkouts are never overwritten.
 const browser=await build({entryPoints:[join(root,'frontend/multiuser/native-site-boot.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false,logLevel:'silent'});
 const googlePlay=await build({entryPoints:[join(root,'frontend/multiuser/google-play-payments.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false,logLevel:'silent'});
@@ -17,8 +20,18 @@ const security=await build({entryPoints:[join(root,'frontend/multiuser/owner-sec
 const customerSecurity=await build({entryPoints:[join(root,'frontend/multiuser/customer-security-client.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false,logLevel:'silent'});
 const accountDeletion=await build({entryPoints:[join(root,'frontend/multiuser/account-deletion-page.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false,logLevel:'silent'});
 const cleanup=await build({entryPoints:[join(root,'frontend/multiuser/cleanup-client.mjs')],bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,logLevel:'silent',legalComments:'eof'});
-const names=['index.html','style.css','media.js','app.js','flow.js','payments.js','generation-ui.js','owner-administration.js','finance.js','screen-recording-crop.mjs','cleanup-contract.mjs','cleanup-status.css','cleanup-overlay-editor.css'];
+const faceCheck=await build({entryPoints:[join(root,'frontend/multiuser/swap-face-check.mjs')],bundle:true,format:'esm',platform:'browser',target:'es2022',write:false,logLevel:'silent',legalComments:'eof'});
+const faceWorker=await build({entryPoints:[join(root,'frontend/multiuser/swap-face-worker.mjs')],bundle:true,format:'iife',platform:'browser',target:'es2022',write:false,logLevel:'silent',legalComments:'eof'});
+const names=['index.html','style.css','media.js','app.js','flow.js','payments.js','generation-ui.js','owner-administration.js','finance.js','screen-recording-crop.mjs','cleanup-contract.mjs','cleanup-status.css','cleanup-overlay-editor.css','rig-filters.mjs','rig-filter-gallery.mjs'];
 const files=Object.fromEntries(await Promise.all(names.map(async name=>[`/multiuser/${name}`,await readFile(join(root,'frontend/multiuser',name),'utf8')])));
+files['/rig-release.json']=JSON.stringify(releaseManifest)+'\n';
+files['/multiuser/swap-face-check.mjs']=faceCheck.outputFiles[0].text;
+files['/multiuser/swap-face-worker.js']=faceWorker.outputFiles[0].text;
+for(const [path,config]of Object.entries(FACE_STATIC_ASSETS)){
+ const bytes=await readFile(join(root,'vendor/face/v1',config.name));
+ if(!bytes.length||bytes.length>config.max)throw Error('Unexpected face detection asset size: '+config.name);
+ files[path]={kind:'public-face-asset',base64:bytes.toString('base64')};
+}
 const branding={'/favicon.ico':'favicon.ico','/favicon.svg':'favicon.svg','/apple-touch-icon.png':'apple-touch-icon.png','/social/rig-share-v1.png':'rig-share-v1.png'};
 for(const [path,name]of Object.entries(branding))files[path]={kind:'public-brand-asset',base64:(await readFile(join(root,'branding',name))).toString('base64')};
 for(const path of Object.keys(EXAMPLE_ASSETS))files[path]={kind:'public-brand-asset',base64:(await readFile(new URL('.'+path,import.meta.url))).toString('base64')};
