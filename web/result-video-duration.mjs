@@ -2,8 +2,20 @@
 // The existing workflow accepts 125 ms of encoding/trim drift (3 frames at 24 fps).
 export const RESULT_DURATION_TOLERANCE_SECONDS = 0.125;
 
+// O3 editing returns whole seconds at its own frame rate, whatever the clip's
+// rate was. Losing a paid video over a few frames is worse than that drift.
+export const SWAP_RESULT_DURATION_TOLERANCE_SECONDS = 0.5;
+const O3_EDIT = 'fal-ai/kling-video/o3/standard/video-to-video/edit';
+
 export class ResultDurationMismatchError extends Error {
-  constructor() { super('Returned video duration differs from the confirmed duration'); }
+  constructor(seconds) {
+    super('Returned video duration differs from the confirmed duration');
+    this.seconds = seconds;
+  }
+}
+
+export function resultDurationTolerance(quote) {
+  return quote?.model === O3_EDIT ? SWAP_RESULT_DURATION_TOLERANCE_SECONDS : RESULT_DURATION_TOLERANCE_SECONDS;
 }
 
 export function expectedResultDuration(quote) {

@@ -29,7 +29,7 @@ export function createResultStore(bucket,fetchImpl=fetch){
   if(!bucket || typeof bucket.put!=='function' || typeof bucket.get!=='function' || typeof bucket.head!=='function') throw Error('Private result storage required');
   return {
     // The caller must own the durable job and hold its unexpired poll lease.
-    async store(job,url,{signal,transferPolicy,expectedSeconds}={}){
+    async store(job,url,{signal,transferPolicy,expectedSeconds,toleranceSeconds}={}){
       const key=keyFor(job);
       if(transferPolicy!==undefined&&transferPolicy!==TEMPORARY_LINK_POLICY)throw Error('Unsupported transfer policy');
       if(!isFalMedia(url))throw Error('Untrusted result origin');
@@ -43,7 +43,7 @@ export function createResultStore(bucket,fetchImpl=fetch){
           if(!matches(stored,job)||stored.size!==object.size||typeof stored.arrayBuffer!=='function')throw Error('Private result changed');
           const data=new Uint8Array(await bounded(stored.arrayBuffer(),signal));
           if(data.length!==stored.size)throw Error('Incomplete stored result');
-          inspectResultMp4(data,expectedSeconds);
+          inspectResultMp4(data,expectedSeconds,toleranceSeconds);
         }
       }
       if(old){await verifyStored(old);return key;}
@@ -73,7 +73,7 @@ export function createResultStore(bucket,fetchImpl=fetch){
         if(signal?.aborted||length!==null&&total!==length)throw Error('Incomplete result');
         if(total<12)throw new InvalidResultMp4Error('Result has no MP4 header');
         if(!data){data=new Uint8Array(total);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length}chunks=[];}
-        inspectResultMp4(data,expectedSeconds);
+        inspectResultMp4(data,expectedSeconds,toleranceSeconds);
         const result=await bounded(bucket.put(key,data,{onlyIf:new Headers({'If-None-Match':'*'}),httpMetadata:{contentType:'video/mp4',cacheControl:'private, no-store'},customMetadata:{jobId:job.id,providerRequestId:job.falRequestId,inspection:'result-mp4-v1'}}),signal);
         const saved=result||await bounded(bucket.head(key),signal);
         if(!matches(saved,job)||saved.customMetadata?.inspection!=='result-mp4-v1')throw Error('Result storage verification failed');
