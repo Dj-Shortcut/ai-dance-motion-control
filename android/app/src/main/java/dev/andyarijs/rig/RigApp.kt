@@ -875,6 +875,8 @@ internal fun LoopingVideo(uri: Uri, modifier: Modifier) {
     LifecycleStartEffect(uri, lifecycleOwner = owner) {
         val active = ExoPlayer.Builder(context).build()
         active.setMediaItem(MediaItem.fromUri(uri), resumePosition)
+        // Results last a few seconds. At the end the controls would return over the last frame and stay.
+        active.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
         active.prepare()
         fun report(position: Long) {
             reportedPosition = position
@@ -909,7 +911,12 @@ internal fun LoopingVideo(uri: Uri, modifier: Modifier) {
     }
     val controlContext = rigResourceContext()
     key(controlContext) {
-        AndroidView(factory = { PlayerView(controlContext).apply { this.player=player; useController=true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },update={it.player=player},modifier=modifier)
+        AndroidView(factory = { PlayerView(controlContext).apply { this.player=player; useController=true; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            // Only play and the time bar, and gone soon after a tap: the default five seconds is a whole result.
+            controllerShowTimeoutMs = 1_500
+            setShowRewindButton(false); setShowFastForwardButton(false); setShowPreviousButton(false); setShowNextButton(false)
+            findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)?.visibility = android.view.View.GONE
+        } },update={it.player=player},modifier=modifier)
     }
 }
 @Composable private fun QuoteDialog(quote: RigQuote, balanceCents: Long?, registration: Boolean, busy: Boolean, error: String?,
