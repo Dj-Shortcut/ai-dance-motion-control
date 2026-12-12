@@ -79,6 +79,13 @@ fragment. Een gewijzigde keuze maakt een eerdere bevestiging ongeldig.
 - Het eigen fal-account van de eigenaar ziet “Kost: je eigen fal-account” en
   een Fal-raming in USD; geen RIG-saldo of Mollie.
 
+## Openbare website
+
+Op rig.leaderbot.live staan beide keuzes, de vaste kosten in video's en de
+pakketten uit `web/website-packages.mjs` (ook gebruikt in de lokale preview).
+Vermeld geen vrije opdracht, prijs per seconde of interne filters. De bestaande
+betaalroute bepaalt het aanbod bij aankoop.
+
 ## Aanvraag en fouten
 
 - Foto-producten sturen de vaste bewegingsopdracht, `steadyCamera:false`,

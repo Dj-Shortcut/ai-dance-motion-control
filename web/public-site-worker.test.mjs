@@ -7,7 +7,15 @@ const upstream=(body,init={})=>async()=>new Response(body,{status:200,headers:{'
 
 test('the start page is public and shows prices, contact and legal links',async()=>{
  const response=await get('/');assert.equal(response.status,200);const html=await response.text();
- for(const text of ['€ 5,00','€ 10,00','€ 25,00','€ 0,30 per seconde','info@andyarijs.dev','1040.495.145','/voorwaarden','/privacy','/hulp','/bedrijfsgegevens',APP_ORIGIN])assert.ok(html.includes(text),text);
+ for(const text of ['€ 5,00','€ 10,00','€ 25,00','info@andyarijs.dev','1040.495.145','/voorwaarden','/privacy','/hulp','/bedrijfsgegevens',APP_ORIGIN])assert.ok(html.includes(text),text);
+ const copy=html.replace(/<[^>]+>/g,'');
+ assert.match(copy,/Op je foto met Standaard kost 1 video/);
+ assert.match(copy,/Op je foto met Pro en In de video kosten elk 2 video's/);
+ assert.match(copy,/Kies Op je foto of In de video en selecteer een fragment/);
+ assert.doesNotMatch(copy,/per seconde|12,00|beschrijf kort|filter/i);
+ for(const [count,price] of [[2,5],[4,10],[10,25]]) {
+  assert.ok(html.includes(`<td>${count} video's</td><td>€ ${price},00</td>`));
+ }
  assert.equal(response.headers.get('x-frame-options'),'DENY');
 });
 
