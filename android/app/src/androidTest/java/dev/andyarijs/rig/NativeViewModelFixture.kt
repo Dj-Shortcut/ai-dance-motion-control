@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.andyarijs.rig.data.NativeAuthSession
 import dev.andyarijs.rig.data.RigApi
+import dev.andyarijs.rig.data.RigFilters
 import dev.andyarijs.rig.data.RigRepository
 import dev.andyarijs.rig.data.RigStore
 import dev.andyarijs.rig.billing.PlayStoreGateway
@@ -34,6 +35,8 @@ internal class NativeViewModelFixture(
     setupStore: (RigStore) -> Unit = {},
     beforeRead: (String) -> Unit = {},
     download: (Request) -> ByteArray? = { null },
+    /** Answers for the public filter host by path; without it the host is unreachable and the gallery stays hidden. */
+    filterHost: (String) -> ByteArray? = { null },
     startPhoto: ByteArray? = null,
     startPhotoOffer: JSONObject? = null,
     playConfig: JSONObject = JSONObject().put("enabled", false),
@@ -82,7 +85,12 @@ internal class NativeViewModelFixture(
         }
         response.code(status).body(body.toString().toResponseBody("application/json".toMediaType())).build()
     }.build()
-    private val repository = RigRepository(directory, directory, store, RigApi(store, client))
+    private val filterClient = OkHttpClient.Builder().addInterceptor { chain ->
+        val bytes = filterHost(chain.request().url.encodedPath.removePrefix("/"))
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("Fixture").code(if (bytes == null) 404 else 200)
+            .body((bytes ?: ByteArray(0)).toResponseBody("application/octet-stream".toMediaType())).build()
+    }.build()
+    private val repository = RigRepository(directory, directory, store, RigApi(store, client), RigFilters(directory, filterClient))
     lateinit var model: RigViewModel
         private set
 

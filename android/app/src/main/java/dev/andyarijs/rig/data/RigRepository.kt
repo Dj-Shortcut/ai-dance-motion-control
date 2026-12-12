@@ -10,7 +10,8 @@ import java.util.UUID
 
 /** All balances, prices and job states come from RIG. Sending and recovery are
  * separate operations: a lost response must never start another paid video. */
-class RigRepository internal constructor(private val filesDirectory: File, private val cacheDirectory: File, val store: RigStore, val api: RigApi = RigApi(store)) {
+class RigRepository internal constructor(private val filesDirectory: File, private val cacheDirectory: File, val store: RigStore, val api: RigApi = RigApi(store),
+    val filters: RigFilters = RigFilters(cacheDirectory)) {
     constructor(context: Context) : this(context.applicationContext.filesDir, context.applicationContext.cacheDir, RigSecureStore(context.applicationContext))
     val login = RigLoginManager(store, api)
     private val submitLock = Mutex()

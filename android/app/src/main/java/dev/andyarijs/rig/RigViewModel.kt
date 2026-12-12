@@ -53,6 +53,9 @@ internal const val MODE_VIDEO = "video"
 internal const val TIER_STANDARD = "standard"
 internal const val TIER_PRO = "pro"
 
+/** The opened filter: first its still image, then the clip itself. */
+internal data class RigFilterPreview(val filter: RigFilter, val clip: File? = null, val failed: Boolean = false)
+
 /** Why 'In de video' cannot use the chosen video (mirrors the web's swapIssue). */
 sealed class RigSwapIssue {
     object TooSmall : RigSwapIssue()
@@ -63,6 +66,8 @@ data class RigScreenState(
     val step: Int = RigFlowStep.START, val session: RigSession? = null, val config: RigVideoConfig? = null,
     val providerBalance: RigProviderBalance? = null, val providerBalanceLoading: Boolean = false,
     val subject: NativeMediaSource? = null, val motion: NativeMediaSource? = null,
+    /** Set while [motion] is a clip from the filter gallery; carries its credit. */
+    val filter: RigFilter? = null,
     val subjectCrop: NormalizedCrop = NormalizedCrop.FULL, val motionCrop: NormalizedCrop = NormalizedCrop.FULL,
     val mode: String = MODE_PHOTO, val tier: String = TIER_STANDARD,
     val startMs: Long = 0, val duration: Int = 0, val consent: Boolean = false,
@@ -176,6 +181,13 @@ class RigViewModel internal constructor(
         else RigPlayBilling(null, repository, viewModelScope, { user -> mutable.value.session?.takeIf { it.userId == user }?.funding }, playGateway, Dispatchers.Main.immediate)
     val state = mutable.asStateFlow()
     private val faceCheck = MutableStateFlow<SwapFaceCheck?>(null)
+    private val filterList = MutableStateFlow<List<RigFilter>>(emptyList())
+    /** Ready-made clips from the filter host; empty until the list has arrived. */
+    internal val filters: StateFlow<List<RigFilter>> = filterList.asStateFlow()
+    private val filterPreview = MutableStateFlow<RigFilterPreview?>(null)
+    internal val openFilter: StateFlow<RigFilterPreview?> = filterPreview.asStateFlow()
+    private var filterLoad: Job? = null
+    private var clipLoad: Job? = null
     /** The face verdict for the selected photo while 'In de video' is chosen; shown in red or green. */
     internal val swapFace: StateFlow<SwapFaceCheck?> = faceCheck.asStateFlow()
     val testerCredits = RigTesterCredits(repository, viewModelScope, onBalance = { balance ->
@@ -466,6 +478,38 @@ class RigViewModel internal constructor(
         }
     }
     fun credits(visible: Boolean) { mutable.update { it.copy(showCredits = visible) }; if (visible) viewModelScope.launch { billing.refresh() } }
+    /** Filters are an extra: without a connection the start screen simply works with your own video. */
+    fun loadFilters() {
+        if (filterLoad?.isActive == true || filterList.value.isNotEmpty()) return
+        filterLoad = viewModelScope.launch {
+            try { filterList.value = repository.filters.list() } catch (_: IOException) {}
+        }
+    }
+    /** Also the retry after a failed download. */
+    fun openFilter(filter: RigFilter) {
+        clipLoad?.cancel()
+        filterPreview.value = RigFilterPreview(filter)
+        clipLoad = viewModelScope.launch {
+            filterPreview.value = try { RigFilterPreview(filter, repository.filters.clip(filter)) }
+            catch (_: IOException) { RigFilterPreview(filter, failed = true) }
+        }
+    }
+    fun closeFilter() { clipLoad?.cancel(); filterPreview.value = null }
+    /** The verified clip the customer just watched; from here it is an ordinary video. */
+    fun useFilter() = work("Bestand openen") {
+        val (filter, file) = filterPreview.value ?: return@work
+        if (file == null) return@work
+        closeFilter()
+        val source = media.inspect(Uri.fromFile(file))
+        check(source.isVideo) { "Kies een MP4-, MOV- of WebM-video." }
+        RigMediaLimits.requireMotionLength(source.durationMs, null)
+        mutable.update {
+            val next = it.copy(motion = source, filter = filter, motionCrop = NormalizedCrop.FULL, startMs = 0, quote = null,
+                mode = if (filter.bestInVideo && (it.config == null || it.offered(VIDEO_SWAP))) MODE_VIDEO else it.mode)
+            next.copy(duration = next.maxLength)
+        }
+        persistDraft()
+    }
     fun select(uri: Uri, target: String) = work("Bestand openen") {
         require(target in setOf("subject", "motion"))
         runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -478,7 +522,7 @@ class RigViewModel internal constructor(
             check(source.isVideo) { "Kies een MP4-, MOV- of WebM-video." }
             RigMediaLimits.requireMotionLength(source.durationMs, null)
             mutable.update {
-                val next = it.copy(motion = source, motionCrop = NormalizedCrop.FULL, startMs = 0, quote = null)
+                val next = it.copy(motion = source, filter = null, motionCrop = NormalizedCrop.FULL, startMs = 0, quote = null)
                 next.copy(duration = next.maxLength)
             }
         }
@@ -851,7 +895,7 @@ class RigViewModel internal constructor(
             .put("subject", s.subject?.uri?.toString()).put("motion", s.motion?.uri?.toString())
             .put("startMs", s.startMs).put("duration", s.duration).put("step", s.step.coerceIn(RigFlowStep.START, RigFlowStep.CONFIRM))
             .put("subjectCrop", cropJson(s.subjectCrop)).put("motionCrop", cropJson(s.motionCrop))
-            .put("mode", s.mode).put("tier", s.tier)
+            .put("mode", s.mode).put("tier", s.tier).put("filter", s.filter?.toJson())
     private suspend fun restoreDraft(anonymousKey: String? = null) {
         val user = mutable.value.session?.userId
         val key = if(anonymousKey == "draft-anonymous" && user == null) anonymousKey else user?.let { "draft-$it" } ?: return
@@ -866,6 +910,7 @@ class RigViewModel internal constructor(
         if (mutable.value.session?.userId != user || repository.store.session()?.userId != user) return
         mutable.update {
             var restored = it.copy(subject = subject, motion = motion,
+                filter = if (motion == null) null else RigFilter.from(d.optJSONObject("filter")),
                 subjectCrop = if (subject == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("subjectCrop")),
                 motionCrop = if (motion == null) NormalizedCrop.FULL else cropFrom(d.optJSONArray("motionCrop")),
                 mode = if (current && d.optString("mode") == MODE_VIDEO) MODE_VIDEO else MODE_PHOTO,
