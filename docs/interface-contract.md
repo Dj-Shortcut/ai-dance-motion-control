@@ -22,6 +22,10 @@ Latere expliciete correcties gaan voor op die schets:
   seconde, de vrije A/B-bronnen, `Meer opties` (close-up/hoeken), de
   opschoonmasker-bediening en het instellingenvenster zijn uit de klantflow
   verwijderd.
+- 8 december 2026, opnieuw bevestigd op 12 december: de **twee vaste
+  voorbeeldvideo's** (`Op je foto` en `In de video`) staan op Start, onder de
+  filters, in Android en op de website. Ze zijn echt door RIG gemaakt. Dit gaat
+  voor op "geen voorbeelden" van 12 november.
 - 12 december 2026, **filters** (Android interne build 0.2.27/29 en web):
   kant-en-klare clips van één persoon onder de twee tegels op Start. Een filter
   is gewoon een gekozen video: producten, kosten en stappen veranderen niet.
