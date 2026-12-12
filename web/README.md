@@ -148,7 +148,8 @@ at its own frame rate. The server logs the measured length of every rejected
 result as `rig-result-rejected`. Audio and blank edit segments contribute no picture
 time. A measured mismatch closes the job with `output_duration_mismatch`;
 unverifiable MP4 timing closes it with `output_invalid`. Failed customer jobs
-release the reservation once. Owner-funded jobs record the failure separately.
+release the reservation once. Owner-funded jobs get no refund, so their result is
+kept whatever its length, within the absolute media limits.
 Jobs already completed keep their existing private downloads.
 
 Multi-step cleanup and composition use their own per-step contracts: the

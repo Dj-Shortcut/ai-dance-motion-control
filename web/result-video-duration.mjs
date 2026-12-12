@@ -14,7 +14,10 @@ export class ResultDurationMismatchError extends Error {
   }
 }
 
+// A mismatch refunds a customer. The owner pays the provider directly and gets
+// nothing back, so rejecting their video only loses it: accept any length.
 export function resultDurationTolerance(quote) {
+  if (quote?.fundingKind === 'owner-provider') return Infinity;
   return quote?.model === O3_EDIT ? SWAP_RESULT_DURATION_TOLERANCE_SECONDS : RESULT_DURATION_TOLERANCE_SECONDS;
 }
 

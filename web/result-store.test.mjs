@@ -167,6 +167,14 @@ test('uses the duration of the confirmed selection, including the v4 whole-secon
  assert.throws(()=>expectedResultDuration({model:'missing-duration'}));
 });
 
+test('an owner-funded result of any length is kept, within the absolute media limits',async()=>{
+ const owner=resultDurationTolerance({model:'fal-ai/kling-video/v2.6/pro/motion-control',fundingKind:'owner-provider'});
+ assert.equal(owner,Infinity);
+ assert.equal(resultDurationTolerance({model:'fal-ai/kling-video/v2.6/pro/motion-control',fundingKind:'credits'}),0.125);
+ assert.equal(await createResultStore(bucket(),async()=>response()).store(job,url,{expectedSeconds:12,toleranceSeconds:owner}),job.resultKey);
+ assert.throws(()=>inspectResultMp4(bytes.subarray(0,bytes.length-20),12,owner),InvalidResultMp4Error);
+});
+
 test('only an O3 edit may drift by half a second, and the error keeps the measured length',async()=>{
  const o3=resultDurationTolerance({model:'fal-ai/kling-video/o3/standard/video-to-video/edit'});
  const other=resultDurationTolerance({model:'fal-ai/kling-video/v2.6/pro/motion-control'});

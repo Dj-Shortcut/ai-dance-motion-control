@@ -22,11 +22,13 @@ function disjoint(ranges,count,message){
 export const resultMp4Testing={mediaContains,limits:Object.freeze({maxResultSeconds:MAX_RESULT_SECONDS,maxResultFps:MAX_RESULT_FPS,maxSamples:MAX_SAMPLES})};
 function inspect(data,expectedSeconds,toleranceSeconds){
  if(expectedSeconds!==undefined && (!Number.isFinite(expectedSeconds)||expectedSeconds<=0||expectedSeconds>MAX_RESULT_SECONDS))throw Error('Invalid expected duration');
- if(!Number.isFinite(toleranceSeconds)||toleranceSeconds<0||toleranceSeconds>SWAP_RESULT_DURATION_TOLERANCE_SECONDS)throw Error('Invalid duration tolerance');
+ if(toleranceSeconds!==Infinity&&(!Number.isFinite(toleranceSeconds)||toleranceSeconds<0||toleranceSeconds>SWAP_RESULT_DURATION_TOLERANCE_SECONDS))throw Error('Invalid duration tolerance');
+ // Accepting any length never lifts the absolute media limits.
+ const boundarySeconds=Math.min(toleranceSeconds,SWAP_RESULT_DURATION_TOLERANCE_SECONDS);
  if(!(data instanceof Uint8Array)||data.length<32||data.length>MAX)throw Error('Invalid result size');
  // Encoders commonly include one additional final frame. At the 30 s boundary
  // retain the same bounded tolerance used to compare against the signed quote.
- const maxMediaSeconds=MAX_RESULT_SECONDS+(expectedSeconds===undefined?0:toleranceSeconds);
+ const maxMediaSeconds=MAX_RESULT_SECONDS+(expectedSeconds===undefined?0:boundarySeconds);
  const maxSamples=Math.floor(maxMediaSeconds*MAX_RESULT_FPS);
  const v=new DataView(data.buffer,data.byteOffset,data.byteLength);let visited=0,totalSamples=0;
  const u32=p=>{if(p<0||p+4>data.length)throw Error('Truncated MP4');return v.getUint32(p)};
@@ -111,7 +113,7 @@ function inspect(data,expectedSeconds,toleranceSeconds){
   if(timeline){
    const edit=readVideoEdit({track:tc,movie:root,child,one,need,u32,view:v});
    const seconds=timeline.duration(edit);
-   if(validVideo||!Number.isFinite(seconds)||seconds<=0||seconds>MAX_RESULT_SECONDS+toleranceSeconds)throw Error('Unsupported video track timing');
+   if(validVideo||!Number.isFinite(seconds)||seconds<=0||seconds>MAX_RESULT_SECONDS+boundarySeconds)throw Error('Unsupported video track timing');
    if(Math.abs(seconds-expectedSeconds)>toleranceSeconds)throw new ResultDurationMismatchError(seconds);
   }
   validVideo++;
