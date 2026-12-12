@@ -16,12 +16,13 @@
  function showProcessing(){
   if(!current())return;
   processing=true;shareSequence++;shareFile=null;
+  el('resultDisplay').classList.add('is-processing');
   el('shareResult').hidden=true;el('export').hidden=true;el('resultVideo').pause();el('resultVideo').hidden=true;el('resultEmpty').hidden=false;
   el('resultTitle').textContent='Je video wordt gemaakt';el('status').textContent='Je video wordt gemaakt. Dit duurt meestal enkele minuten.';
   window.rigFlow.show('result',{focus:false});renderNewVideo();
   el('quoteDialog').classList.add('flow-processing');if(!el('quoteDialog').open)el('quoteDialog').showModal();
  }
- function finish(title){processing=false;el('quoteDialog').classList.remove('flow-processing');if(title)el('resultTitle').textContent=title;renderNewVideo();}
+ function finish(title){processing=false;el('resultDisplay').classList.remove('is-processing');el('quoteDialog').classList.remove('flow-processing');if(title)el('resultTitle').textContent=title;renderNewVideo();}
  async function prepareShare(){
   const sequence=++shareSequence;shareFile=null;el('shareResult').hidden=true;
   if(typeof navigator.share!=='function'||typeof navigator.canShare!=='function')return;
@@ -44,7 +45,7 @@
  on(document,'rig-video-availability',renderNewVideo);
  const observer=new MutationObserver(()=>{if(current()&&el('quoteDialog').open&&!el('checkGeneration').hidden&&el('confirmGeneration').hidden&&hasSubmittedGeneration())showProcessing();});
  observer.observe(el('checkGeneration'),{attributes:true,attributeFilter:['hidden']});
- function dispose(){if(disposed)return;disposed=true;controller.abort();observer.disconnect();shareSequence++;shareFile=null;if(window.rigFlowDispose===dispose)delete window.rigFlowDispose;}
+ function dispose(){if(disposed)return;disposed=true;controller.abort();observer.disconnect();shareSequence++;shareFile=null;el('resultDisplay').classList.remove('is-processing');if(window.rigFlowDispose===dispose)delete window.rigFlowDispose;}
  window.rigFlowDispose=dispose;
  on(window,'pagehide',event=>{if(!event.persisted)dispose();});
  on(window,'pageshow',event=>{if(event.persisted&&current()&&hasSubmittedGeneration())showProcessing();});

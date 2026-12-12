@@ -1,6 +1,8 @@
 // Public RIG entrypoint; private data is verified in the bound private Worker.
 // Test-mode only, default disabled. The Mollie callback uses a separate ingress.
 import {EXAMPLE_ASSETS,publicBrandResponse} from './public-brand-assets.mjs';
+import {FACE_STATIC_ASSETS,faceStaticResponse} from './face-static-assets.mjs';
+import {handleFilterCatalogRequest} from './filter-catalog-proxy.mjs';
 import frontend from './closed-ui-bundle.mjs';
 const deny=(status=403)=>Response.json({error:status===401?'Meld je aan om verder te gaan.':'RIG is tijdelijk niet beschikbaar.'},{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 function authConfig(env){
@@ -16,7 +18,7 @@ function authConfig(env){
 function uiHeaders(config,path){
  const type=path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8';
  return {'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY',
-  'content-security-policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'${config?` ${config.projectUrl}`:''}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`};
+  'content-security-policy':`default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'${config?` ${config.projectUrl}`:''}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`};
 }
 function videoPath(path){return ['/api/video-config','/api/estimate/fal','/api/assets','/api/generation-quotes','/api/generations','/api/generations/recent','/api/sponsor-invitations/redeem','/api/sponsor-invitations/status'].includes(path)||/^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(path)||/^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path);}
 export default {async fetch(req,env){
@@ -34,6 +36,12 @@ export default {async fetch(req,env){
   if(req.method!=='GET'||url.search||url.hash)return deny(404);
   if(!config)return deny(503);
   return Response.json(config,{headers:{'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+ }
+ // Fixed public media only, behind the same test/origin/Fetch Metadata guard.
+ // Neither handler receives private-service bindings or forwards account data.
+ if(url.pathname.startsWith('/rig-filters/'))return await handleFilterCatalogRequest(req)??deny(404);
+ if(Object.hasOwn(FACE_STATIC_ASSETS,url.pathname)){
+  return faceStaticResponse(req,frontend[url.pathname],FACE_STATIC_ASSETS[url.pathname])??deny(404);
  }
  if(Object.hasOwn(EXAMPLE_ASSETS,url.pathname)){
   return publicBrandResponse(req,frontend[url.pathname],EXAMPLE_ASSETS[url.pathname],'no-store')??deny(404);

@@ -12,7 +12,7 @@ import {randomUUID} from 'node:crypto';
 import {FIXED_PRODUCTS,isFixedQuality} from '../fixed-products.mjs';
 
 const temporary=await mkdtemp(join(tmpdir(),'rig-fixed-browser-'));
-const frontend=new URL('../frontend/multiuser/',import.meta.url),examples=new URL('../examples/',import.meta.url);
+const frontend=new URL('../frontend/multiuser/',import.meta.url);
 const chrome=process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'chromium');
 let browser,server,diagnostic='';
 const probe=path=>JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]));
@@ -24,6 +24,13 @@ try{
 
  const boot=`
  window.rigScopedStorage=sessionStorage;window.rigSessionActive=()=>true;
+ // This loopback-only encoder fixture uses a solid red image. The detector is
+ // covered separately with real faces; only this known synthetic input is accepted.
+ window.fixtureFaceChecks=0;window.rigCheckSwapFace=async({file})=>{
+  if(file?.name!=='person.jpg')throw Error('Unexpected face fixture');window.fixtureFaceChecks++;
+  return {status:'usable',sharpness:400,closeUp:{x:10,y:10,w:60,h:80},width:720,height:1280};
+ };
+ window.rigCreateFilterGallery=()=>({render(){},dispose(){}});
  window.rigRequest=(path,options)=>{if(!path.startsWith('/api/'))throw Error('Unexpected route');return fetch(path,options);};
  window.rigOpenVideo=async path=>URL.createObjectURL(await (await fetch(path)).blob());
  window.rigCustomerVerification={mount(){},hide(){},cancel(){},dispose(){},async prepare(){return {challengeId:'fixture',credential:{id:'fixture'}};}};
@@ -37,8 +44,6 @@ try{
  const resources=new Map([['/',[html,'text/html']],['/boot.js',[boot,'text/javascript']]]);
  for(const name of ['app.js','flow.js','payments.js','generation-ui.js','media.js','video-capability.mjs','screen-recording-crop.mjs','cleanup-contract.mjs','style.css'])
   resources.set('/multiuser/'+name,[await readFile(new URL(name,frontend)),name.endsWith('.css')?'text/css':'text/javascript']);
- for(const name of ['rig-voorbeeld-op-je-foto-v1.mp4','rig-voorbeeld-in-de-video-v1.mp4','rig-voorbeeld-op-je-foto-v1.jpg','rig-voorbeeld-in-de-video-v1.jpg'])
-  resources.set('/examples/'+name,[await readFile(new URL(name,examples)),name.endsWith('.jpg')?'image/jpeg':'video/mp4']);
  for(const name of ['dance.mp4','person.jpg'])resources.set('/fixture/'+name,[await readFile(join(temporary,name)),name.endsWith('.jpg')?'image/jpeg':'video/mp4']);
 
  const assets=new Map(),quotes=[],jobs=[],notice=[];
@@ -61,9 +66,10 @@ try{
      return json({id,kind,status:'ready'});
     }
     if(url.pathname==='/api/generation-quotes'&&req.method==='POST'){
-     const body=JSON.parse(raw),video=assets.get(body.videoId),image=assets.get(body.imageId);
+     const body=JSON.parse(raw),video=assets.get(body.videoId),image=assets.get(body.imageId),face=assets.get(body.faceId);
      assert.ok(isFixedQuality(body.quality),'fixed quality '+body.quality);assert.equal(image?.kind,'image');assert.equal(video?.kind,'video');
-     const product=FIXED_PRODUCTS[body.quality],id=randomUUID();quotes.push({id,body,video,image});
+     if(body.quality==='video-swap'){assert.equal(face?.kind,'image');assert.notEqual(body.faceId,body.imageId);}else assert.equal(body.faceId,null);
+     const product=FIXED_PRODUCTS[body.quality],id=randomUUID();quotes.push({id,body,video,image,face});
      return json({id,quality:body.quality,durationSeconds:video.selected,billedSeconds:Math.ceil(video.selected),priceCents:product.priceCents,currency:'EUR',approvalToken:'a'.repeat(43),idempotencyKey:randomUUID(),...(body.quality==='video-swap'?{transferPolicy:'fal-temporary-links-v1'}:{})});
     }
     if(url.pathname==='/api/generations'&&req.method==='POST'){const body=JSON.parse(raw);assert.ok(quotes.some(q=>q.id===body.quoteId));jobs.push(body);return json({id:body.quoteId,state:'queued'},202);}
@@ -102,15 +108,14 @@ try{
   await call('Page.navigate',{url:origin+'/'},sessionId);
   for(let i=0;i<150&&!await run('window.fixtureReady===true').catch(()=>false);i++)await new Promise(r=>setTimeout(r,40));
   assert.equal(await run('window.fixtureReady===true'),true,notice.join('\n'));
-  const before={quotes:quotes.length,jobs:jobs.length};
+  const before={quotes:quotes.length,jobs:jobs.length,assets:assets.size};
   await run(`(async()=>{
    const el=id=>document.getElementById(id);
    const wait=async(fn,what)=>{for(let i=0;i<1600;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Timeout: '+what+' / '+[el('status'),el('confirmStatus'),el('modeIssue'),el('flowClipLength')].map(n=>n?.textContent??'').join(' / ')+' / prepare '+(el('prepare').disabled?'disabled':'enabled'));};
    const input=(node,value)=>{node.value=String(value);node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));};
    const pick=async(id,path,type)=>{const blob=await (await fetch(path)).blob(),dt=new DataTransfer();dt.items.add(new File([blob],path.split('/').pop(),{type}));el(id).files=dt.files;el(id).dispatchEvent(new Event('change',{bubbles:true}));};
-   // The two start-screen examples must really decode and play in Chrome.
-   await wait(()=>[...document.querySelectorAll('.example-card video')].every(v=>v.readyState>=2&&v.videoWidth===540),'examples decoded');
-   if(document.querySelectorAll('.example-card video').length!==2)throw Error('Expected two examples');
+   if(document.querySelector('.example-card'))throw Error('Removed example cards must not return');
+   if(!el('filterGallery')||!el('filterDialog'))throw Error('Missing optional filter controls');
    await pick('personInput','/fixture/person.jpg','image/jpeg');
    await pick('motionInput','/fixture/dance.mp4','video/mp4');
    await wait(()=>!el('prepare').disabled,'start screen complete');el('prepare').click();
@@ -124,13 +129,15 @@ try{
    await wait(()=>!el('flowClipEnd').disabled,'fragment ready');
    input(el('flowClipStart'),${c.start});input(el('flowClipEnd'),${c.end});
    await wait(()=>el('flowClipLength').textContent.includes(${JSON.stringify(String(c.end-c.start).replace('.',','))}+' s'),'fragment '+el('flowClipLength').textContent);
-   // In de video first measures the frame rate; the main action waits for it.
+   // In de video first checks the photo and frame rate; the main action waits.
    await wait(()=>!el('prepare').disabled,'choose screen complete');el('prepare').click();
    await wait(()=>document.querySelector('[data-flow-screen="confirm"]').hidden===false,'confirm screen');
    el('privacyConsent').click();await wait(()=>!el('prepare').disabled,'consent enables the main action');el('prepare').click();
    await wait(()=>el('quoteDialog').open&&!el('confirmGeneration').hidden,'quote dialog');
   })()`);
   assert.equal(quotes.length,before.quotes+1,'exactly one quote');assert.equal(jobs.length,before.jobs,'no job before Start mijn video');
+  assert.equal(assets.size-before.assets,c.quality==='video-swap'?3:2,'only swap adds the checked close-up asset');
+  assert.equal(await run('window.fixtureFaceChecks'),c.quality==='video-swap'?1:0,'photo products never run the face check');
   const quote=quotes.at(-1),seconds=c.end-c.start;
   assert.equal(quote.body.quality,c.quality);
   if(c.quality==='video-swap')assert.equal(quote.body.prompt,'');

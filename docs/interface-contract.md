@@ -22,7 +22,7 @@ Latere expliciete correcties gaan voor op die schets:
   seconde, de vrije A/B-bronnen, `Meer opties` (close-up/hoeken), de
   opschoonmasker-bediening en het instellingenvenster zijn uit de klantflow
   verwijderd.
-- 12 december 2026, **filters** (Android, eerst alleen op de interne testtrack):
+- 12 december 2026, **filters** (Android interne build 0.2.27/29 en web):
   kant-en-klare clips van één persoon onder de twee tegels op Start. Een filter
   is gewoon een gekozen video: producten, kosten en stappen veranderen niet.
   Bij elke clip staat altijd de maker, met een link naar het origineel: op de
@@ -31,6 +31,10 @@ Latere expliciete correcties gaan voor op die schets:
   openbare host zonder accountgegevens; zonder verbinding valt alleen de rij
   weg. Clips met een dier of voorwerp kiezen `In de video`, omdat `Op je foto`
   alleen de beweging overneemt.
+  De webapp bewaart alleen de openbare filterkeuze binnen de huidige
+  accountsessie. Na herladen controleert ze de clip opnieuw voordat die wordt
+  gebruikt; een zelfgekozen video vervangt de filterkeuze en verwijdert de
+  makervermelding.
 
 ## Vaste producten
 
@@ -86,6 +90,14 @@ fragment. Een gewijzigde keuze maakt een eerdere bevestiging ongeldig.
 - `video-swap` stuurt een lege `prompt` en
   `transferPolicy:'fal-temporary-links-v1'`; de start bevat
   `transferConsent`. Een quote zonder die policy kan niet worden bevestigd.
+  De foto wordt eerst lokaal op een herkenbaar, scherp gezicht gecontroleerd.
+  Een ontbrekend of wazig gezicht, een lopende controle en een technische fout
+  blokkeren de volgende stap. Een gewijzigde foto of uitsnede vraagt een nieuwe
+  controle. De webapp gebruikt hiervoor een zelf gehost detectiemodel in een
+  browserworker; de foto verlaat de browser niet tijdens deze controle.
+  Na een goede controle maakt de app automatisch een close-up. Die gaat bij
+  de bestaande, expliciet toegestane upload mee als afzonderlijke `faceId`.
+  Foto-producten krijgen geen extra gezichtsbestand.
 - `In de video` vraagt een video van minstens 720 × 720 pixels en 23–60
   beelden per seconde (browsercontrole waar mogelijk; de server controleert
   opnieuw). De foto moet 340–3850 px zijn met beeldverhouding 0,4–2,5; anders

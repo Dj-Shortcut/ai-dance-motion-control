@@ -4,6 +4,8 @@ import {createRigMcp,DIRECTORY_MCP_QUERY} from './rig-mcp.mjs';
 import {createChatgptFilePreparer} from './rig-chatgpt-files.mjs';
 import {commerceDocument} from './commerce-documents.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
+import {FACE_STATIC_ASSETS,faceStaticResponse} from './face-static-assets.mjs';
+import {handleFilterCatalogRequest} from './filter-catalog-proxy.mjs';
 import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
 import {handleConnectorSiteLogin} from './connector-sites-login.mjs';
 import {connectorPolicy,socialPolicy} from './social-policy.mjs';
@@ -207,6 +209,8 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
    const config=PUBLIC_BRAND_ASSETS[url.pathname];
    return publicBrandResponse(req,uiFiles[url.pathname],config)??reject(404);
   }
+  if(url.pathname.startsWith('/rig-filters/'))return await handleFilterCatalogRequest(req,{fetchImpl})??reject(404);
+  if(Object.hasOwn(FACE_STATIC_ASSETS,url.pathname))return faceStaticResponse(req,uiFiles[url.pathname],FACE_STATIC_ASSETS[url.pathname])??reject(404);
   if(Object.hasOwn(CLEANUP_STATIC_ASSETS,url.pathname)){
    if(!['GET','HEAD'].includes(req.method)||url.search)return reject(404);
    const config=CLEANUP_STATIC_ASSETS[url.pathname],asset=uiFiles[url.pathname];

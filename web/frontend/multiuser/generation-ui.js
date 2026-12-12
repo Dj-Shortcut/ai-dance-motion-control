@@ -113,7 +113,7 @@
   async function getQuote() {
     if(active||suspended||!lifecycleCurrent())return;if(window.rigScopedStorage.getItem('rig-generation-pending') || window.rigScopedStorage.getItem('rig-generation-job')){el('quoteDialog').showModal();note('Er is al een opdracht gestart. Controleer eerst de status.');el('checkGeneration').hidden=false;return;}const media=window.rigPreparedMedia();if(!media){note('Kies eerst je foto en video.');return;}
     const work={abort:new AbortController(),binding:getBinding()};quoteWork=work;
-    const checkWork=()=>{if(work.abort.signal.aborted||quoteWork!==work||!bindingCurrent(work.binding)||disposed)throw Error('Het voorbereiden is onderbroken. Je video is niet gestart.');};
+    const checkWork=()=>{if(work.abort.signal.aborted||quoteWork!==work||!bindingCurrent(work.binding)||disposed||window.rigPreparedMedia()!==media||(media.quality==='video-swap'&&window.rigSwapFaceCurrent?.(media)!==true))throw Error('Het voorbereiden is onderbroken. Je video is niet gestart.');};
     const quoteCall=async(path,options={})=>{checkWork();const result=await call(path,{...options,signal:work.abort.signal});checkWork();return result;},quoteUpload=async(kind,blob,options={})=>{checkWork();const result=await upload(kind,blob,{...options,signal:work.abort.signal});checkWork();return result;};
     setActive(true);quote=null;el('quoteDialog').showModal();el('confirmGeneration').hidden=true;
     showReviewedType(media.quality);
@@ -123,10 +123,12 @@
       if(invitation()?.remainingAttempts===0)throw new Error('Je videopogingen zijn gebruikt. Je bestaande video’s blijven beschikbaar.');
       const seconds=media.selectedSeconds;if(!Number.isInteger(seconds)||seconds<3||seconds>product.maxSeconds)throw new Error(`Kies een fragment van 3 tot ${product.maxSeconds} seconden.`);
       if(swap?media.prompt!=='':!media.prompt?.trim())throw new Error('Je keuze is gewijzigd. Druk opnieuw op Maak mijn video.');
+      if(swap&&(!(media.face?.blob instanceof Blob)||media.swapFaceChecked!==true||window.rigSwapFaceCurrent?.(media)!==true))throw new Error('Controleer eerst je foto voor In de video. Er is niets verstuurd of betaald.');
       note('Je bestanden worden veilig verstuurd…');
       const imageId=await quoteUpload('image',media.image.blob);
+      const faceId=swap?await quoteUpload('image',media.face.blob):null;
       const videoId=await quoteUpload('video',media.video.blob,{duration:seconds,keepSound:media.keepSound,maxDuration:product.maxSeconds});
-      const request={imageId,videoId,faceId:null,angleIds:[],quality:media.quality,keepSound:media.keepSound,prompt:media.prompt,...(swap?{transferPolicy:falTransferPolicy}:{steadyCamera:false})};
+      const request={imageId,videoId,faceId,angleIds:[],quality:media.quality,keepSound:media.keepSound,prompt:media.prompt,...(swap?{transferPolicy:falTransferPolicy}:{steadyCamera:false})};
       if(window.rigPreparedMedia()!==media)throw new Error('Je keuze is gewijzigd. Druk opnieuw op Maak mijn video.');
       const data=await quoteCall('/api/generation-quotes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(data.id||'')||data.quality!==undefined&&data.quality!==media.quality||data.durationSeconds!==undefined&&!(Number.isFinite(data.durationSeconds)&&data.durationSeconds>0&&data.durationSeconds<=product.maxSeconds+0.5))throw new Error('Je video kon niet worden klaargezet. Probeer opnieuw.');

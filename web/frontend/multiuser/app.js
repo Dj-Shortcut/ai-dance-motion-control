@@ -25,6 +25,9 @@ const urls={};
 let personFile=null,imageSource=null,motionFile=null,motionLoadingFile=null;
 let mode='photo',tier='standard',clipStart=0,clipLength=0,view='start',busy=false,prepared=null,revision=0;
 let swapCheck={file:null,fps:null,pending:false};
+let swapFace=null,filterGallery=null,selectedFilter=null,disposed=false,motionSelection=0,disposeFaceChecker=null;
+const filterBinding={active:window.rigSessionActive,storage:window.rigScopedStorage},FILTER_SELECTION_KEY='rig-selected-filter:v1';
+const filterSessionCurrent=()=>!disposed&&window.rigSessionActive===filterBinding.active&&window.rigScopedStorage===filterBinding.storage&&filterBinding.active?.()===true;
 const crops={person:{x:0,y:0,w:100,h:100},motion:{x:0,y:0,w:100,h:100}};
 const fullCrop=()=>({x:0,y:0,w:100,h:100});
 
@@ -44,6 +47,7 @@ const generationOpen=()=>{try{return !!window.rigScopedStorage?.getItem('rig-gen
 
 window.rigGenerationQuality=quality;
 window.rigPreparedMedia=()=>prepared;
+window.rigSwapFaceCurrent=media=>media===prepared&&media?.quality==='video-swap'&&faceReady();
 window.rigMotionSelected=()=>Boolean(motionFile);
 window.rigCanStartNewProject=()=>window.rigVideoEnabled===true&&(photoOffered()||offered('video-swap'));
 window.rigStartPhotoSelection={
@@ -103,7 +107,57 @@ function renderStart(){
  $('personChoose').hidden=loaded;$('personFrame').hidden=!loaded;$('personName').hidden=!personFile;$('personCropButton').hidden=!loaded;
  $('motionChoose').hidden=!!motionLoadingFile;$('motionVideo').hidden=!motionLoadingFile;$('motionName').hidden=!motionLoadingFile;$('motionCropButton').hidden=!video;
  for(const id of ['personChoose','personName','motionChoose','motionName','personCropButton','motionCropButton'])$(id).disabled=busy;
+ const credit=$('selectedFilterCredit');
+ if(credit){credit.hidden=!selectedFilter;if(selectedFilter){credit.textContent=`Video van ${selectedFilter.maker} · Pexels`;credit.href=selectedFilter.source;}}
+ filterGallery?.render();
 }
+
+// The photo stays in this browser. Check the exact file/crop before any upload.
+const faceCropKey=()=>JSON.stringify(crops.person);
+function faceCurrent(){return swapFace&&swapFace.file===personFile&&swapFace.cropKey===faceCropKey()&&swapFace.session===window.rigSessionActive&&swapFace.session?.()===true;}
+function faceReady(){return Boolean(faceCurrent()&&!swapFace.pending&&swapFace.result?.status==='usable');}
+function resetFaceCheck(){swapFace?.abort.abort();swapFace=null;}
+function faceMessage(){
+ if(!personFile)return 'Kies eerst een foto.';
+ if(!faceCurrent()||swapFace.pending)return 'Foto controleren…';
+ if(swapFace.error)return 'De foto kon niet worden gecontroleerd. Probeer opnieuw of kies een andere foto.';
+ if(swapFace.result?.status==='no-face')return 'Geen gezicht gevonden. Kies een foto waarop je gezicht duidelijk zichtbaar is.';
+ if(swapFace.result?.status==='blurry')return 'Je gezicht is te wazig. Kies een scherpere foto.';
+ return 'Je gezicht is duidelijk genoeg voor In de video.';
+}
+function renderFaceCheck(){
+ const panel=$('faceCheck');if(!panel)return;
+ panel.hidden=mode!=='video';if(panel.hidden)return;
+ const good=faceReady(),pending=!faceCurrent()||swapFace.pending;
+ panel.dataset.state=good?'good':pending?'checking':'bad';
+ $('faceCheckTitle').textContent=good?'Goede foto':pending?'Foto controleren…':swapFace.result?.status==='blurry'?'Gezicht te wazig':swapFace.result?.status==='no-face'?'Geen gezicht':'Niet te controleren';
+ $('faceCheckMessage').textContent=faceMessage();
+ const score=swapFace?.result?.sharpness;
+ $('faceCheckScore').hidden=!Number.isFinite(score);$('faceCheckScore').textContent=Number.isFinite(score)?`Scherpte: ${Math.round(score)}`:'';
+ $('faceCheckRetry').hidden=pending||good;$('faceCheckRetry').disabled=busy;
+ $('faceCheckChange').hidden=good;$('faceCheckChange').disabled=busy;
+}
+async function checkSwapPhoto(){
+ if(disposed||mode!=='video'||!personFile||!imageSource||window.rigSessionActive?.()!==true)return;
+ if(faceCurrent())return swapFace.promise;
+ resetFaceCheck();
+ const operation={file:personFile,cropKey:faceCropKey(),crop:{...crops.person},session:window.rigSessionActive,abort:new AbortController(),pending:true,result:null,error:null,promise:null};
+ swapFace=operation;render();
+ const current=()=>!disposed&&swapFace===operation&&!operation.abort.signal.aborted&&faceCurrent();
+ operation.promise=(async()=>{
+  try{
+   let check=window.rigCheckSwapFace;
+   if(!check){const module=await import('/multiuser/swap-face-check.mjs');if(disposed){module.disposeSwapFaceChecker();return;}disposeFaceChecker=module.disposeSwapFaceChecker;check=module.checkSwapFace;}
+   if(!current())return;
+   const result=await check({file:operation.file,crop:operation.crop,signal:operation.abort.signal});
+   if(current())operation.result=result;
+  }catch(error){if(current())operation.error=error;}
+  finally{if(current()){operation.pending=false;render();}}
+ })();
+ return operation.promise;
+}
+$('faceCheckRetry')?.addEventListener('click',()=>{if(!busy){resetFaceCheck();void checkSwapPhoto();}});
+$('faceCheckChange')?.addEventListener('click',()=>{if(!busy)$('personInput').click();});
 function swapIssue(){
  if(mode!=='video'||!motionFile)return '';
  const video=$('motionVideo');
@@ -118,6 +172,7 @@ function renderChoose(){
  $('motionModeButton').setAttribute('aria-checked',String(photo));$('editModeButton').setAttribute('aria-checked',String(!photo));
  $('motionModeButton').disabled=busy||!photoOffered();$('editModeButton').disabled=busy||!offered('video-swap');
  const issue=swapIssue();$('modeIssue').textContent=issue;$('modeIssue').hidden=!issue;
+ renderFaceCheck();
  $('qualityControl').hidden=!photo;
  $('qualitySlider').value=tier==='pro'?'1':'0';$('qualitySlider').disabled=busy||!offered('photo-standard')||!offered('photo-pro');
  $('qualitySlider').setAttribute('aria-valuetext',tier==='pro'?'Pro':'Standaard');
@@ -147,12 +202,12 @@ function renderPrimary(){
   primary.disabled=busy||!window.rigCanStartNewProject()||!imageSource||!motionFile||motionDuration()<MIN_SECONDS;
  }else if(view==='choose'){
   primary.textContent='Verder';
-  primary.disabled=busy||!enabled()||!!swapIssue()||(mode==='video'&&swapCheck.pending&&swapCheck.file===motionFile)||clipLength<MIN_SECONDS||clipLength>product().maxSeconds;
+  primary.disabled=busy||!enabled()||!!swapIssue()||(mode==='video'&&(!faceReady()||swapCheck.pending&&swapCheck.file===motionFile))||clipLength<MIN_SECONDS||clipLength>product().maxSeconds;
  }else if(view==='confirm'){
   const low=balanceTooLow();
   primary.textContent=busy?'Bezig met voorbereiden…':low?'Koop video\'s':'Maak mijn video';
   primary.dataset.action=low?'buy':'make';
-  primary.disabled=busy||!enabled()||(!low&&!$('privacyConsent').checked)||(!low&&generationOpen());
+  primary.disabled=busy||!enabled()||(mode==='video'&&!faceReady())||(!low&&!$('privacyConsent').checked)||(!low&&generationOpen());
  }
 }
 
@@ -162,27 +217,32 @@ function drawPerson(source){
  imageSource=source;
  try{window.rigMedia.paint($('personFrame'),source,crops.person,1280,1280);}catch{}
  render();document.dispatchEvent(new Event('rig-photo-selection'));
+ if(mode==='video')void checkSwapPhoto();
 }
 function usePersonFile(file){
+ resetFaceCheck();
  personFile=file;imageSource=null;crops.person=fullCrop();invalidate();
  const url=setURL('person',file),image=new Image();
  image.onload=()=>{if(personFile!==file)return;if(Math.min(image.naturalWidth,image.naturalHeight)<340){status('Kies een foto van minstens 340 × 340 pixels.');personFile=null;render();return;}drawPerson(image);status(motionFile?'Klaar. Druk op Verder.':'Kies nu een video.');};
  image.onerror=()=>{if(personFile===file){personFile=null;status('Deze afbeelding kan niet worden geopend.');render();}};
  image.src=url;
 }
-function useMotionFile(file){
+function useMotionFile(file,filter=null){
+ motionSelection++;filterGallery?.cancelRestore?.();
+ selectedFilter=filter;
+ if(filterSessionCurrent())try{if(filter)filterBinding.storage?.setItem(FILTER_SELECTION_KEY,JSON.stringify({version:1,filter}));else filterBinding.storage?.removeItem(FILTER_SELECTION_KEY);}catch{}
  cancelAutoCrop();if(cropTarget==='motion'&&$('cropDialog').open)$('cropDialog').close();
  motionLoadingFile=file;motionFile=null;crops.motion=fullCrop();clipStart=0;clipLength=0;swapCheck={file:null,fps:null,pending:false};invalidate();
  const video=$('motionVideo');video.pause();video.src=setURL('motion',file);$('clipPreview').src=urls.motion;
  video.onloadedmetadata=()=>{
   if(motionLoadingFile!==file||motionFile===file)return;
-  if(!Number.isFinite(video.duration)||video.duration<MIN_SECONDS){status('Kies een video van minstens 3 seconden.');render();return;}
+  if(!Number.isFinite(video.duration)||video.duration<MIN_SECONDS){selectedFilter=null;if(filterSessionCurrent())try{filterBinding.storage?.removeItem(FILTER_SELECTION_KEY);}catch{}status('Kies een video van minstens 3 seconden.');render();return;}
   motionFile=file;clipStart=0;clipLength=Math.min(product().maxSeconds,Math.floor(video.duration+1e-7));
   try{video.currentTime=Math.min(0.1,video.duration);}catch{}
   status(personFile?'Klaar. Druk op Verder.':'Kies nu een foto.');render();
   if(mode==='video')void checkFrameRate();
  };
- video.onerror=()=>{if(motionLoadingFile===file){motionLoadingFile=null;status('Deze video kan niet worden geopend in je browser.');render();}};
+ video.onerror=()=>{if(motionLoadingFile===file){motionLoadingFile=null;selectedFilter=null;if(filterSessionCurrent())try{filterBinding.storage?.removeItem(FILTER_SELECTION_KEY);}catch{}status('Deze video kan niet worden geopend in je browser.');render();}};
  render();
 }
 for(const [button,input] of [['personChoose','personInput'],['personName','personInput'],['motionChoose','motionInput'],['motionName','motionInput']])$(button).addEventListener('click',()=>{if(!busy)$(input).click();});
@@ -231,7 +291,7 @@ function setMode(next){
  if(mode==='photo'&&!offered(quality()))tier=offered('photo-standard')?'standard':'pro';
  fitClip(wasMax);
  invalidate();document.dispatchEvent(new Event('rig-generation-mode-change'));
- if(mode==='video')void checkFrameRate();
+ if(mode==='video'){void checkFrameRate();void checkSwapPhoto();}
 }
 $('motionModeButton').addEventListener('click',()=>setMode('photo'));
 $('editModeButton').addEventListener('click',()=>setMode('video'));
@@ -281,6 +341,7 @@ async function prepareMedia(){
  if(busy||!enabled()||!imageSource||!motionFile||!$('privacyConsent').checked)return;
  if(generationOpen()){status('Er loopt nog een opdracht. Bekijk eerst de status via Mijn video\'s.');return;}
  const q=quality(),limit=product().maxSeconds,start=clipStart,seconds=clipLength;
+ if(q==='video-swap'&&!faceReady()){void checkSwapPhoto();$('confirmStatus').textContent=faceMessage();return;}
  // Reopen the same reviewed files after a closed confirmation, without encoding again.
  if(prepared&&prepared.quality===q&&prepared.selectedSeconds===seconds){document.dispatchEvent(new Event('rig-prepared-ready'));return;}
  if(!Number.isInteger(seconds)||seconds<MIN_SECONDS||seconds>limit||start+seconds>motionDuration()+1e-3){$('confirmStatus').textContent=`Kies een fragment van ${MIN_SECONDS} tot ${limit} seconden.`;return;}
@@ -294,10 +355,11 @@ async function prepareMedia(){
  try{
   say('Je foto voorbereiden…');
   const image=await window.rigMedia.prepareImage(imageSource,crops.person);check();
+  const face=q==='video-swap'?await window.rigMedia.prepareImage(imageSource,swapFace.result.closeUp):null;check();
   say('Je fragment voorbereiden… Houd RIG in beeld.');
   const video=await window.rigMedia.prepareVideo($('motionVideo'),crops.motion,start,seconds,keepSound,p=>say(`Je fragment voorbereiden… ${Math.round(p*100)}% · Houd RIG in beeld.`),{maxDuration:15,...(q==='video-swap'?{minSide:SWAP_MIN_SIDE}:{})});
   check();
-  prepared={image,video,selectedSeconds:seconds,quality:q,keepSound,steady:false,prompt:q==='video-swap'?'':PHOTO_PROMPT,face:null,angles:[]};
+  prepared={image,video,selectedSeconds:seconds,quality:q,keepSound,steady:false,prompt:q==='video-swap'?'':PHOTO_PROMPT,face,swapFaceChecked:q==='video-swap',angles:[],filter:selectedFilter};
   say('Je bestanden staan klaar.');
  }catch(error){prepared=null;say(error?.message||'Je fragment kon niet worden voorbereid. Probeer opnieuw.');}
  finally{busy=false;render();}
@@ -306,7 +368,7 @@ async function prepareMedia(){
 function buyVideos(){$('creditsButton').click();}
 $('prepare').addEventListener('click',()=>{
  const primary=$('prepare');if(primary.disabled||busy)return;
- if(view==='start'){show('choose');if(mode==='video')void checkFrameRate();return;}
+ if(view==='start'){show('choose');if(mode==='video'){void checkFrameRate();void checkSwapPhoto();}return;}
  if(view==='choose'){$('confirmStatus').textContent='';show('confirm');drawConfirm();return;}
  if(view==='confirm'){if(primary.dataset.action==='buy')buyVideos();else void prepareMedia();}
 });
@@ -316,6 +378,7 @@ for(const event of ['rig-balance-updated','rig-video-availability','rig-generati
  if(event==='rig-video-availability'&&mode==='photo'&&!photoOffered()&&offered('video-swap'))mode='video';
  if(event==='rig-video-availability'&&mode==='video'&&!offered('video-swap')&&photoOffered())mode='photo';
  if(event==='rig-video-availability'&&mode==='photo'&&!offered(quality())&&photoOffered())tier=offered('photo-standard')?'standard':'pro';
+ if(mode==='video')void checkSwapPhoto();
  render();
 });
 
@@ -390,7 +453,7 @@ $('applyCrop').addEventListener('click',()=>{
  cancelAutoCrop();
  try{
   window.rigMedia.bounds(cropValues());crops[cropTarget]=cropValues();$('cropDialog').close();
-  if(cropTarget==='person'&&imageSource)drawPerson(imageSource);
+  if(cropTarget==='person'&&imageSource){resetFaceCheck();drawPerson(imageSource);}
   if(cropTarget==='motion'){swapCheck=swapCheck.file===motionFile?swapCheck:{file:null,fps:null,pending:false};}
   invalidate();status('Uitsnede bewaard.');
  }catch(e){$('cropError').textContent=e.message;}
@@ -406,6 +469,24 @@ window.rigFlow={
  }
 };
 window.rigNewDraft=()=>window.rigFlow.newDraft();
-window.addEventListener('pagehide',event=>{if(!event.persisted){cancelAutoCrop();Object.values(urls).forEach(url=>URL.revokeObjectURL(url));}});
+function dispose(){if(disposed)return;disposed=true;resetFaceCheck();disposeFaceChecker?.();disposeFaceChecker=null;filterGallery?.dispose();cancelAutoCrop();Object.values(urls).forEach(url=>URL.revokeObjectURL(url));}
+window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
+$('authLogout').addEventListener('click',dispose);
+// Load the optional catalog without delaying the customer's own uploads.
+if($('filterGallery'))void (async()=>{
+ try{
+  const create=window.rigCreateFilterGallery??(await import('/multiuser/rig-filter-gallery.mjs')).createFilterGallery;
+  if(!filterSessionCurrent())return;
+  let savedFilter=null;try{savedFilter=filterBinding.storage?.getItem(FILTER_SELECTION_KEY);}catch{}
+  filterGallery=create({document,canSelect:()=>!busy&&filterSessionCurrent(),current:()=>selectedFilter,
+   restore:{metadata:savedFilter,canApply:()=>filterSessionCurrent()&&!busy&&motionSelection===0&&!motionLoadingFile&&window.rigVideoEnabled===true},
+   select(file,filter){
+    if(busy||!filterSessionCurrent())return false;
+    if(filter.bestInVideo&&!offered('video-swap'))return {error:'Deze video werkt met In de video. Dat is voor je account nog niet beschikbaar.'};
+    if(filter.bestInVideo)setMode('video');
+    putInputFile('motionInput',file);useMotionFile(file,filter);return true;
+   }});
+ }catch{/* The normal file picker remains available when the catalog cannot load. */}
+})();
 render();
 })();
