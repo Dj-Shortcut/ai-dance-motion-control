@@ -75,6 +75,8 @@ function previewBlob(file){
 function setURL(key,file){const url=URL.createObjectURL(previewBlob(file));if(urls[key])URL.revokeObjectURL(urls[key]);urls[key]=url;return url;}
 function putInputFile(id,file){try{const transfer=new DataTransfer();transfer.items.add(file);$(id).files=transfer.files;}catch{}}
 function status(text){$('status').textContent=text;}
+// Only Start explains the next pick; later steps have their own verdicts.
+function startHint(text){status(view==='start'?text:'');}
 function invalidate(){
  revision++;
  if(prepared){prepared=null;document.dispatchEvent(new Event('rig-prepared-change'));}
@@ -125,6 +127,8 @@ function faceMessage(){
  if(swapFace.result?.status==='blurry')return 'Je gezicht is te wazig. Kies een scherpere foto.';
  return 'Je gezicht is duidelijk genoeg voor In de video.';
 }
+// Same 0–100 score as the Android app: 600 and above is 100.
+function faceScore(sharpness){return Math.min(100,Math.max(0,Math.round(Math.sqrt(Math.max(0,sharpness)/600)*100)));}
 function renderFaceCheck(){
  const panel=$('faceCheck');if(!panel)return;
  panel.hidden=mode!=='video';if(panel.hidden)return;
@@ -133,7 +137,7 @@ function renderFaceCheck(){
  $('faceCheckTitle').textContent=good?'Goede foto':pending?'Foto controleren…':swapFace.result?.status==='blurry'?'Gezicht te wazig':swapFace.result?.status==='no-face'?'Geen gezicht':'Niet te controleren';
  $('faceCheckMessage').textContent=faceMessage();
  const score=swapFace?.result?.sharpness;
- $('faceCheckScore').hidden=!Number.isFinite(score);$('faceCheckScore').textContent=Number.isFinite(score)?`Scherpte: ${Math.round(score)}`:'';
+ $('faceCheckScore').hidden=!Number.isFinite(score);$('faceCheckScore').textContent=Number.isFinite(score)?`Scherpte: ${faceScore(score)} van 100`:'';
  $('faceCheckRetry').hidden=pending||good;$('faceCheckRetry').disabled=busy;
  $('faceCheckChange').hidden=good;$('faceCheckChange').disabled=busy;
 }
@@ -223,7 +227,7 @@ function usePersonFile(file){
  resetFaceCheck();
  personFile=file;imageSource=null;crops.person=fullCrop();invalidate();
  const url=setURL('person',file),image=new Image();
- image.onload=()=>{if(personFile!==file)return;if(Math.min(image.naturalWidth,image.naturalHeight)<340){status('Kies een foto van minstens 340 × 340 pixels.');personFile=null;render();return;}drawPerson(image);status(motionFile?'Klaar. Druk op Verder.':'Kies nu een video.');};
+ image.onload=()=>{if(personFile!==file)return;if(Math.min(image.naturalWidth,image.naturalHeight)<340){status('Kies een foto van minstens 340 × 340 pixels.');personFile=null;render();return;}drawPerson(image);startHint(motionFile?'Klaar. Druk op Verder.':'Kies nu een video.');};
  image.onerror=()=>{if(personFile===file){personFile=null;status('Deze afbeelding kan niet worden geopend.');render();}};
  image.src=url;
 }
@@ -239,7 +243,7 @@ function useMotionFile(file,filter=null){
   if(!Number.isFinite(video.duration)||video.duration<MIN_SECONDS){selectedFilter=null;if(filterSessionCurrent())try{filterBinding.storage?.removeItem(FILTER_SELECTION_KEY);}catch{}status('Kies een video van minstens 3 seconden.');render();return;}
   motionFile=file;clipStart=0;clipLength=Math.min(product().maxSeconds,Math.floor(video.duration+1e-7));
   try{video.currentTime=Math.min(0.1,video.duration);}catch{}
-  status(personFile?'Klaar. Druk op Verder.':'Kies nu een foto.');render();
+  startHint(personFile?'Klaar. Druk op Verder.':'Kies nu een foto.');render();
   if(mode==='video')void checkFrameRate();
  };
  video.onerror=()=>{if(motionLoadingFile===file){motionLoadingFile=null;selectedFilter=null;if(filterSessionCurrent())try{filterBinding.storage?.removeItem(FILTER_SELECTION_KEY);}catch{}status('Deze video kan niet worden geopend in je browser.');render();}};

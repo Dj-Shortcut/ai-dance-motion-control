@@ -12,7 +12,7 @@ import {randomUUID} from 'node:crypto';
 import {FIXED_PRODUCTS,isFixedQuality} from '../fixed-products.mjs';
 
 const temporary=await mkdtemp(join(tmpdir(),'rig-fixed-browser-'));
-const frontend=new URL('../frontend/multiuser/',import.meta.url);
+const frontend=new URL('../frontend/multiuser/',import.meta.url),examples=new URL('../examples/',import.meta.url);
 const chrome=process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'chromium');
 let browser,server,diagnostic='';
 const probe=path=>JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]));
@@ -44,6 +44,8 @@ try{
  const resources=new Map([['/',[html,'text/html']],['/boot.js',[boot,'text/javascript']]]);
  for(const name of ['app.js','flow.js','payments.js','generation-ui.js','media.js','video-capability.mjs','screen-recording-crop.mjs','cleanup-contract.mjs','style.css'])
   resources.set('/multiuser/'+name,[await readFile(new URL(name,frontend)),name.endsWith('.css')?'text/css':'text/javascript']);
+ for(const name of ['rig-voorbeeld-op-je-foto-v1.mp4','rig-voorbeeld-in-de-video-v1.mp4','rig-voorbeeld-op-je-foto-v1.jpg','rig-voorbeeld-in-de-video-v1.jpg'])
+  resources.set('/examples/'+name,[await readFile(new URL(name,examples)),name.endsWith('.jpg')?'image/jpeg':'video/mp4']);
  for(const name of ['dance.mp4','person.jpg'])resources.set('/fixture/'+name,[await readFile(join(temporary,name)),name.endsWith('.jpg')?'image/jpeg':'video/mp4']);
 
  const assets=new Map(),quotes=[],jobs=[],notice=[];
@@ -83,7 +85,7 @@ try{
  });
  server.listen(0,'127.0.0.1');await once(server,'listening');const origin='http://127.0.0.1:'+server.address().port;
 
- browser=spawn(chrome,['--headless=new','--remote-debugging-pipe','--disable-background-networking','--disable-extensions','--no-first-run','--disable-sync','--disable-component-update','--autoplay-policy=no-user-gesture-required','--user-data-dir='+join(temporary,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe']});
+ browser=spawn(chrome,['--headless=new','--mute-audio','--remote-debugging-pipe','--disable-background-networking','--disable-extensions','--no-first-run','--disable-sync','--disable-component-update','--autoplay-policy=no-user-gesture-required','--user-data-dir='+join(temporary,'profile'),'about:blank'],{stdio:['ignore','ignore','pipe','pipe','pipe']});
  const pending=new Map();let buffer='',sequence=0;
  browser.stderr.on('data',chunk=>{if(/ERROR|FATAL/.test(String(chunk)))diagnostic=String(chunk).slice(0,500);});
  browser.stdio[4].on('data',chunk=>{
@@ -111,10 +113,12 @@ try{
   const before={quotes:quotes.length,jobs:jobs.length,assets:assets.size};
   await run(`(async()=>{
    const el=id=>document.getElementById(id);
-   const wait=async(fn,what)=>{for(let i=0;i<1600;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Timeout: '+what+' / '+[el('status'),el('confirmStatus'),el('modeIssue'),el('flowClipLength')].map(n=>n?.textContent??'').join(' / ')+' / prepare '+(el('prepare').disabled?'disabled':'enabled'));};
+   const wait=async(fn,what)=>{for(let i=0;i<1600;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Timeout: '+what+' on '+document.body.dataset.flowView+' / '+[el('status'),el('confirmStatus'),el('modeIssue'),el('flowClipLength')].map(n=>n?.textContent??'').join(' / ')+' / prepare '+(el('prepare').disabled?'disabled':'enabled'));};
    const input=(node,value)=>{node.value=String(value);node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));};
    const pick=async(id,path,type)=>{const blob=await (await fetch(path)).blob(),dt=new DataTransfer();dt.items.add(new File([blob],path.split('/').pop(),{type}));el(id).files=dt.files;el(id).dispatchEvent(new Event('change',{bubbles:true}));};
-   if(document.querySelector('.example-card'))throw Error('Removed example cards must not return');
+   // The two start-screen examples must really decode and play in Chrome.
+   await wait(()=>[...document.querySelectorAll('.example-card video')].every(v=>v.readyState>=2&&v.videoWidth===540),'examples decoded');
+   if(document.querySelectorAll('.example-card video').length!==2)throw Error('Expected two examples');
    if(!el('filterGallery')||!el('filterDialog'))throw Error('Missing optional filter controls');
    await pick('personInput','/fixture/person.jpg','image/jpeg');
    await pick('motionInput','/fixture/dance.mp4','video/mp4');
@@ -151,6 +155,9 @@ try{
   await run("document.querySelector('#confirmGeneration').click()");
   for(let i=0;i<200&&jobs.length===before.jobs;i++)await new Promise(r=>setTimeout(r,20));
   assert.equal(jobs.length,before.jobs+1,'Start mijn video creates exactly one job');
+  // The page saves the accepted job after the server counts it; wait, or the
+  // next case's storage reset is undone and that visit resumes this job.
+  for(let i=0;i<200&&!await run("!!sessionStorage.getItem('rig-generation-job')");i++)await new Promise(r=>setTimeout(r,20));
   assert.deepEqual(notice,[],notice.join('\n'));
   console.log(`PASS ${c.quality}${c.phone?' (phone)':''}: ${seconds} s fragment with sound uploaded, one quote, one job after explicit start`);
  }

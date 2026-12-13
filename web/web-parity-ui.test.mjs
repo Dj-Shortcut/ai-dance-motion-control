@@ -21,10 +21,19 @@ for(const [result,title,message] of [
   assert.equal(f.el('faceCheckTitle').textContent,title);assert.match(f.el('faceCheckMessage').textContent,message);
   assert.equal(f.el('prepare').disabled,true);assert.equal(f.el('faceCheckRetry').hidden,false);
   f.el('prepare').click();assert.ok(f.showing('choose'));noOutboundMedia(f);
-  if(result.sharpness){assert.equal(f.el('faceCheckScore').hidden,false);assert.equal(f.el('faceCheckScore').textContent,'Scherpte: 19');}
+  if(result.sharpness){assert.equal(f.el('faceCheckScore').hidden,false);assert.equal(f.el('faceCheckScore').textContent,'Scherpte: 18 van 100');}
   // Even a direct UI transition cannot bypass the local gate at preparation.
   f.w.rigFlow.show('confirm');f.consent();f.fire(f.el('prepare'),'click');await idle();
   assert.equal(f.el('prepare').disabled,true);noOutboundMedia(f);
+ }finally{f.close();}
+});
+
+test('changing to an unusable photo on step 2 never says the customer can continue',async()=>{
+ const f=await fixedFlow({faceCheck:async(input,attempt)=>attempt===1?usable():{status:'blurry',sharpness:15}});
+ try{
+  await chooseSwap(f);await settle(()=>f.el('faceCheck').dataset.state==='good');
+  f.file('personInput','blurry.jpg','image/jpeg');await settle(()=>f.el('faceCheck').dataset.state==='bad');
+  assert.ok(f.showing('choose'));assert.equal(f.el('prepare').disabled,true);assert.equal(f.el('status').textContent,'');
  }finally{f.close();}
 });
 
@@ -47,7 +56,7 @@ test('a pending face check cannot advance and only a usable result enables confi
   assert.equal(f.el('faceCheck').dataset.state,'checking');assert.equal(f.el('prepare').disabled,true);
   f.el('prepare').click();assert.ok(f.showing('choose'));noOutboundMedia(f);
   gate.resolve(usable());await settle(()=>f.el('prepare').disabled===false);
-  assert.equal(f.el('faceCheck').dataset.state,'good');assert.equal(f.el('faceCheckScore').textContent,'Scherpte: 400');
+  assert.equal(f.el('faceCheck').dataset.state,'good');assert.equal(f.el('faceCheckScore').textContent,'Scherpte: 82 van 100');
   f.next();assert.ok(f.showing('confirm'));noOutboundMedia(f);
  }finally{gate.resolve(usable());f.close();}
 });

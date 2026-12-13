@@ -103,10 +103,10 @@ test('the closed filter route retains test and origin guards and strips identity
  assert.equal(calls.length,fixtures.size,'rejected routes never reach the public origin');
 });
 
-test('the closed start page offers filters and historical public media keeps its reviewed bytes and access controls',async()=>{
+test('the closed start page offers filters and both examples, whose media keeps its reviewed bytes and access controls',async()=>{
  const dom=new JSDOM(await (await get('/')).text());
  try{
-  assert.equal(dom.window.document.querySelectorAll('.example-card').length,0);
+  assert.equal(dom.window.document.querySelectorAll('.example-card video').length,2);
   assert.ok(dom.window.document.getElementById('filterGallery'));
   assert.ok(dom.window.document.getElementById('filterDialog'));
   for(const [path,{type}] of Object.entries(EXAMPLE_ASSETS)){
