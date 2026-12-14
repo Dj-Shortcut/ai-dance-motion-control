@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_help_title">Hulp van mijn agent</string>
+    <string name="agent_help_hint">Kopieer deze vraag en plak die zelf in je chat. RIG verstuurt niets.</string>
+    <string name="agent_help_copy">Vraag kopiëren</string>
+    <string name="agent_help_copied">Gekopieerd. Plak de vraag in je chat.</string>
+    <string name="agent_help_copy_failed">Kopiëren is niet gelukt. Probeer het opnieuw.</string>
+    <string name="agent_help_unknown">De app toont een fout zonder verdere deelbare details.</string>
+    <string name="agent_help_start">Start</string>
+    <string name="agent_help_choose">Keuze van de bewerking</string>
+    <string name="agent_help_confirm">Bevestiging</string>
+    <string name="agent_help_result">Videostatus</string>
+    <string name="agent_help_question">Leg deze melding uit in het Nederlands en geef me één veilige volgende stap. Raad geen nieuwe bestelling of herstart aan zolang de status onzeker is.</string>
+    <string name="agent_help_chatgpt">Kopiëren en ChatGPT openen</string>
+    <string name="agent_help_no_browser">Gekopieerd. Open ChatGPT zelf en plak de vraag in je chat.</string>
+    <string name="rig_wait">Even geduld…</string>
+</resources>

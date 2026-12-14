@@ -3,6 +3,8 @@
 RIG maakt video’s met een referentiefoto en een voorbeeldvideo. Deze repository
 bevat nu de website, de bestaande Mac-app en de oorspronkelijke Node-CLI.
 
+[Hulp bij een RIG-melding](docs/agent-help.md) voor gebruikers en hun eigen agent.
+
 | Onderdeel | Bron | Controle |
 | --- | --- | --- |
 | Website en private backend | [web/](web/) | lokale UI-, provider-, betaal- en mediacontroles |

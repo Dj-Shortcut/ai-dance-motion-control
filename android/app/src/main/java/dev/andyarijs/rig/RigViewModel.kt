@@ -2,6 +2,8 @@ package dev.andyarijs.rig
 
 import android.app.Activity
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -201,6 +203,11 @@ class RigViewModel internal constructor(
     private var draftRestored = false
     private var activeUser: String? = null
     private var resuming: Job? = null
+    internal var chatWindow by androidx.compose.runtime.mutableStateOf<RigChatWindow?>(null)
+    internal fun closeChat() {
+        chatWindow?.close(getApplication<Application>())
+        chatWindow = null
+    }
     private var foreground = true
     private var balancePolling: Job? = null
     private var accountRequestJob: Job? = null
@@ -272,6 +279,7 @@ class RigViewModel internal constructor(
         }
     }
     private fun clearExpiredAccount(message: String) {
+        closeChat()
         running?.cancel()
         poll?.cancel()
         resuming?.cancel()
@@ -619,6 +627,7 @@ class RigViewModel internal constructor(
         if (repository.store.session()?.userId != session.userId) return
         testerCredits.accountChanged(session.userId)
         if (activeUser != null && activeUser != session.userId) {
+            closeChat()
             poll?.cancel()
             draftRestored = false
             mutable.update { RigScreenState(busy = it.busy, stage = it.stage, progress = it.progress) }
@@ -852,6 +861,7 @@ class RigViewModel internal constructor(
     fun checkStatus() { val job = mutable.value.job; if (job != null) observeJob(job, checkNow = true) else resume() }
     suspend fun purchase(activity: Activity, id: String) { try { billing.purchase(activity, id); refreshAccount() } catch (e: CancellationException) { throw e } catch (e: Exception) { showError(e) } }
     fun logout() = work("Afmelden") {
+        closeChat()
         val user = activeUser ?: mutable.value.session?.userId
         poll?.cancel()
         resuming?.cancel()
@@ -928,7 +938,7 @@ class RigViewModel internal constructor(
     }
     private fun cropJson(c: NormalizedCrop) = JSONArray(listOf(c.left,c.top,c.right,c.bottom))
     private fun cropFrom(a: JSONArray?) = runCatching { if(a==null) NormalizedCrop.FULL else NormalizedCrop(a.getDouble(0).toFloat(),a.getDouble(1).toFloat(),a.getDouble(2).toFloat(),a.getDouble(3).toFloat()) }.getOrDefault(NormalizedCrop.FULL)
-    override fun onCleared() { testerCredits.clear(); billing.close(); super.onCleared() }
+    override fun onCleared() { closeChat(); testerCredits.clear(); billing.close(); super.onCleared() }
 }
 
 /** Dutch wording for server-side style messages; the UI translates them through the catalog. */

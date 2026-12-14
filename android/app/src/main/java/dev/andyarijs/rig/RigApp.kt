@@ -138,7 +138,9 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
             else -> model.step(s.step - 1)
         }
     }
-    CompositionLocalProvider(LocalRigOwnerMessages provides (s.session?.funding == "owner-provider")) {
+    val agents = s.session?.let { session -> key(session.userId) { rememberAgentControls(model, session.userId) } }
+    CompositionLocalProvider(LocalAgentControls provides agents,
+        LocalRigOwnerMessages provides (s.session?.funding == "owner-provider")) {
     MaterialTheme(colorScheme = scheme, typography = Typography()) {
         startPhotoEdit?.let { edit ->
             StartPhotoPromptDialog(edit, { startPhotoEdit = null }, openCrop = {
@@ -157,8 +159,13 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 )
             }
         }
-        Scaffold(containerColor = Background, topBar = {
-            Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        val chat = model.chatWindow?.takeIf { it.visible && s.session != null }
+        val compact = chat != null
+        // Resize the whole workspace, including the sticky action, without replacing
+        // its composition or scroll state. The browser may maximize or minimize.
+        Scaffold(modifier = Modifier.fillMaxSize().background(Background)
+            .rigChatSpace(chat).testTag("rig-workspace"), containerColor = Background, topBar = {
+            Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = if (compact) 0.dp else 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("RIG.", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
                     RigLanguageMenu()
@@ -171,7 +178,11 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                         TextButton(onClick = { model.credits(true) }, modifier = Modifier.testTag("rig-balance")
                             .semantics { contentDescription = label }) { Text(chip) }
                     }
-                    TextButton(onClick = { if (s.session == null) onLogin() else account = AccountPage.OVERVIEW }) { Text(if (s.session == null) rigString(R.string.rig_sign_in) else rigString(R.string.rig_account)) }
+                    if (s.session != null || !s.busy) {
+                        TextButton(onClick = { if (s.session == null) onLogin() else account = AccountPage.OVERVIEW }) {
+                            Text(if (s.session == null) rigString(R.string.rig_sign_in) else rigString(R.string.rig_account))
+                        }
+                    }
                 }
                 s.session?.let { session ->
                     key(session.userId) {
@@ -186,8 +197,8 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 }
             }
         }, bottomBar = {
-            if (!s.showHistory && !s.showCredits) Surface(color = Background, modifier = Modifier.navigationBarsPadding().imePadding()) {
-                Column(Modifier.padding(20.dp).fillMaxWidth()) {
+            if (!s.showHistory && !s.showCredits) Surface(color = Background, modifier = if (compact) Modifier.navigationBarsPadding() else Modifier.navigationBarsPadding().imePadding()) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = if (compact) 6.dp else 20.dp).fillMaxWidth()) {
                     if (s.busy) {
                         Text(rigMessage(s.stage), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
                         if (s.progress == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 12.dp))
@@ -205,7 +216,10 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                 if (s.error != null && s.quote == null) Card(colors = CardDefaults.cardColors(containerColor = Color(0xff3c2727)), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(rigMessage(s.error!!), color = Ink, modifier = Modifier.testTag("rig-error"))
-                        TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = model::clearError) { Text(rigString(R.string.rig_close)) }
+                            RigAgentHelpButton(error = s.error, step = s.step)
+                        }
                     }
                 }
                 if (s.showHistory) {
@@ -291,7 +305,8 @@ private fun PrimaryAction(s: RigScreenState, model: RigViewModel, onLogin: () ->
     val (label, enabled, action) = when {
         s.pendingSubmission -> Triple(rigString(R.string.rig_check_status), !s.busy, model::checkSubmission)
         s.step == RigFlowStep.START -> when {
-            s.session == null -> Triple(rigString(R.string.rig_sign_in), !s.busy, onLogin)
+            s.session == null && s.busy -> Triple(rigString(R.string.rig_wait), false, {})
+            s.session == null -> Triple(rigString(R.string.rig_sign_in), true, onLogin)
             !s.canStartNewProject -> Triple(rigString(R.string.flow_not_available), false, {})
             else -> Triple(rigString(R.string.flow_continue), !s.busy && s.filesReady) { model.step(RigFlowStep.CHOOSE) }
         }
@@ -516,6 +531,7 @@ private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?)
     }
     if (job?.state == "failed") {
         Text(rigFailure(job, R.string.screen_result_failed), color = Muted, modifier = Modifier.padding(top = 16.dp))
+        RigAgentHelpButton(job = job, step = RigFlowStep.RESULT)
         val ready = job.raw.opt("refundConfirmed") == true
         val hasSeparateReason = job.raw.has("failureReason") || ready && job.raw.optString("failureCode") in
             setOf("generation_capacity", "provider_subject_not_detected", "provider_input_unavailable", "provider_billing_locked")
@@ -939,6 +955,7 @@ internal fun LoopingVideo(uri: Uri, modifier: Modifier) {
             Column(Modifier.verticalScroll(scroll)) {
                 if (error != null) Text(rigMessage(error), color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(bottom = 12.dp).testTag("rig-quote-error").semantics { liveRegion = LiveRegionMode.Polite })
+                if (error != null) RigAgentHelpButton(error = error, step = RigFlowStep.CONFIRM)
                 val message = when {
                     quote.funding == "owner-provider" -> rigString(R.string.flow_quote_own_fal,
                         usd(BigDecimal.valueOf(quote.raw.getLong("providerEstimateUsdMicros"), 6)), kotlin.math.ceil(quote.durationSeconds).toInt())

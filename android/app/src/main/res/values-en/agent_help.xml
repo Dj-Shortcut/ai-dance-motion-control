@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_help_title">Ask my agent for help</string>
+    <string name="agent_help_hint">Copy this question and paste it into your chat yourself. RIG sends nothing.</string>
+    <string name="agent_help_copy">Copy question</string>
+    <string name="agent_help_copied">Copied. Paste the question into your chat.</string>
+    <string name="agent_help_copy_failed">Couldn’t copy the question. Please try again.</string>
+    <string name="agent_help_unknown">The app shows an error with no further details to share.</string>
+    <string name="agent_help_start">Start</string>
+    <string name="agent_help_choose">Choosing an edit</string>
+    <string name="agent_help_confirm">Confirmation</string>
+    <string name="agent_help_result">Video status</string>
+    <string name="agent_help_question">Explain this message in English and give me one safe next step. Don’t suggest a new order or a restart while the status is uncertain.</string>
+    <string name="agent_help_chatgpt">Copy and open ChatGPT</string>
+    <string name="agent_help_no_browser">Copied. Open ChatGPT yourself and paste the question into your chat.</string>
+    <string name="rig_wait">Please wait…</string>
+</resources>

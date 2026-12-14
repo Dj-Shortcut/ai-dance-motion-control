@@ -124,13 +124,20 @@ Na aanmelding kunnen klanten en de eigenaar op elk scherm via het chatpictogram
 met de ster naar [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai/),
 [Grok](https://grok.com/), [Meta AI](https://www.meta.ai/),
 [Gemini](https://gemini.google.com/) en [Microsoft Copilot](https://copilot.microsoft.com/).
-De zes knoppen tonen alleen de logo’s. Schermlezers lezen de namen voor.
+De zes diensten zijn herkenbaar aan hun logo. Schermlezers lezen de namen voor.
+De laatst gekozen dienst staat na de eerste keuze ook direct op het RIG-scherm.
+Een ster zet dat logo vast, ook wanneer iemand tussendoor een andere chat opent.
+Dezelfde ster verwijdert de snelknop tot de volgende keuze. Android bewaart
+de keuze versleuteld per account op het toestel. Op de website geldt de keuze
+alleen voor de huidige pagina en verdwijnt ze bij afmelden of opnieuw laden.
 De gebruiker kiest daar zelf een gesprek, project of assistent. Het actieve
 browseraccount kan verschillen van het RIG-account. Op een gedeeld toestel
 moet je je ook bij de chatdienst zelf afmelden. De geheugeninstellingen van
 die dienst blijven gelden.
 
-Android vraagt een verstelbaar browservenster boven RIG aan. De browser kan
+Android vraagt een verstelbaar venster op de onderste schermhelft aan, of een
+zijvenster op brede schermen. RIG schuift de werkruimte met de vaste actie
+mee. De browser bepaalt of het zichtbare deel bedienbaar blijft en kan
 ook een volledig scherm openen. De website vraagt een apart venster aan en
 biedt daarnaast het gekozen logo met een pijl als link naar een nieuw tabblad. Bij terugkeer blijft
 de lopende selectie behouden zolang de app of pagina actief blijft.
@@ -140,6 +147,17 @@ accountgegevens of toegangstokens mee. RIG leest geen gesprekken of herinneringe
 en activeert geen connector. Voor een afzonderlijk gekoppelde connector blijven
 de eerder verleende rechten gelden. De bestaande stappen voor toestemming,
 betaling en het starten van een video blijven in RIG.
+
+Bij een mislukte video kan de gebruiker een [hulpvraag](agent-help.md) bekijken.
+Android biedt dit ook bij algemene fouten en de bevestiging. Gebruik alleen
+vaste, vertaalde publieke meldingen, nooit onbewerkte servertekst. Alleen een
+expliciete keuze kopieert de zichtbare vraag. Ook als de gebruiker tegelijk
+ChatGPT opent, moet die de tekst nog zelf plakken en versturen.
+
+Een geldig account kan de intro op Android direct na de servercontrole overslaan.
+De website gebruikt de eerste sessiecontrole ook voor het bewaken van de
+identiteit. Blijf de sessie controleren na het activeren van de bewaking en
+voor het tonen van Studio. Bewaar geen toegangsbewijs in de snelknop.
 
 Controleer bij een release alle zes keuzes met een testaccount op een echte telefoon
 en in een desktopbrowser. Open een al bestaand gesprek, ga terug naar RIG en
