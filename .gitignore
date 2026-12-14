@@ -5,6 +5,7 @@ node_modules/
 *.jpg
 *.jpeg
 *.png
+!android/app/src/main/res/drawable-nodpi/rig_agent_*.png
 frames/
 .DS_Store
 .env.*

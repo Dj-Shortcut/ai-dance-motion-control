@@ -6,6 +6,10 @@
     <string name="rig_close">Fermer</string>
     <string name="rig_cancel">Annuler</string>
     <string name="rig_back">Retour</string>
+    <string name="rig_agent">Mon agent</string>
+    <string name="rig_agent_choose">Mon agent. Choisissez un service pour accéder à votre discussion.</string>
+    <string name="rig_agent_privacy">Vos discussions et votre mémoire restent sur ce service. RIG ne transmet ni texte ni fichier. Sur un appareil partagé, vérifiez le compte utilisé.</string>
+    <string name="rig_agent_unavailable">Impossible d’ouvrir la discussion. Vérifiez votre navigateur et réessayez.</string>
     <string name="rig_history">Mes vidéos</string>
     <string name="rig_use_test_code">Utiliser un code</string>
     <string name="rig_test_credit">Crédit de test</string>

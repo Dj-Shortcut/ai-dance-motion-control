@@ -12,7 +12,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.browser.customtabs.CustomTabsIntent
 import kotlinx.coroutines.launch
 
-/** The browser is used only for the external identity provider, never for RIG screens. */
+/** RIG screens stay native. External sign-in and personal chat open in the browser. */
 class MainActivity : ComponentActivity() {
     private val model: RigViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -173,7 +173,17 @@ private fun RigLocalizedApp(model: RigViewModel, onLogin: () -> Unit, onConfirm:
                     }
                     TextButton(onClick = { if (s.session == null) onLogin() else account = AccountPage.OVERVIEW }) { Text(if (s.session == null) rigString(R.string.rig_sign_in) else rigString(R.string.rig_account)) }
                 }
-                if (s.session != null) TextButton(onClick = { model.history(true) }, modifier = Modifier.align(Alignment.End).height(32.dp), contentPadding = PaddingValues(0.dp)) { Text(rigString(R.string.rig_history), color = Muted, fontSize = 13.sp) }
+                s.session?.let { session ->
+                    key(session.userId) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            RigAgentButton()
+                            TextButton(onClick = { model.history(true) }, contentPadding = PaddingValues(0.dp)) {
+                                Text(rigString(R.string.rig_history), color = Muted, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
             }
         }, bottomBar = {
             if (!s.showHistory && !s.showCredits) Surface(color = Background, modifier = Modifier.navigationBarsPadding().imePadding()) {

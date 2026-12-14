@@ -118,6 +118,43 @@ eigenaarsbeheer, startfoto, juridische links, privacy en account verwijderen.
 Opdrachten die vóór deze flow zijn gestart (ook `rig-workflow-v2`) kunnen nog
 worden gevolgd en afgerond; er komt geen nieuwe opschoonbediening bij.
 
+## Mijn agent
+
+Na aanmelding kunnen klanten en de eigenaar op elk scherm via het chatpictogram
+met de ster naar [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai/),
+[Grok](https://grok.com/), [Meta AI](https://www.meta.ai/),
+[Gemini](https://gemini.google.com/) en [Microsoft Copilot](https://copilot.microsoft.com/).
+De zes knoppen tonen alleen de logo’s. Schermlezers lezen de namen voor.
+De gebruiker kiest daar zelf een gesprek, project of assistent. Het actieve
+browseraccount kan verschillen van het RIG-account. Op een gedeeld toestel
+moet je je ook bij de chatdienst zelf afmelden. De geheugeninstellingen van
+die dienst blijven gelden.
+
+Android vraagt een verstelbaar browservenster boven RIG aan. De browser kan
+ook een volledig scherm openen. De website vraagt een apart venster aan en
+biedt daarnaast het gekozen logo met een pijl als link naar een nieuw tabblad. Bij terugkeer blijft
+de lopende selectie behouden zolang de app of pagina actief blijft.
+
+De knop geeft alleen het vaste webadres door. Er gaan geen bestanden, prompts,
+accountgegevens of toegangstokens mee. RIG leest geen gesprekken of herinneringen
+en activeert geen connector. Voor een afzonderlijk gekoppelde connector blijven
+de eerder verleende rechten gelden. De bestaande stappen voor toestemming,
+betaling en het starten van een video blijven in RIG.
+
+Controleer bij een release alle zes keuzes met een testaccount op een echte telefoon
+en in een desktopbrowser. Open een al bestaand gesprek, ga terug naar RIG en
+controleer of foto, fragment en stap nog overeenkomen. Controleer ook een
+geblokkeerd venster en een afgemelde sessie. De geautomatiseerde tests
+onderscheppen de navigatie vóór de persoonlijke chat.
+
+De bestemmingen staan in `android/app/src/main/res/raw/rig_agents.json`.
+Houd de controle op de zes verwachte adressen in beide testsets. Voeg bij
+een uitbreiding de bijbehorende Android-tegel en het 144 px-logo toe,
+voer `node web/scripts/generate-agent-ui.mjs` en `node web/build-closed-ui.mjs`
+uit en controleer het gegenereerde resultaat. De logo’s zijn lokale PNG’s
+van [Lobe Icons](https://github.com/lobehub/lobe-icons) 1.107.0
+([licentie](agent-icons-LICENSE.txt)). Er wordt geen externe logo-service benaderd.
+
 ## Controle voor publicatie
 
 Controleer de echte bediening achter iedere zichtbare keuze: bestanden,

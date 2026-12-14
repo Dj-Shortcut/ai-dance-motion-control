@@ -6,6 +6,10 @@
     <string name="rig_close">Close</string>
     <string name="rig_cancel">Cancel</string>
     <string name="rig_back">Back</string>
+    <string name="rig_agent">My agent</string>
+    <string name="rig_agent_choose">My agent. Choose where to open your chat.</string>
+    <string name="rig_agent_privacy">Your chats and memory stay with that service. RIG sends no text or files. On a shared device, check which account you’re using.</string>
+    <string name="rig_agent_unavailable">Couldn’t open the chat. Check your browser and try again.</string>
     <string name="rig_history">My videos</string>
     <string name="rig_use_test_code">Use a code</string>
     <string name="rig_test_credit">Test credit</string>
