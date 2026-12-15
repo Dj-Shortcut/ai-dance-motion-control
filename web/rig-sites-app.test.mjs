@@ -208,6 +208,66 @@ test('legacy MCP keeps its configured generation tools while the directory view 
  assert.equal(calls.length,0);
 });
 
+const applePath='/.well-known/apple-app-site-association';
+const testAppleApps=['A1B2C3D4E5.example.studio.ios','A1B2C3D4E5.example.studio.mac'];
+const appleEnv={RIG_SITES_PRODUCER_ORIGIN:origin,RIG_APPLE_WEBCREDENTIALS_APPS:JSON.stringify(testAppleApps)};
+
+test('Apple association is anonymous, identical with an identity and independent of secrets or backend access',async()=>{
+ const {app,calls}=fixture();
+ const anonymous=await app.fetch(request(applePath),appleEnv);
+ assert.equal(anonymous.status,200);
+ assert.equal(anonymous.headers.get('content-type'),'application/json');
+ assert.equal(anonymous.headers.get('cache-control'),'public, max-age=300');
+ assert.equal(anonymous.headers.get('x-content-type-options'),'nosniff');
+ for(const name of ['location','set-cookie','www-authenticate','authorization'])assert.equal(anonymous.headers.get(name),null);
+ const document=await anonymous.text();
+ assert.deepEqual(JSON.parse(document),{webcredentials:{apps:testAppleApps}});
+ const head=await app.fetch(request(applePath,{method:'HEAD'}),appleEnv);
+ assert.equal(head.status,200);assert.equal(head.body,null);assert.deepEqual([...head.headers],[...anonymous.headers]);
+ const headers={...identity,cookie:'private=fixture',authorization:'Bearer fixture','oai-authenticated-user-email':'test@example.invalid'};
+ const signedIn=await app.fetch(request(applePath,{headers}),{...env,...appleEnv,RIG_OPENAI_APPS_CHALLENGE:'other-proof'});
+ assert.equal(signedIn.status,200);assert.deepEqual([...signedIn.headers],[...anonymous.headers]);assert.equal(await signedIn.text(),document);
+ assert.equal(calls.length,0);
+});
+
+test('Apple association is off without an exact explicit list and fails closed on any invalid member',async()=>{
+ const {app,calls}=fixture(),first=testAppleApps[0];
+ const invalid=[undefined,'','not json','[]','null',testAppleApps,JSON.stringify(first),JSON.stringify({apps:testAppleApps}),
+  ...[first,null,42,{},[first],'*','A1B2C3D4E5.example.*','ABC.example.studio','a1b2c3d4e5.example.studio',
+   'A1B2C3D4E5..studio','A1B2C3D4E5.example.stu_dio',first+'\n',first+'/path',first+'?data=1',' '+first,
+   'A1B2C3D4E5.example.'+'x'.repeat(256)].map(value=>JSON.stringify([first,value]))];
+ for(const value of invalid){
+  const response=await app.fetch(request(applePath),{...env,RIG_APPLE_WEBCREDENTIALS_APPS:value});
+  assert.equal(response.status,404);assert.equal(response.body,null);assert.equal(response.headers.get('cache-control'),'no-store');
+ }
+ const off=await app.fetch(request(applePath,{method:'HEAD'}),env);
+ assert.equal(off.status,404);assert.equal(off.body,null);
+ const single=await app.fetch(request(applePath),{...env,RIG_APPLE_WEBCREDENTIALS_APPS:JSON.stringify([first])});
+ assert.deepEqual(await single.json(),{webcredentials:{apps:[first]}});
+ assert.equal(calls.length,0);
+});
+
+test('Apple association accepts only the callback site and exact public GET or HEAD path',async()=>{
+ const {app,calls}=fixture(),preview='https://preview.example.invalid';
+ for(const method of ['POST','PUT','PATCH','DELETE','OPTIONS'])assert.equal((await app.fetch(request(applePath,{method}),appleEnv)).status,404);
+ for(const suffix of ['?','?apps=other','#fragment','/','.json'])assert.equal((await app.fetch(request(applePath+suffix),appleEnv)).status,404);
+ assert.equal((await app.fetch(request('/apple-app-site-association'),appleEnv)).status,404);
+ assert.equal((await app.fetch(new Request(preview+applePath),appleEnv)).status,403);
+ assert.equal((await app.fetch(new Request(preview+applePath),{...appleEnv,RIG_SITES_PRODUCER_ORIGIN:preview})).status,404);
+ assert.equal(calls.length,0);
+});
+
+test('Apple association leaves Android, plugin verification, Studio and account guards unchanged',async()=>{
+ const {app,calls}=fixture();
+ const baseline={...env,RIG_NATIVE_ANDROID_SIGNING_SHA256:Array(32).fill('AB').join(':'),RIG_OPENAI_APPS_CHALLENGE:'separate-proof'};
+ for(const path of ['/.well-known/assetlinks.json','/android/manifest.webmanifest','/.well-known/openai-apps-challenge','/','/api/session','/native/signin']){
+  const expected=await app.fetch(request(path),baseline),actual=await app.fetch(request(path),{...baseline,...appleEnv});
+  assert.equal(actual.status,expected.status,path);assert.deepEqual([...actual.headers],[...expected.headers],path);
+  assert.equal(await actual.text(),await expected.text(),path);
+ }
+ assert.equal(calls.length,0);
+});
+
 test('plugin domain challenge returns only the configured public proof',async()=>{
  const {app,calls}=fixture(),path='/.well-known/openai-apps-challenge';
  assert.equal((await app.fetch(request(path),env)).status,404);

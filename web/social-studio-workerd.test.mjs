@@ -154,8 +154,18 @@ test('anonymous Studio customer can use either provider, return to the same wall
  const state='s'.repeat(43),verifier='v'.repeat(43),challenge=await nativePkceChallenge(verifier);
  const native=new URLSearchParams({flow:'app-link-v1',state,challenge});
  const consent=await request('/native/signin?'+native,{headers:{cookie:google}});
- assert.equal(consent.status,200);assert.match(await consent.text(),/action="\/native\/authorize"/);
- const approved=await request('/native/authorize',{method:'POST',headers:{...formHeaders,cookie:google},body:native});
+ assert.equal(consent.status,200);
+ const page=new JSDOM(await consent.text());
+ const form=page.window.document.querySelector('form[action="/native/authorize"]');
+ assert.ok(form);
+ const approval=new URLSearchParams(new page.window.FormData(form));
+ page.window.close();
+ assert.ok(approval.has('consent'));
+ // A session change in another tab cannot approve a different account.
+ const switched=await request('/native/authorize',{method:'POST',headers:{...formHeaders,cookie:apple},body:approval});
+ assert.equal(switched.status,409);
+ assert.doesNotMatch(await switched.text(),/native\/callback/);
+ const approved=await request('/native/authorize',{method:'POST',headers:{...formHeaders,cookie:google},body:approval});
  assert.equal(approved.status,200);
  const code=/[?&]code=([A-Za-z0-9_-]{43})/.exec(await approved.text())?.[1];
  assert.ok(code);

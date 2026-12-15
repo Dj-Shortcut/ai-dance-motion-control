@@ -7,6 +7,7 @@ import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.m
 import {FACE_STATIC_ASSETS,faceStaticResponse} from './face-static-assets.mjs';
 import {handleFilterCatalogRequest} from './filter-catalog-proxy.mjs';
 import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
+import {NATIVE_CALLBACK} from './native-auth.mjs';
 import {handleConnectorSiteLogin} from './connector-sites-login.mjs';
 import {connectorPolicy,socialPolicy} from './social-policy.mjs';
 import {enabledSocialProviders,handleSocialLogin} from './social-login.mjs';
@@ -30,6 +31,23 @@ function accountProfile(req){
  const address=req.headers.get('oai-authenticated-user-email')?.trim();
  if(address&&address.length<=254&&!forbidden.test(address)&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address))email=address;
  return {displayName,email};
+}
+// Public application identifiers from the signed Apple builds, supplied as
+// a JSON array in Sites. Never derive them from a request or a sign-in client ID.
+const appleAssociationPath='/.well-known/apple-app-site-association';
+function appleAssociation(req,env){
+ const disabled=()=>new Response(null,{status:404,headers:{'cache-control':'no-store'}});
+ if(!['GET','HEAD'].includes(req.method)||req.url!==new URL(NATIVE_CALLBACK).origin+appleAssociationPath)return disabled();
+ const configured=env.RIG_APPLE_WEBCREDENTIALS_APPS;
+ if(typeof configured!=='string'||configured.length>4096)return disabled();
+ let apps;
+ try{apps=JSON.parse(configured)}catch{return disabled()}
+ const valid=id=>typeof id==='string'&&id.length<=255&&/^[A-Z0-9]{10}\.[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$/.test(id);
+ if(!Array.isArray(apps)||!apps.length||!apps.every(valid)||new Set(apps).size!==apps.length)return disabled();
+ return new Response(req.method==='HEAD'?null:JSON.stringify({webcredentials:{apps}}),{headers:{
+  'content-type':'application/json','cache-control':'public, max-age=300',
+  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'
+ }});
 }
 function androidPublicDocument(path,env){
  if(path==='/android/manifest.webmanifest')return {type:'application/manifest+json',body:{id:'/android/',name:'RIG',short_name:'RIG',lang:'nl',start_url:'/android/',scope:'/android/',display:'standalone',background_color:'#111416',theme_color:'#111416',icons:[{src:'/favicon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]}};
@@ -180,6 +198,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
  return {async fetch(req,env,execution){
   let url;try{url=new URL(req.url)}catch{return reject()}
   if(url.origin!==env.RIG_SITES_PRODUCER_ORIGIN)return reject();
+  if(url.pathname===appleAssociationPath)return appleAssociation(req,env);
   if(url.pathname==='/.well-known/openai-apps-challenge'){
    const token=env.RIG_OPENAI_APPS_CHALLENGE;
    if(!['GET','HEAD'].includes(req.method)||url.search||typeof token!=='string'||token.length===0||token.length>512||/[^!-~]/.test(token))return reject(404);

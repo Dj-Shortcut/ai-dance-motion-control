@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {JSDOM} from 'jsdom';
 import assert from 'node:assert/strict';
 import {createRigSitesApp,rigSitesTesting} from './rig-sites-app.mjs';
 import {sitesCanonical,sitesDigest,sitesHmac} from './sites-bridge-protocol.mjs';
@@ -39,8 +40,18 @@ const nativeFlow=()=>new URLSearchParams({flow:'app-link-v1',challenge:'c'.repea
 const nativeSignin=()=>req('/native/signin?'+nativeFlow());
 const nativeAuthorize=(extra={})=>req('/native/authorize',{method:'POST',headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/x-www-form-urlencoded',...extra.headers},body:extra.body??String(nativeFlow())});
 
+async function confirmedRequest(extra={}) {
+ const response=await fixture().app.fetch(nativeSignin(),env);
+ const dom=new JSDOM(await response.text());
+ try {
+  const form=dom.window.document.querySelector('form[action="/native/authorize"]');
+  assert.ok(form);
+  return nativeAuthorize({...extra,body:new URLSearchParams(new dom.window.FormData(form))});
+ } finally { dom.window.close(); }
+}
+
 test('native ChatGPT sign-in and authorization each report only their fresh authenticated platform profile once',async()=>{
- for(const request of [nativeSignin(),nativeAuthorize()]){
+ for(const request of [nativeSignin(),await confirmedRequest()]){
   const f=fixture(),response=await f.app.fetch(request,env);assert.equal(response.status,200,await response.clone().text());
   const activity=f.calls.filter(call=>call.path==='/api/internal/account-activity');assert.equal(activity.length,1);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(activity[0].body)),{displayName:'Zoë De Vriend',email:'visitor@example.test'});
@@ -51,7 +62,7 @@ test('native ChatGPT sign-in and authorization each report only their fresh auth
 });
 
 test('missing or malformed native display metadata cannot invent an address, grant credit or alter the authenticated identity',async()=>{
- const f=fixture(),response=await f.app.fetch(nativeAuthorize({headers:{'oai-authenticated-user-email':'invalid','oai-authenticated-user-full-name':'%E0%A4%A'}}),env);assert.equal(response.status,200);
+ const f=fixture(),response=await f.app.fetch(await confirmedRequest({headers:{'oai-authenticated-user-email':'invalid','oai-authenticated-user-full-name':'%E0%A4%A'}}),env);assert.equal(response.status,200);
  const activity=f.calls.find(call=>call.path==='/api/internal/account-activity');assert.deepEqual(JSON.parse(new TextDecoder().decode(activity.body)),{displayName:null,email:null});
  assert.equal(activity.headers.get('x-rig-sites-subject'),f.calls.find(call=>call.path==='/api/session').headers.get('x-rig-sites-subject'));
 });
@@ -65,13 +76,13 @@ test('anonymous and invalid native login requests cannot send profile data or is
 
 test('native sign-in and return-to-app remain available when the optional profile service fails',async()=>{
  for(const activity of [async()=>{throw Error('Offline optional store')},async()=>new Response('Unavailable',{status:503})]){
-  for(const request of [nativeSignin(),nativeAuthorize()]){const f=fixture({activity}),response=await f.app.fetch(request,env);assert.equal(response.status,200);assert.equal(f.calls.filter(call=>call.path==='/api/internal/account-activity').length,1);if(request.method==='POST')assert.match(await response.text(),/Open RIG/)}
+  for(const request of [nativeSignin(),await confirmedRequest()]){const f=fixture({activity}),response=await f.app.fetch(request,env);assert.equal(response.status,200);assert.equal(f.calls.filter(call=>call.path==='/api/internal/account-activity').length,1);if(request.method==='POST')assert.match(await response.text(),/Open RIG/)}
  }
 });
 
 test('native profile background work cannot delay the return-to-app code', {timeout:3000},async t=>{
  let finish;const held=new Promise(resolve=>{finish=resolve}),pending=[];t.after(()=>finish(new Response(null,{status:204})));
- const f=fixture({activity:()=>held}),response=await f.app.fetch(nativeAuthorize(),env,{waitUntil:promise=>pending.push(promise)});
+ const f=fixture({activity:()=>held}),response=await f.app.fetch(await confirmedRequest(),env,{waitUntil:promise=>pending.push(promise)});
  assert.equal(response.status,200);assert.match(await response.text(),/Open RIG/);assert.equal(pending.length,1);finish(new Response(null,{status:204}));await Promise.all(pending);
  assert.equal(f.calls.filter(call=>call.path==='/api/internal/account-activity').length,1);
 });
