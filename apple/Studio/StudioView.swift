@@ -2,11 +2,31 @@ import SwiftUI
 
 struct StudioView: View {
     @State private var studio = Studio()
+    @State private var account = AccountModel()
+    @State private var showAccount = false
     @State private var slot: Slot?
     @State private var editor: Slot?
     @State private var example: Quality?
     @AppStorage("rig.demo.language") private var language = "nl"
     @Environment(\.dynamicTypeSize) private var textSize
+
+    @Environment(\.scenePhase) private var phase
+
+    private var offered: [Quality] {
+        account.connected ? account.config?.offered ?? [] : Quality.allCases
+    }
+
+    private func selectAvailable() {
+        if !offered.contains(studio.quality), let first = offered.first {
+            studio.configure(quality: first)
+        }
+    }
+
+    private func back() {
+        account.cancelPricing()
+        studio.back()
+        selectAvailable()
+    }
 
     var body: some View {
         GeometryReader { bounds in
@@ -45,6 +65,22 @@ struct StudioView: View {
         .foregroundStyle(Ink.white)
         .tint(Ink.mint)
         .preferredColorScheme(.dark)
+        .onChange(of: account.reference) {
+            if studio.page == .confirm { back() }
+            selectAvailable()
+        }
+        .onChange(of: offered) { selectAvailable() }
+        .onChange(of: phase) { if phase == .active { account.checkExpiry() } }
+        .task(id: account.serverQuote?.expires) {
+            guard let until = account.serverQuote?.expires else { return }
+            try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
+            if !Task.isCancelled { account.checkExpiry() }
+        }
+        .task(id: account.expires) {
+            guard let until = account.expires else { return }
+            try? await Task.sleep(for: .seconds(max(0, until.timeIntervalSinceNow)))
+            if !Task.isCancelled { account.checkExpiry() }
+        }
         .modifier(MediaPicker(studio: studio, slot: $slot))
         .sheet(item: $editor) { choice in
             if let media = choice == .photo ? studio.photo : studio.motion {
@@ -70,6 +106,10 @@ struct StudioView: View {
             #endif
             .foregroundStyle(Ink.white).background(Ink.base).preferredColorScheme(.dark)
         }
+        .sheet(isPresented: $showAccount) {
+            AccountView(account: account)
+                .environment(\.locale, Locale(identifier: language))
+        }
         .environment(\.locale, Locale(identifier: language))
     }
 
@@ -77,7 +117,7 @@ struct StudioView: View {
         VStack(spacing: 13) {
             HStack(spacing: 10) {
                 if studio.page == .choose || studio.page == .confirm {
-                    Button { studio.back() } label: {
+                    Button { back() } label: {
                         Label("Terug", systemImage: "chevron.left").font(.headline)
                             .frame(minHeight: 40).contentShape(.rect)
                     }.buttonStyle(.plain).accessibilityIdentifier("back")
@@ -98,8 +138,22 @@ struct StudioView: View {
                         Text(verbatim: language.uppercased())
                     }.frame(minHeight: 40)
                 }.fixedSize().accessibilityLabel("Taal").accessibilityIdentifier("language")
-                Text("Lokale simulatie")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Ink.mint)
+                Text(LocalizedStringKey(account.connected ? "quote.title" : "Lokale simulatie"))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Ink.quiet)
+                    .lineLimit(2).minimumScaleFactor(0.85)
+                Button {
+                    showAccount = true
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Account", systemImage: account.connected ? "person.crop.circle.fill" : "person.crop.circle")
+                            .font(.subheadline.weight(.semibold)).fixedSize()
+                        Image(systemName: account.connected ? "person.crop.circle.fill" : "person.crop.circle")
+                            .font(.title3)
+                    }
+                    .frame(minWidth: 42, minHeight: 42).contentShape(.rect)
+                }.buttonStyle(.plain).foregroundStyle(Ink.mint)
+                    .accessibilityLabel("Account").accessibilityIdentifier("account")
+                    .disabled(account.stage != nil || studio.page == .processing || studio.page == .result)
             }
             if studio.page != .result && studio.page != .processing {
                 let step = studio.page == .start ? 1 : (studio.page == .choose ? 2 : 3)
@@ -173,11 +227,16 @@ struct StudioView: View {
 
     @ViewBuilder private func choose(_ height: CGFloat) -> some View {
         Text("Waar wil je de beweging?").font(.title.bold()).accessibilityAddTraits(.isHeader)
-        Picker("Plaats", selection: Binding(get: { studio.quality == .swap },
-            set: { studio.configure(quality: $0 ? .swap : studio.photoQuality) })) {
-            Text("Op je foto").tag(false)
-            Text("In de video").tag(true)
-        }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("placement")
+        let photos = offered.filter { $0 != .swap }
+        if let first = photos.first, offered.contains(.swap) {
+            Picker("Plaats", selection: Binding(get: { studio.quality == .swap },
+                set: { studio.configure(quality: $0 ? .swap : (photos.contains(studio.photoQuality) ? studio.photoQuality : first)) })) {
+                Text("Op je foto").tag(false)
+                Text("In de video").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("placement")
+        } else if let only = offered.first {
+            Text(LocalizedStringKey(only == .swap ? "In de video" : "Op je foto")).font(.headline)
+        }
         if studio.quality == .swap {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Vervang de persoon in de video met je foto.").foregroundStyle(Ink.quiet)
@@ -210,7 +269,7 @@ struct StudioView: View {
             }
         }
         if studio.quality == .swap {
-            Text("Kost 2 video's").font(.headline).foregroundStyle(Ink.mint)
+            if account.showsVideoCost(.swap) { Text("Kost 2 video's").font(.headline).foregroundStyle(Ink.mint) }
         } else {
             qualityChoices
         }
@@ -218,12 +277,14 @@ struct StudioView: View {
 
     private var qualityChoices: some View {
         HStack(spacing: 10) {
-            ForEach([Quality.standard, .pro], id: \.self) { quality in
+            ForEach(offered.filter { $0 != .swap }, id: \.self) { quality in
                 let selected = studio.quality == quality
                 Button { studio.configure(quality: quality) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(LocalizedStringKey(quality.rawValue)).font(.headline)
-                        Text(LocalizedStringKey(quality.price)).foregroundStyle(selected ? Ink.mint : Ink.quiet)
+                        if account.showsVideoCost(quality) {
+                            Text(LocalizedStringKey(quality.price)).foregroundStyle(selected ? Ink.mint : Ink.quiet)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -247,7 +308,9 @@ struct StudioView: View {
     }
 
     @ViewBuilder private func confirm(_ height: CGFloat) -> some View {
-        if let quote = studio.quote, let photo = studio.photo {
+        if let input = studio.liveRequest, let photo = studio.photo {
+            UploadReview(studio: studio, account: account, input: input, photo: photo, height: height)
+        } else if let quote = studio.quote, let photo = studio.photo, !account.connected {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Klaar om te testen?").font(.title.bold())
                 HStack {
@@ -299,27 +362,47 @@ struct StudioView: View {
     private var label: String {
         switch studio.page {
         case .start: return "Verder"
-        case .choose: return "Bekijk de prijs"
+        case .choose: return account.connected ? "Verder" : "Bekijk de prijs"
         case .confirm: return "Start simulatie"
         case .processing: return "Annuleer"
         case .result: return "Nog eentje"
         }
     }
 
+    private var block: String? {
+        if account.issue == .expired { return "quote.login" }
+        guard account.connected else { return nil }
+        if account.frozen { return PricingIssue.frozen.key }
+        if offered.isEmpty || (studio.page == .choose && !offered.contains(studio.quality)) {
+            return PricingIssue.unavailable.key
+        }
+        return nil
+    }
+
     private var footer: some View {
         VStack(spacing: 12) {
-            if let message = studio.message ?? studio.photoIssue ?? (studio.page == .choose ? studio.swapIssue : nil) {
-                Label(LocalizedStringKey(message), systemImage: "exclamationmark.triangle")
-                    .font(.subheadline).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            } else if studio.page != .processing {
-                Text("Geen upload, generatie of kosten.").font(.footnote).foregroundStyle(Ink.quiet)
+            if studio.page == .confirm, studio.liveRequest != nil {
+                QuoteActions(studio: studio, account: account, back: back)
+            } else {
+                if let message = block ?? studio.message ?? studio.photoIssue ?? (studio.page == .choose ? studio.swapIssue : nil) {
+                    Label(LocalizedStringKey(message), systemImage: "exclamationmark.triangle")
+                        .font(.subheadline).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                } else if studio.page != .processing {
+                    Text(LocalizedStringKey(account.connected ? "quote.notice" : "Geen upload, generatie of kosten."))
+                        .font(.footnote).foregroundStyle(Ink.quiet)
+                }
+                Button(LocalizedStringKey(label)) {
+                    if studio.page == .processing { back() }
+                    else if account.connected && studio.page == .choose { studio.reviewForUpload() }
+                    else if !account.connected || studio.page == .start {
+                        studio.advance()
+                        selectAvailable()
+                    }
+                }
+                .buttonStyle(ActionStyle())
+                .disabled(account.busy || block != nil || (studio.page != .processing && !studio.canContinue))
+                .accessibilityIdentifier("primaryAction")
             }
-            Button(LocalizedStringKey(label)) {
-                if studio.page == .processing { studio.back() } else { studio.advance() }
-            }
-            .buttonStyle(ActionStyle())
-            .disabled(studio.page != .processing && !studio.canContinue)
-            .accessibilityIdentifier("primaryAction")
         }.padding(.vertical, 14)
     }
 }

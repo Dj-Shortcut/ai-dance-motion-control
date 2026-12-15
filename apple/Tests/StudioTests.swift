@@ -3,6 +3,31 @@ import XCTest
 @testable import RIGStudio
 
 final class StudioTests: XCTestCase {
+    @MainActor
+    func testCropMustStillHave340PixelsAfterTheUprightDecodeLimit() async throws {
+        let (photo, video) = try await Reader.samples()
+        let studio = Studio()
+        await studio.choose(.motion) { video }
+        for size in [CGSize(width: 8064, height: 6048), CGSize(width: 6048, height: 8064)] {
+            await studio.choose(.photo) {
+                Media(file: photo.file, preview: photo.preview, seconds: 0, isSample: false, size: size, fps: 0)
+            }
+            // Enough pixels in the source, only 328 × 246 after decoding.
+            studio.crop(CGRect(x: 0, y: 0, width: 0.08, height: 0.08), for: .photo)
+            XCTAssertNotNil(studio.photoIssue)
+            XCTAssertFalse(studio.canContinue)
+            studio.crop(CGRect(x: 0, y: 0, width: 0.12, height: 0.12), for: .photo)
+            XCTAssertNil(studio.photoIssue)
+            XCTAssertTrue(studio.canContinue)
+        }
+        let square = CGSize(width: 8192, height: 8192)
+        for side in [339, 340] {
+            let fraction = CGFloat(side) / 4096
+            let crop = CGRect(x: 0, y: 0, width: fraction, height: fraction)
+            XCTAssertEqual(QuoteMedia.acceptsPhotoCrop(crop, source: square), side == 340)
+        }
+    }
+
     func testBundledMediaAndSelectedRangeArePlayable() async throws {
         let (photo, motion) = try await Reader.samples()
         XCTAssertEqual(photo.file.url, Bundle.main.url(forResource: "Portret", withExtension: "jpg"))

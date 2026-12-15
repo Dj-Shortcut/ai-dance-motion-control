@@ -1,0 +1,5 @@
+// Only for a separately provisioned RIGStudio app build. Keep sign-in manual.
+CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*] = Signing/RIGiOSDomains.entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Signing/RIGMacDomains.entitlements
+// Local Release normally suppresses the base entitlements on macOS.
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=macosx*] = YES
