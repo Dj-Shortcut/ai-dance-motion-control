@@ -104,7 +104,9 @@ enum Reader {
                   let w = attrs[kCGImagePropertyPixelWidth] as? Int, let h = attrs[kCGImagePropertyPixelHeight] as? Int,
                   min(w,h) >= 340, let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
             else { throw StudioError.photo }
-            return Media(file: file, preview: image, seconds: 0, isSample: sample, size: CGSize(width: w, height: h), fps: 0)
+            let rotated = (5...8).contains(attrs[kCGImagePropertyOrientation] as? Int ?? 1)
+            return Media(file: file, preview: image, seconds: 0, isSample: sample,
+                         size: rotated ? CGSize(width: h, height: w) : CGSize(width: w, height: h), fps: 0)
         }
         do {
             // Reject playlists or an HTML response renamed to .mp4 before AVFoundation opens it.
@@ -114,9 +116,10 @@ enum Reader {
                   ["ftyp", "moov", "mdat", "wide", "free"].contains(String(decoding: header[4..<8], as: UTF8.self))
             else { throw StudioError.movie }
             let asset = AVURLAsset(url: file.url)
-            let duration = try await asset.load(.duration).seconds
-            guard duration.isFinite, try await asset.load(.isPlayable),
+            guard try await asset.load(.isPlayable),
                   let track = try await asset.loadTracks(withMediaType: .video).first else { throw StudioError.movie }
+            let window = try await videoWindow(in: asset, track: track)
+            let duration = window.duration.seconds
             guard duration >= 3 else { throw StudioError.short }
             let size = try await track.load(.naturalSize)
             let rect = try await CGRect(origin: .zero, size: size).applying(track.load(.preferredTransform)).standardized
@@ -124,10 +127,31 @@ enum Reader {
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 720, height: 900)
-            let (poster, _) = try await generator.image(at: CMTime(seconds: 0.3, preferredTimescale: 600))
+            let (poster, _) = try await generator.image(at: window.start + CMTime(value: 3, timescale: 10))
             return Media(file: file, preview: poster, seconds: duration, isSample: sample, size: rect.size, fps: try await track.load(.nominalFrameRate))
         } catch let error as StudioError { throw error }
         catch { throw StudioError.movie }
+    }
+
+    // The timeline starts at the first picture. A MOV edit list may include
+    // empty time before or after it, even inside the video track's timeRange.
+    static func videoWindow(in asset: AVAsset, track: AVAssetTrack) async throws -> CMTimeRange {
+        let movie = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
+        let bounds = try await track.load(.timeRange)
+        var window = CMTimeRangeGetIntersection(movie, otherRange: bounds)
+        let segments = try await track.load(.segments)
+        if !segments.isEmpty {
+            guard let first = segments.firstIndex(where: { !$0.isEmpty }),
+                  let last = segments.lastIndex(where: { !$0.isEmpty }),
+                  !segments[first...last].contains(where: { $0.isEmpty })
+            else { throw StudioError.movie }
+            let pictures = CMTimeRange(start: segments[first].timeMapping.target.start,
+                                       end: segments[last].timeMapping.target.end)
+            window = CMTimeRangeGetIntersection(window, otherRange: pictures)
+        }
+        guard window.isValid, !window.isEmpty, window.start.isNumeric, window.duration.isNumeric
+        else { throw StudioError.movie }
+        return window
     }
 }
 
@@ -162,10 +186,13 @@ struct Clip: Equatable {
 
     // A real, seekable local edit list. The player cannot reveal frames outside the selection.
     func asset() async throws -> AVComposition {
-        guard url.isFileURL else { throw StudioError.movie }
+        guard url.isFileURL, start.isFinite, start >= 0, length > 0 else { throw StudioError.movie }
         let source = AVURLAsset(url: url)
-        let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
+        guard let video = try await source.loadTracks(withMediaType: .video).first else { throw StudioError.movie }
+        let window = try await Reader.videoWindow(in: source, track: video)
+        let range = CMTimeRange(start: window.start + CMTime(seconds: start, preferredTimescale: 600),
                                 duration: CMTime(value: Int64(length), timescale: 1))
+        guard CMTimeRangeContainsTimeRange(window, otherRange: range) else { throw StudioError.movie }
         let edit = AVMutableComposition()
         for kind in [AVMediaType.video, .audio] {
             guard let track = try await source.loadTracks(withMediaType: kind).first else {
