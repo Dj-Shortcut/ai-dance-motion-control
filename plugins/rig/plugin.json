@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "rig",
-  "version": "0.3.0",
-  "description": "Prepare a RIG video brief, find the right studio for your account, and follow your video after you confirm its price.",
+  "version": "0.4.0",
+  "description": "Check available RIG products for one photo and one video, open Studio and follow an existing video.",
   "homepage": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site",
   "repository": "https://github.com/Dj-Shortcut/ai-dance-motion-control",
   "license": "MIT",

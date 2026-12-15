@@ -176,26 +176,30 @@ test('share query processing stays bounded while ordinary tracking links remain 
  assert.equal((await app.fetch(request('/?fbclid=shared',{method:'POST',body:'{}'}),env)).status,404);
  assert.equal(calls.length,0);
 });
-test('legacy MCP keeps its configured generation tools while the directory view is read-only',async()=>{
+test('ChatGPT advertises fixed Studio products, keeps private invitations and isolates the read-only directory',async()=>{
  const {app,calls}=fixture();
  const directory='/mcp?profile=chatgpt-directory';
  const fetchRpc=(path,method,params={})=>app.fetch(request(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env);
  const rpc=async(method,params={})=>(await fetchRpc(directory,method,params)).json();
- const legacy=await(await fetchRpc('/mcp','tools/list')).json();
- for(const name of ['rig_prepare_files','rig_create_quote','rig_activate_invitation','rig_confirm_generation']){
-  assert.ok(legacy.result.tools.some(tool=>tool.name===name),name);
+ const privateTools=(await(await fetchRpc('/mcp','tools/list')).json()).result.tools;
+ assert.deepEqual(privateTools.map(t=>t.name).sort(),['rig_activate_invitation','rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
+ assert.ok(privateTools.find(tool=>tool.name==='rig_get_account').outputSchema.required.includes('userId'));
+ assert.equal(privateTools.find(tool=>tool.name==='rig_get_account')._meta,undefined);
+ assert.deepEqual((await(await fetchRpc('/mcp','resources/list')).json()).result.resources,[]);
+ for(const name of ['rig_prepare_files','rig_create_quote','rig_confirm_generation']){
+  assert.equal((await(await fetchRpc('/mcp','tools/call',{name,arguments:{}})).json()).error.code,-32602);
  }
- assert.equal(legacy.result.tools.find(tool=>tool.name==='rig_get_generation').outputSchema.properties.failureCode,undefined);
- assert.ok(legacy.result.tools.find(tool=>tool.name==='rig_get_account').outputSchema.required.includes('userId'));
- assert.equal(legacy.result.tools.find(tool=>tool.name==='rig_get_account')._meta,undefined);
- assert.ok(legacy.result.tools.find(tool=>tool.name==='rig_create_quote').inputSchema.properties.quality.enum.includes('edit-standard'));
- assert.equal((await(await fetchRpc('/mcp','resources/list')).json()).result.resources.length,1);
  for(const extra of ['?profile=mistyped','?profile=chatgpt-directory&profile=chatgpt-directory','?profile=chatgpt-directory&x=y','?profile=chatgpt%2Ddirectory']){
   assert.equal((await fetchRpc('/mcp'+extra,'tools/list')).status,404);
  }
  const listing=await rpc('tools/list');
  assert.deepEqual(listing.result.tools.map(t=>t.name).sort(),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
  assert.ok(listing.result.tools.every(tool=>tool.annotations.readOnlyHint));
+ for(const tools of [privateTools,listing.result.tools]){
+  const cap=tools.find(t=>t.name==='rig_get_capabilities');
+  assert.deepEqual(cap.outputSchema.properties.workflows.items.properties.id.enum,['photo-standard','photo-pro','video-swap']);
+  assert.doesNotMatch(JSON.stringify(tools),/edit-standard|motion_control|orchestra_edit|"pro"|"standard"/);
+ }
  for(const tool of listing.result.tools)assert.deepEqual(tool._meta,{securitySchemes:[{type:'oauth2',scopes:['resource.invoke']}]});
  assert.ok(listing.result.tools.find(tool=>tool.name==='rig_get_generation').outputSchema.properties.failureCode);
 
@@ -205,6 +209,66 @@ test('legacy MCP keeps its configured generation tools while the directory view 
   assert.equal((await rpc('tools/call',{name,arguments:{}})).error.code,-32602);
  }
  assert.equal((await rpc('tools/call',{name:'rig_open_studio',arguments:{}})).result.isError,true);
+ assert.equal(calls.length,0);
+});
+
+const applePath='/.well-known/apple-app-site-association';
+const testAppleApps=['A1B2C3D4E5.example.studio.ios','A1B2C3D4E5.example.studio.mac'];
+const appleEnv={RIG_SITES_PRODUCER_ORIGIN:origin,RIG_APPLE_WEBCREDENTIALS_APPS:JSON.stringify(testAppleApps)};
+
+test('Apple association is anonymous, identical with an identity and independent of secrets or backend access',async()=>{
+ const {app,calls}=fixture();
+ const anonymous=await app.fetch(request(applePath),appleEnv);
+ assert.equal(anonymous.status,200);
+ assert.equal(anonymous.headers.get('content-type'),'application/json');
+ assert.equal(anonymous.headers.get('cache-control'),'public, max-age=300');
+ assert.equal(anonymous.headers.get('x-content-type-options'),'nosniff');
+ for(const name of ['location','set-cookie','www-authenticate','authorization'])assert.equal(anonymous.headers.get(name),null);
+ const document=await anonymous.text();
+ assert.deepEqual(JSON.parse(document),{webcredentials:{apps:testAppleApps}});
+ const head=await app.fetch(request(applePath,{method:'HEAD'}),appleEnv);
+ assert.equal(head.status,200);assert.equal(head.body,null);assert.deepEqual([...head.headers],[...anonymous.headers]);
+ const headers={...identity,cookie:'private=fixture',authorization:'Bearer fixture','oai-authenticated-user-email':'test@example.invalid'};
+ const signedIn=await app.fetch(request(applePath,{headers}),{...env,...appleEnv,RIG_OPENAI_APPS_CHALLENGE:'other-proof'});
+ assert.equal(signedIn.status,200);assert.deepEqual([...signedIn.headers],[...anonymous.headers]);assert.equal(await signedIn.text(),document);
+ assert.equal(calls.length,0);
+});
+
+test('Apple association is off without an exact explicit list and fails closed on any invalid member',async()=>{
+ const {app,calls}=fixture(),first=testAppleApps[0];
+ const invalid=[undefined,'','not json','[]','null',testAppleApps,JSON.stringify(first),JSON.stringify({apps:testAppleApps}),
+  ...[first,null,42,{},[first],'*','A1B2C3D4E5.example.*','ABC.example.studio','a1b2c3d4e5.example.studio',
+   'A1B2C3D4E5..studio','A1B2C3D4E5.example.stu_dio',first+'\n',first+'/path',first+'?data=1',' '+first,
+   'A1B2C3D4E5.example.'+'x'.repeat(256)].map(value=>JSON.stringify([first,value]))];
+ for(const value of invalid){
+  const response=await app.fetch(request(applePath),{...env,RIG_APPLE_WEBCREDENTIALS_APPS:value});
+  assert.equal(response.status,404);assert.equal(response.body,null);assert.equal(response.headers.get('cache-control'),'no-store');
+ }
+ const off=await app.fetch(request(applePath,{method:'HEAD'}),env);
+ assert.equal(off.status,404);assert.equal(off.body,null);
+ const single=await app.fetch(request(applePath),{...env,RIG_APPLE_WEBCREDENTIALS_APPS:JSON.stringify([first])});
+ assert.deepEqual(await single.json(),{webcredentials:{apps:[first]}});
+ assert.equal(calls.length,0);
+});
+
+test('Apple association accepts only the callback site and exact public GET or HEAD path',async()=>{
+ const {app,calls}=fixture(),preview='https://preview.example.invalid';
+ for(const method of ['POST','PUT','PATCH','DELETE','OPTIONS'])assert.equal((await app.fetch(request(applePath,{method}),appleEnv)).status,404);
+ for(const suffix of ['?','?apps=other','#fragment','/','.json'])assert.equal((await app.fetch(request(applePath+suffix),appleEnv)).status,404);
+ assert.equal((await app.fetch(request('/apple-app-site-association'),appleEnv)).status,404);
+ assert.equal((await app.fetch(new Request(preview+applePath),appleEnv)).status,403);
+ assert.equal((await app.fetch(new Request(preview+applePath),{...appleEnv,RIG_SITES_PRODUCER_ORIGIN:preview})).status,404);
+ assert.equal(calls.length,0);
+});
+
+test('Apple association leaves Android, plugin verification, Studio and account guards unchanged',async()=>{
+ const {app,calls}=fixture();
+ const baseline={...env,RIG_NATIVE_ANDROID_SIGNING_SHA256:Array(32).fill('AB').join(':'),RIG_OPENAI_APPS_CHALLENGE:'separate-proof'};
+ for(const path of ['/.well-known/assetlinks.json','/android/manifest.webmanifest','/.well-known/openai-apps-challenge','/','/api/session','/native/signin']){
+  const expected=await app.fetch(request(path),baseline),actual=await app.fetch(request(path),{...baseline,...appleEnv});
+  assert.equal(actual.status,expected.status,path);assert.deepEqual([...actual.headers],[...expected.headers],path);
+  assert.equal(await actual.text(),await expected.text(),path);
+ }
  assert.equal(calls.length,0);
 });
 
@@ -281,4 +345,50 @@ test('studio HTML renders fixed share metadata before login and never reflects t
   assert.doesNotMatch(output,/untrusted-marker|attacker\.invalid|preview\.rig\.invalid/);assert.equal(response.headers.get('cache-control'),'no-store');assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  }
  assert.equal(calls.length,0);
+});
+
+test('both ChatGPT profiles use the signed Studio configuration and display only enabled fixed products',async()=>{
+ const fixedProducts={'photo-standard':{maxDurationSeconds:9,currency:'EUR',priceCents:250},'photo-pro':{maxDurationSeconds:10,currency:'EUR',priceCents:500},'video-swap':{maxDurationSeconds:10,currency:'EUR',priceCents:500}};
+ const config={enabled:true,mode:'live',funding:'credits',currency:'EUR',qualities:['standard','pro','edit-standard',...Object.keys(fixedProducts)],fixedProducts};
+ for(const path of ['/mcp','/mcp?profile=chatgpt-directory']){
+  let value=config,status=200;
+  const calls=[];
+  const app=createRigSitesApp({uiFiles:{},fetchImpl:async req=>{
+   const url=new URL(req.url);
+   assert.equal(req.method,'GET');assert.equal(url.origin,bridge);
+   calls.push(url.pathname+url.search);
+   if(url.pathname==='/api/session')return Response.json({userId:owner,currency:'EUR',balanceCents:500,frozen:false});
+   if(url.search==='?referencePair=1'&&status!==200)return Response.json({}, {status});
+   assert.equal(url.pathname,'/api/video-config');
+   return Response.json(value);
+  }});
+  const read=async()=>{
+   calls.length=0;
+   const response=await app.fetch(request(path,{method:'POST',headers:{...identity,'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'rig_get_capabilities',arguments:{}}})}),env);
+   const {result}=await response.json();
+   assert.deepEqual(calls,['/api/session','/api/video-config?referencePair=1',...([400,404].includes(status)?['/api/video-config?promptEdit=1']:[])]);
+   return result;
+  };
+  const full=await read();
+  assert.deepEqual(full.structuredContent.workflows.map(w=>[w.id,w.minDurationSeconds,w.maxDurationSeconds,w.costVideos]),[['photo-standard',3,9,1],['photo-pro',3,10,2],['video-swap',3,10,2]]);
+  assert.equal(full.structuredContent.videoEnabled,true);
+  assert.equal(full.structuredContent.directFilePreparation,false);
+  assert.equal(full.structuredContent.explicitPriceConfirmation,false);
+  assert.match(full.content[0].text,/Op je foto/);assert.match(full.content[0].text,/In de video/);
+  assert.doesNotMatch(JSON.stringify(full),/€|EUR|priceCents|fal-ai|edit-standard/);
+  status=404;value={...config,qualities:['standard','video-swap']};
+  assert.deepEqual((await read()).structuredContent.workflows.map(w=>w.id),['video-swap']);
+  status=400;value={...config,funding:'owner-provider',providerCurrency:'USD',fixedProducts:{'photo-pro':{maxDurationSeconds:10}}};
+  const own=await read();
+  assert.deepEqual(own.structuredContent.workflows.map(w=>w.id),['photo-pro']);
+  assert.doesNotMatch(JSON.stringify(own),/costVideos|priceCents|€|EUR/);
+  status=403;assert.equal((await read()).isError,true);
+  status=200;
+  for(const unavailable of [{enabled:false},{...config,invitationLimits:{remainingAttempts:1}},{...config,qualities:['pro','standard']},{...config,fixedProducts:undefined},
+   {...config,fixedProducts:{'photo-standard':{...fixedProducts['photo-standard'],priceCents:500},'video-swap':{...fixedProducts['video-swap'],maxDurationSeconds:30}}}]){
+   value=unavailable;const result=await read();
+   assert.equal(result.structuredContent.videoEnabled,false);
+   assert.deepEqual(result.structuredContent.workflows,[]);
+  }
+ }
 });

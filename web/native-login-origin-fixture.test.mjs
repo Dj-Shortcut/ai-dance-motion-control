@@ -9,7 +9,8 @@ function consentForm(html){
  try{
   const form=dom.window.document.querySelector('form[action="/native/authorize"]');assert.ok(form,'the real app-link consent form must be visible');assert.equal(form.method,'post');
   const values=new URLSearchParams([...form.querySelectorAll('input')].map(input=>{assert.equal(input.type,'hidden');return[input.name,input.value]}));
-  assert.deepEqual([...values.keys()],['flow','challenge','state']);assert.equal(values.get('flow'),'app-link-v1');assert.match(values.get('challenge'),/^[A-Za-z0-9_-]{43}$/);assert.match(values.get('state'),/^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual([...values.keys()],['flow','challenge','state','consent']);assert.equal(values.get('flow'),'app-link-v1');assert.match(values.get('challenge'),/^[A-Za-z0-9_-]{43}$/);assert.match(values.get('state'),/^[A-Za-z0-9_-]{43}$/);
+  assert.match(values.get('consent'),/^\d{13}\.[a-f0-9]{64}$/);
   assert.equal(form.querySelector('button[type="submit"]').textContent,'Doorgaan op je telefoon');
   assert.equal(dom.window.document.querySelector('.account-reference')?.textContent,'RIG-11111111-1111-4111-8111-111111111111');
   assert.doesNotMatch(html,/Update de RIG-app|review-signin"><summary/);
@@ -17,6 +18,7 @@ function consentForm(html){
  }finally{dom.window.close();}
 }
 test('local browser fixture returns actual app-link-v1 consent with identical CSP and only the referrer header changed',async t=>{
+ const now=Date.now();t.mock.method(Date,'now',()=>now);
  const external=t.mock.method(globalThis,'fetch',()=>{throw Error('External services forbidden')});
  const broken=await nativeOriginFixtureResponse(new Request(origin+'/broken'),{origin});
  const fixed=await nativeOriginFixtureResponse(new Request(origin+'/fixed'),{origin});

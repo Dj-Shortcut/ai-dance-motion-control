@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {handleNativeSiteLogin} from './native-sites-login.mjs';
 import {nativePkceChallenge} from './native-auth.mjs';
 const code='c'.repeat(43),state='s'.repeat(43),userId='u-11111111-1111-4111-8111-111111111111';
+const fixtureEnv={RIG_SITES_BRIDGE_KEY:'a'.repeat(64)};
 const readBytes=async(stream,max)=>{const bytes=new Uint8Array(await new Response(stream).arrayBuffer());if(bytes.length>max)throw Error('body too large');return bytes;};
 const context=async()=>({userId,session:{userId,mode:'live'},request:async(path,options)=>{
  const body=JSON.parse(options?.body??'null');
@@ -19,13 +20,13 @@ export async function nativeOriginFixtureResponse(req,{origin,observations=[]}={
  const url=new URL(req.url);if(url.origin!==origin)return new Response(null,{status:403});
  if(req.method==='GET'&&['/broken','/fixed'].includes(url.pathname)){
   const query='?'+new URLSearchParams({flow:'app-link-v1',challenge:await nativePkceChallenge('v'.repeat(43)),state});
-  const response=await handleNativeSiteLogin(new Request(origin+'/native/signin'+query),{}, {context,readBytes,fetchImpl:reviewProvider});
+  const response=await handleNativeSiteLogin(new Request(origin+'/native/signin'+query),fixtureEnv,{context,readBytes,fetchImpl:reviewProvider});
   const headers=new Headers(response.headers);headers.set('referrer-policy',url.pathname==='/broken'?'no-referrer':'same-origin');
   return new Response(response.body,{status:response.status,headers});
  }
  if(req.method==='GET'&&url.pathname==='/observations')return Response.json({observations},{headers:{'cache-control':'no-store'}});
  if(req.method==='POST'&&url.pathname==='/native/authorize'){
-  const response=await handleNativeSiteLogin(req,{}, {context,readBytes,fetchImpl:reviewProvider});
+  const response=await handleNativeSiteLogin(req,fixtureEnv,{context,readBytes,fetchImpl:reviewProvider});
   // Never record form fields, challenge, state, code, cookies or identity.
   observations.push({origin:req.headers.get('origin'),secFetchSite:req.headers.get('sec-fetch-site'),status:response.status});
   if(observations.length>20)observations.shift();

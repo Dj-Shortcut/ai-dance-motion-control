@@ -1,12 +1,12 @@
 import {PUBLIC_BRAND_ASSETS,publicBrandResponse} from './public-brand-assets.mjs';
 import ui from './rig-sites-ui-bundle.mjs';
 import {createRigMcp,DIRECTORY_MCP_QUERY} from './rig-mcp.mjs';
-import {createChatgptFilePreparer} from './rig-chatgpt-files.mjs';
 import {commerceDocument} from './commerce-documents.mjs';
 import {CLEANUP_STATIC_ASSETS,OCR_WORKER_POLICY} from './cleanup-static-assets.mjs';
 import {FACE_STATIC_ASSETS,faceStaticResponse} from './face-static-assets.mjs';
 import {handleFilterCatalogRequest} from './filter-catalog-proxy.mjs';
 import {handleNativeSiteLogin,preferredLanguage} from './native-sites-login.mjs';
+import {NATIVE_CALLBACK} from './native-auth.mjs';
 import {handleConnectorSiteLogin} from './connector-sites-login.mjs';
 import {connectorPolicy,socialPolicy} from './social-policy.mjs';
 import {enabledSocialProviders,handleSocialLogin} from './social-login.mjs';
@@ -30,6 +30,23 @@ function accountProfile(req){
  const address=req.headers.get('oai-authenticated-user-email')?.trim();
  if(address&&address.length<=254&&!forbidden.test(address)&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address))email=address;
  return {displayName,email};
+}
+// Public application identifiers from the signed Apple builds, supplied as
+// a JSON array in Sites. Never derive them from a request or a sign-in client ID.
+const appleAssociationPath='/.well-known/apple-app-site-association';
+function appleAssociation(req,env){
+ const disabled=()=>new Response(null,{status:404,headers:{'cache-control':'no-store'}});
+ if(!['GET','HEAD'].includes(req.method)||req.url!==new URL(NATIVE_CALLBACK).origin+appleAssociationPath)return disabled();
+ const configured=env.RIG_APPLE_WEBCREDENTIALS_APPS;
+ if(typeof configured!=='string'||configured.length>4096)return disabled();
+ let apps;
+ try{apps=JSON.parse(configured)}catch{return disabled()}
+ const valid=id=>typeof id==='string'&&id.length<=255&&/^[A-Z0-9]{10}\.[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$/.test(id);
+ if(!Array.isArray(apps)||!apps.length||!apps.every(valid)||new Set(apps).size!==apps.length)return disabled();
+ return new Response(req.method==='HEAD'?null:JSON.stringify({webcredentials:{apps}}),{headers:{
+  'content-type':'application/json','cache-control':'public, max-age=300',
+  'x-content-type-options':'nosniff','referrer-policy':'no-referrer'
+ }});
 }
 function androidPublicDocument(path,env){
  if(path==='/android/manifest.webmanifest')return {type:'application/manifest+json',body:{id:'/android/',name:'RIG',short_name:'RIG',lang:'nl',start_url:'/android/',scope:'/android/',display:'standalone',background_color:'#111416',theme_color:'#111416',icons:[{src:'/favicon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]}};
@@ -102,7 +119,7 @@ function publicPluginListing(listings){
 // This Worker is deployed only through Sites. Its authenticated identity
 // header is supplied by Sites dispatch; the public Cloudflare relay accepts
 // only the HMAC signed requests constructed here, never this plain header.
-export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=createChatgptFilePreparer({fetchImpl}),verifiedPluginListings=verifiedRigPluginListings,socialProviderTransport}={}){
+export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,verifiedPluginListings=verifiedRigPluginListings,socialProviderTransport}={}){
  const pluginListing=publicPluginListing(verifiedPluginListings);
  async function socialStore(env,action,data,ctx){
   if(env.RIG_PRODUCTION_PAYMENTS_ENABLED!=='yes')throw Error('Live session service unavailable');
@@ -180,6 +197,7 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
  return {async fetch(req,env,execution){
   let url;try{url=new URL(req.url)}catch{return reject()}
   if(url.origin!==env.RIG_SITES_PRODUCER_ORIGIN)return reject();
+  if(url.pathname===appleAssociationPath)return appleAssociation(req,env);
   if(url.pathname==='/.well-known/openai-apps-challenge'){
    const token=env.RIG_OPENAI_APPS_CHALLENGE;
    if(!['GET','HEAD'].includes(req.method)||url.search||typeof token!=='string'||token.length===0||token.length>512||/[^!-~]/.test(token))return reject(404);
@@ -231,14 +249,9 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,prepareFiles=creat
   if(url.pathname==='/mcp'){
    const studioOnly=url.search===DIRECTORY_MCP_QUERY;
    if(url.search&&!studioOnly)return reject(404);
+   // Both ChatGPT profiles use Studio for the file checks and explicit confirmation.
    const handler=createRigMcp({authenticate:r=>context(r,env,{allowSocial:false}),appOrigin:url.origin,studioOnly,
-    qualities:env.RIG_EDIT_ENABLED==='yes'?['standard','pro','edit-standard']:['standard','pro'],
-    workflows:[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false},...(env.RIG_EDIT_ENABLED==='yes'?[{id:'orchestra_edit',maxDurationSeconds:15,animalSingingVerified:false}]:[])],
-    ...(studioOnly?{}:{
-     prepareFiles,
-     issueApproval:async(ctx,quote)=>readJson(await ctx.request('/api/chatgpt/quote-approvals',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({quoteId:quote.quoteId})})),
-     consumeApproval:async(ctx,value)=>readJson(await ctx.request('/api/chatgpt/quote-approvals/consume',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(value)}))
-    })});
+    studioProducts:true,instructions:'Read rig_get_capabilities for the current account before recommending a product. Use only returned workflows. The customer selects one photo and one video, checks the cost and confirms in RIG Studio. Never submit media or start a job from chat.'});
    try{return await handler(req)}catch{return json({error:'RIG is tijdelijk niet beschikbaar.'},503)}
   }
   if(url.pathname.startsWith('/api/')){
