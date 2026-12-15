@@ -95,3 +95,11 @@ test('the panel shows the offer, uploads both files with bound tickets, and only
  assert.deepEqual(p.links,[SITE+'/#rig-claude-quote='+QUOTE]);
  p.w.close();
 });
+
+test('Claude quotes use the same fixed products, prices and photo instruction as RIG Studio',async()=>{
+ const {CLAUDE_PHOTO_PROMPT,CLAUDE_VIDEO_PRODUCTS}=await import('./claude-video.mjs');
+ const {FIXED_PRODUCTS}=await import('./fixed-products.mjs');
+ const app=await readFile(new URL('./frontend/multiuser/app.js',import.meta.url),'utf8');
+ assert.ok(app.includes(`PHOTO_PROMPT='${CLAUDE_PHOTO_PROMPT}'`),'Studio and Claude send the same photo instruction');
+ assert.deepEqual(CLAUDE_VIDEO_PRODUCTS.map(id=>[id,FIXED_PRODUCTS[id].priceCents,FIXED_PRODUCTS[id].maxSeconds]),[['photo-standard',250,9],['photo-pro',500,10]]);
+});
