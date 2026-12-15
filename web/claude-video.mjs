@@ -207,8 +207,10 @@ export async function handleClaudeUpload(req,env,{db,dispatch,now=Date.now()}){
  let data=null;try{data=await res.json();}catch{}
  if(res.status===201&&data?.status==='ready'&&UUID.test(data.id||'')&&data.kind===row.kind)
   return uploadReply({id:data.id,kind:data.kind,...(row.kind==='video'&&Number.isFinite(data.durationSeconds)?{durationSeconds:data.durationSeconds}:{})},201);
+ // RIG's own refusal (no credit yet, credit under review, upload limits) is
+ // shown as is, so the panel never hides why the file was not prepared.
+ if([400,402,403,429].includes(res.status)&&typeof data?.error==='string'&&data.error.length<=300)return uploadReply({error:data.error},res.status);
  if(res.status===429)return uploadReply({error:'Er zijn te veel uploads. Probeer later opnieuw.'},429);
- if(res.status===400&&typeof data?.error==='string'&&data.error.length<=300)return uploadReply({error:data.error},400);
  return uploadReply({error:'Het bestand kon niet worden voorbereid. Probeer opnieuw.'},res.status>=500?503:400);
 }
 export const claudeVideoTesting={ID,familyLive};
