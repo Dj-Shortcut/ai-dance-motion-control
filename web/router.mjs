@@ -1,7 +1,7 @@
 import {videoDraftPath} from './video-drafts.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
 import { handlePaymentRoute } from './payment.mjs';
-import { createGenerationHandler } from './generation.mjs';
+import { createGenerationHandler,GENERATION_QUOTE_READ } from './generation.mjs';
 import {hasAssetWriteLimit} from './assets.mjs';
 
 const hdr = {
@@ -31,7 +31,7 @@ function endpoint(path) {
   if (['/api/payments/packages','/api/payments/balance','/api/payments/create','/api/payments/orders'].includes(path) || /^\/api\/payments\/orders\/[A-Za-z0-9_-]{12,80}(?:\/reconcile)?$/.test(path)) return 'payment';
   if (path === '/api/assets') return 'asset';
   if (videoDraftPath(path,'GET')||videoDraftPath(path,'POST')) return 'generation';
-  if (path === '/api/generation-quotes' || path === '/api/generations' || path === '/api/generations/recent' || /^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(path) || /^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path)) return 'generation';
+  if (path === '/api/generation-quotes' || GENERATION_QUOTE_READ.test(path) || path === '/api/generations' || path === '/api/generations/recent' || /^\/api\/generation-intents\/[A-Za-z0-9_-]{1,100}\/reconcile$/.test(path) || /^\/api\/generations\/[A-Za-z0-9_-]{1,100}(?:\/video)?$/.test(path)) return 'generation';
   return null;
 }
 function validUser(value) { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value); }

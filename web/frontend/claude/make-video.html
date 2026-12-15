@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RIG-video maken</title>
+<style>
+:root{color-scheme:light dark;--bg:#ffffff;--fg:#16191b;--muted:#5d666b;--line:#d9dee1;--accent:#0f7a52;--accent-fg:#ffffff;--warn:#a03a12;--soft:#f3f6f5}
+@media (prefers-color-scheme:dark){:root{--bg:#16191b;--fg:#eef2f0;--muted:#a3adb2;--line:#33393c;--accent:#8fe3b8;--accent-fg:#0d1311;--warn:#ffb08a;--soft:#1f2427}}
+:root[data-theme=light]{--bg:#ffffff;--fg:#16191b;--muted:#5d666b;--line:#d9dee1;--accent:#0f7a52;--accent-fg:#ffffff;--warn:#a03a12;--soft:#f3f6f5}
+:root[data-theme=dark]{--bg:#16191b;--fg:#eef2f0;--muted:#a3adb2;--line:#33393c;--accent:#8fe3b8;--accent-fg:#0d1311;--warn:#ffb08a;--soft:#1f2427}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:560px}
+h1{font-size:17px;margin:0}
+p{margin:0}
+.muted{color:var(--muted);font-size:13px}
+.products{display:grid;gap:8px}
+.product{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.product:has(input:checked){border-color:var(--accent);background:var(--soft)}
+.product span{flex:1;min-width:0}
+.product small{color:var(--muted);white-space:nowrap}
+.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.pick{min-width:0;display:grid;gap:6px;justify-items:start;padding:10px;border:1px dashed var(--line);border-radius:10px;min-height:120px;align-content:start}
+.pick img,.pick video{width:100%;max-height:160px;object-fit:contain;border-radius:8px;background:#000}
+.pick input{width:100%;font-size:13px}
+.clip{display:grid;gap:8px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+label.check{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+input[type=range]{flex:1;min-width:140px}
+button{font:inherit;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--fg);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
+button:disabled{opacity:.5;cursor:not-allowed}
+.quote{display:grid;gap:8px;padding:12px;border:1px solid var(--accent);border-radius:10px}
+.quote strong{font-size:16px}
+.status{min-height:1.4em;font-size:13px}
+.status.error{color:var(--warn)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app" aria-busy="true">
+<h1>Maak een RIG-video</h1>
+<p id="intro" class="muted">Even RIG openen…</p>
+<section id="form" hidden>
+ <div class="products" id="products" role="radiogroup" aria-label="Soort video"></div>
+ <div class="files" style="margin-top:12px">
+  <div class="pick"><strong>Je foto</strong><input id="photo" type="file" accept="image/jpeg,image/png,image/webp"><img id="photoPreview" alt="Gekozen foto" hidden></div>
+  <div class="pick"><strong>Je dansvideo</strong><input id="motion" type="file" accept="video/mp4,video/webm,video/quicktime"><video id="motionPreview" muted playsinline preload="auto" hidden></video></div>
+ </div>
+ <div class="clip" id="clip" hidden style="margin-top:12px">
+  <div class="row"><label for="start">Begin</label><input id="start" type="range" min="0" max="0" step="0.1" value="0"><span id="startText">0,0 s</span></div>
+  <div class="row"><label for="length">Lengte</label><select id="length"></select><label class="check"><input id="keepSound" type="checkbox" checked> Geluid behouden</label></div>
+ </div>
+ <label class="check" style="margin-top:12px"><input type="checkbox" id="consent"> <span>Ik geef toestemming om mijn foto en gekozen fragment privé naar de videodienst te sturen om deze video te maken. De bestanden en het resultaat krijgen tijdelijke links (24 uur) die iedereen met de link kan openen.</span></label>
+ <div class="row" style="margin-top:12px"><button id="prepare" class="primary" disabled>Bekijk de prijs</button></div>
+</section>
+<section id="quote" class="quote" hidden aria-live="polite">
+ <strong id="quoteTitle"></strong>
+ <p id="quotePrice"></p>
+ <p id="quoteBalance" class="muted"></p>
+ <p class="muted">Er is nog niets gestart of betaald. Je bevestigt in RIG met je passkey (bijvoorbeeld Face ID). Deze prijs blijft 10 minuten geldig.</p>
+ <div class="row"><button id="confirm" class="primary">Bevestig in RIG</button><button id="restart">Opnieuw kiezen</button></div>
+</section>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<p id="studio" class="muted" hidden>Lukt het hier niet? <a id="studioLink" href="#">Open RIG Studio</a>.</p>
+</main>
+<script type="application/json" id="rig-config">{{CONFIG}}</script>
+<script>{{MEDIA}}</script>
+<script>{{PANEL}}</script>
+</body>
+</html>

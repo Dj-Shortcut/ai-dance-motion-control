@@ -16,6 +16,7 @@ import {FIXED_PRODUCTS,PHOTO_STANDARD,PHOTO_PRO,VIDEO_SWAP,isFixedQuality,fixedD
 // RIG generation module. External adapters must satisfy README contract.
 // All prices are configured by the operator in integer eurocents; no defaults.
 const ID = /^[a-zA-Z0-9_-]{1,100}$/;
+export const GENERATION_QUOTE_READ=/^\/api\/generation-quotes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const REQ_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 const QUEUE = 'https://queue.fal.run';
 const SUBJECT_REJECTED='Deze foto is niet geschikt voor persoonsbeweging. Kies Video bewerken, of gebruik een foto met een duidelijk zichtbaar menselijk bovenlichaam.';
@@ -184,6 +185,17 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
     }
     if(req.method==='GET' && path==='/api/generations/recent') {
       try {const job=await services.jobs.getRecent(user.id);if(!job)return respond({job:null});if(job.userId!==user.id)return fail('Opdracht niet gevonden.',404);return respond({job:{...await publicFailure(job),...(job.state==='completed'?{videoPath:`/api/generations/${job.id}/video`}:{})}});} catch{return fail('Status is tijdelijk niet beschikbaar.',503);}
+    }
+    // Read one unexpired photo quote of this user, e.g. one prepared in Claude,
+    // so RIG Studio can show it before the usual passkey confirmation.
+    const quoteRead=req.method==='GET'&&GENERATION_QUOTE_READ.exec(path);
+    if(quoteRead){
+      let quote; try {quote=await services.quotes.getOwned(user.id,quoteRead[1]);} catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
+      const quality=quote?.input?.data?.quality;
+      if(!quote||quote.userId!==user.id||quote.id!==quoteRead[1]||![PHOTO_STANDARD,PHOTO_PRO].includes(quality))return fail('Deze prijs is niet gevonden.',404);
+      if(!(quote.expiresAt>Date.now()))return fail('Deze prijs is verlopen. Vraag opnieuw de prijs op.',410);
+      try {return respond({id:quote.id,quality,durationSeconds:quote.durationSeconds,billedSeconds:Math.ceil(quote.durationSeconds),...publicFunding(quote),expiresAt:quote.expiresAt,keepSound:quote.input.data.keepSound===true});}
+      catch {return fail('Prijsopgave is tijdelijk niet beschikbaar.',503);}
     }
     if (req.method==='POST' && path==='/api/generation-quotes') {
       const raw=await readJSON(req);
