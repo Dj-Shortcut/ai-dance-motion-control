@@ -99,7 +99,11 @@ if [[ -n ${3:-} ]]; then
     run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 4
     english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
     run_group "$english_tests" english-workflows 15
+    # Intercept browser intents and use only fixture data in the support flow.
+    run_group "$app_tests.RigAgentChatUiTest" agent-chat 9
+    run_group "$app_tests.RigAgentHelpTest" agent-help 3
     screenshots=(
+        agent-start agent-picker agent-pinned agent-quick agent-help
         english-start english-choose english-confirm english-price-consent english-test-code english-credit-receipt
         english-play-billing english-failed-video english-create-character english-review-photo
         english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
