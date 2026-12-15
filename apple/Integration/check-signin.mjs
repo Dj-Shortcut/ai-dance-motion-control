@@ -12,6 +12,7 @@ globalThis.fetch = async () => { throw Error('External requests disabled'); };
 const {handleNativeSiteLogin} = await import('../../web/native-sites-login.mjs');
 const {NATIVE_CALLBACK, issueNativeAuthorization} = await import('../../web/native-auth.mjs');
 const {handleNativeApi} = await import('../../web/native-api.mjs');
+const {quoteProbe} = await import('./quote-probe.mjs');
 function check(condition, message) { if (!condition) throw Error(message); }
 
 const site = new URL(NATIVE_CALLBACK).origin;
@@ -25,6 +26,7 @@ const env = {
   RIG_PRODUCTION_SITE_ID: identity.siteId, RIG_PRODUCTION_SITE_ORIGIN: site,
   RIG_PRODUCTION_BRIDGE_ORIGIN: api, RIG_PRODUCTION_PAYMENTS_ENABLED: 'yes',
   RIG_PRODUCTION_SITES_BRIDGE_KEY: randomBytes(32).toString('hex'),
+  RIG_NATIVE_ANDROID_SIGNING_SHA256: Array(32).fill('BA').join(':'),
 };
 const sql = new DatabaseSync(':memory:');
 for (const file of ['production-schema.sql','production-migrations/0019_native_auth.sql']) {
@@ -88,28 +90,34 @@ async function consent(start) {
   return new Response(link);
 }
 
-async function dispatch(request) {
-  check(request.method === 'GET' && request.headers.get('x-rig-sites-subject') === identity.subjectHash,
-    'Wrong identity on signed read');
+const probe = quoteProbe({db,env,identity});
+async function dispatch(signed) {
+  const request = await probe.verify(signed);
+  if (request.method === 'POST') return probe.write(request);
+  check(request.method === 'GET', 'Unexpected method');
   const path = new URL(request.url).pathname;
   if (path === '/api/session') return Response.json({
     userId:identity.userId, balanceCents:500, frozen:false, currency:'EUR', mode:'live',
   });
-  if (path === '/api/video-config') return Response.json({mode:'live',funding:'credits',currency:'EUR'});
+  if (path === '/api/video-config') return Response.json(probe.config);
   if (path === '/api/generations/recent') return Response.json({
     job:{id:'bbbbbbbb-1111-4222-8333-bbbbbbbbbbbb',state:'completed'},
   });
   throw Error('Unexpected request');
 }
-async function respond({url,method,body,bearer}) {
+async function respond({url,method,body,headers}) {
   const target = new URL(url);
   if (method === 'CONSENT') return consent(target);
   const route = target.pathname;
-  const post = method === 'POST' && ['/api/native/auth/exchange','/api/native/auth/logout'].includes(route);
+  const post = method === 'POST' && !target.search && ['/api/native/auth/exchange','/api/native/auth/logout',
+    '/api/native/assets','/api/native/generation-quotes'].includes(route);
   const get = method === 'GET' && ['/api/native/session','/api/native/video-config','/api/native/generations/recent'].includes(route);
   check(target.origin === api && (post || get), 'Unexpected native request');
-  const headers = {...(body && {'content-type':'application/json'}),...(bearer && {authorization:bearer})};
   const req = new Request(url,{method,headers,body:body && Buffer.from(body,'base64')});
+  if (route === '/api/native/assets') {
+    check(req.headers.get('content-length') === String(Buffer.from(body,'base64').length),
+      'Incorrect prepared upload size');
+  }
   const run = message => handleNativeApi(message,env,{db,dispatch});
   const response = await run(req.clone());
   check(response.ok, 'API rejected '+route);
@@ -118,7 +126,8 @@ async function respond({url,method,body,bearer}) {
     exchanged++;
   }
   if (route === '/api/native/auth/logout') {
-    check((await run(new Request(api+'/api/native/session',{headers}))).status === 401, 'Revoked session accepted');
+    const revoked = new Request(api+'/api/native/session',{headers:{authorization:req.headers.get('authorization')}});
+    check((await run(revoked)).status === 401, 'Revoked session accepted');
     loggedOut++;
   }
   return response;
@@ -133,8 +142,10 @@ try {
     const body = Buffer.from(await response.arrayBuffer()).toString('base64');
     swift.stdin.write(JSON.stringify({status:response.status,body})+'\n');
   }
-  check((await exited)[0] === 0 && issued === 2 && exchanged === 2 && loggedOut === 2,'Incomplete test');
+  check((await exited)[0] === 0 && issued === 3 && exchanged === 3 && loggedOut === 3,'Incomplete test');
+  probe.finish();
   console.log('PASS: automatic callback handler + manual link, real PKCE, one-time exchange, fixture account, balance, last job and token revocation.');
+  console.log('PASS: signed uploads (7 synthetic bodies), all three fixed quotes, no generation, provider calls or purchases.');
 } finally {
   clearTimeout(timer);
   swift.kill();

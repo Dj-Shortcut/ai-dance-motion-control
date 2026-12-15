@@ -10,3 +10,4 @@ done
 xcrun swiftc -parse-as-library -swift-version 5 -D RIG_APPLE_HTTPS_LOGIN \
   -j 3 "${files[@]}" apple/Integration/SignIn.swift -o "$d/SignInProbe"
 node apple/Integration/check-signin.mjs "$d/SignInProbe"
+node apple/Integration/check-portrait.mjs "$d/SignInProbe"

@@ -5,7 +5,7 @@ import Foundation
 private struct Packet: Codable {
     let url: String
     let method: String
-    var bearer: String? = nil
+    var headers: [String: String]? = nil
     var body: Data? = nil
 }
 
@@ -14,7 +14,7 @@ private struct Reply: Decodable {
     let body: Data
 }
 
-private enum Check: Error { case transport, consent, account, logout }
+private enum Check: Error { case transport, consent, account, quote, logout }
 
 private func exchange(_ message: Packet) throws -> Reply {
     guard isatty(STDOUT_FILENO) == 0, isatty(STDIN_FILENO) == 0 else { throw Check.transport }
@@ -46,8 +46,10 @@ private final class OfflinePipe: URLProtocol, @unchecked Sendable {
                 }
                 body = bytes
             }
+            guard request.value(forHTTPHeaderField: "Cookie") == nil,
+                  request.value(forHTTPHeaderField: "Origin") == nil else { throw Check.transport }
             let response = try exchange(Packet(url: url.absoluteString, method: method,
-                bearer: request.value(forHTTPHeaderField: "Authorization"), body: body))
+                headers: request.allHTTPHeaderFields, body: body))
             guard let http = HTTPURLResponse(url: url, statusCode: response.status,
                 httpVersion: nil, headerFields: ["Content-Type": "application/json"]) else { throw Check.transport }
             client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
@@ -62,7 +64,8 @@ struct SignInProbe {
     @MainActor static func run() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [OfflinePipe.self]
-        let model = AccountModel(api: AccountAPI(configuration: config))
+        let api = AccountAPI(configuration: config)
+        let model = AccountModel(api: api)
         for automatic in [true, false] {
             guard let start = model.begin(automatic: automatic) else { throw Check.consent }
             let reply = try exchange(Packet(url: start.absoluteString, method: "CONSENT"))
@@ -82,10 +85,42 @@ struct SignInProbe {
             guard !model.connected, model.reference == nil, model.balance == nil,
                 model.recent == nil, model.issue == nil else { throw Check.logout }
         }
+
+        // Use an independent fixture login. Never expose the AccountModel's session.
+        let login = NativeLogin()
+        let consent = try exchange(Packet(url: login.signIn.absoluteString, method: "CONSENT"))
+        let session = try await api.exchange(login.consumeLink(String(decoding: consent.body, as: UTF8.self)))
+        for quality: Quality in [.standard, .pro, .swap] {
+            let clip = Clip(url: URL(fileURLWithPath: "/fixture/clip.mp4"), start: 1.2, length: 6)
+            let input = Request(photo: URL(fileURLWithPath: "/fixture/image.jpg"), clip: clip,
+                                quality: quality, samplePair: false)
+            // Deliberately distinct sentinels. The separate media tests exercise real codecs.
+            let media = QuoteMedia(photo: Data([255, 216, 255, 1, 255, 217]),
+                                   video: Data([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]),
+                                   face: quality == .swap ? Data([255, 216, 255, 2, 255, 217]) : nil)
+            do {
+                let result = try await api.quote(session, input: input, media: media)
+                guard result.price == .videos(quality == .standard ? 1 : 2),
+                      result.expires > Date() else { throw Check.quote }
+            } catch { throw Check.quote }
+        }
+        try await api.revoke(session)
     }
 
     static func main() async {
-        do { try await run() }
+        do {
+            if CommandLine.arguments.dropFirst() == ["--portrait"] {
+                let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                    .appendingPathComponent("apple/Samples")
+                let input = Request(photo: folder.appendingPathComponent("Portret.jpg"),
+                    clip: Clip(url: folder.appendingPathComponent("Beweging.mp4"), start: 0, length: 8),
+                    quality: .standard, samplePair: true)
+                let media = try await QuoteMedia.prepare(input)
+                FileHandle.standardOutput.write(media.photo)
+                return
+            }
+            try await run()
+        }
         catch {
             let stage = (error as? Check).map { String(describing: $0) } ?? "transport"
             FileHandle.standardError.write(Data("Offline Apple check failed at \(stage)\n".utf8))

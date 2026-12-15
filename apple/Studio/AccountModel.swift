@@ -10,6 +10,13 @@ final class AccountModel {
     private var login: NativeLogin?
     private var session: NativeSession?
     private var revision = UUID()
+    enum PriceStage { case preparing, uploading }
+    private var priceTask: Task<Void, Never>?
+    private var priceID = UUID()
+    private(set) var config: VideoConfig?
+    private(set) var stage: PriceStage?
+    private(set) var serverQuote: ServerQuote?
+    private(set) var pricingIssue: PricingIssue?
     private var movieTask: Task<Void, Never>?
     private(set) var busy = false
     private(set) var waitingForBrowser = false
@@ -25,6 +32,10 @@ final class AccountModel {
     var connected: Bool { session != nil }
     var expires: Date? { session?.expiry ?? login?.created.addingTimeInterval(900) }
     var fetchingMovie: Bool { movieTask != nil }
+
+    func showsVideoCost(_ quality: Quality) -> Bool {
+        !connected || (config?.customer == true && config?.offered.contains(quality) == true)
+    }
 
     init(api: AccountAPI = AccountAPI()) { self.api = api }
 
@@ -101,17 +112,24 @@ final class AccountModel {
     }
 
     func refresh() async {
-        guard !busy, let session else { return }
+        guard !busy, stage == nil, let session else { return }
         stopMovie()
         let ticket = revision
         busy = true
         issue = nil
-        reference = nil
+        // Opening Account refreshes the same session. A transient nil reference
+        // would send Studio back to step 2 and require another upload.
         balance = nil
         recent = nil
         defer { if ticket == revision { busy = false } }
         do { try await load(session, ticket: ticket) }
-        catch { failed(error, ticket: ticket) }
+        catch {
+            guard ticket == revision else { return }
+            cancelPricing()
+            config = nil
+            reference = nil
+            failed(error, ticket: ticket)
+        }
     }
 
     private func load(_ session: NativeSession, ticket: UUID) async throws {
@@ -120,20 +138,99 @@ final class AccountModel {
         reference = session.reference
         frozen = info.frozen
         // A wallet outage must not conceal the user's video, or vice versa.
+        var currentConfig: VideoConfig?
         do {
-            let result = try await api.balance(session, info: info)
+            let settings = try await api.config(session)
+            guard ticket == revision else { return }
+            currentConfig = settings
+            let result = try await api.balance(session, info: info, config: settings)
             guard ticket == revision else { return }
             balance = result
         } catch AccountIssue.expired { throw AccountIssue.expired }
         catch { if ticket == revision { balance = nil } }
         guard ticket == revision else { return }
+        config = currentConfig
         do {
             let result = try await api.recent(session)
             guard ticket == revision else { return }
             recent = result
         } catch AccountIssue.expired { throw AccountIssue.expired }
         catch { if ticket == revision { recent = nil } }
+        guard ticket == revision else { return }
         checkExpiry()
+        guard let serverQuote else { return }
+        do {
+            guard let config, let recent else { throw PricingIssue.unavailable }
+            try serverQuote.validate(for: config)
+            try config.check(serverQuote.quality, info: info, jobs: recent)
+        } catch {
+            cancelPricing()
+            pricingIssue = error as? PricingIssue ?? .changed
+        }
+    }
+
+    func cancelPricing() {
+        priceID = UUID()
+        priceTask?.cancel()
+        priceTask = nil
+        stage = nil
+        serverQuote = nil
+        pricingIssue = nil
+    }
+
+    func requestPrice(in studio: Studio) {
+        guard !busy, stage == nil, serverQuote == nil, let session,
+              session.reference == reference, let config, let input = studio.takeConsent() else { return }
+        let id = UUID()
+        priceID = id
+        stage = .preparing
+        pricingIssue = nil
+        priceTask = Task {
+            defer {
+                if id == priceID { stage = nil; priceTask = nil }
+            }
+            do {
+                try session.validate()
+                let media = try await QuoteMedia.prepare(input)
+                try Task.checkCancellation()
+                // Validate the active account and product before spending any preparation allowance.
+                let info = try await api.info(session)
+                let settings = try await api.config(session)
+                let jobs = try await api.recent(session)
+                guard id == priceID, studio.liveRequest == input else { return }
+                self.recent = jobs
+                self.frozen = info.frozen
+                self.config = settings
+                guard settings.funding == config.funding else { throw PricingIssue.changed }
+                if settings.customer { balance = .credits(info.balanceCents / 250) }
+                try settings.check(input.quality, info: info, jobs: jobs)
+                stage = .uploading
+                let result = try await api.quote(session, input: input, media: media)
+                guard id == priceID, studio.liveRequest == input else { return }
+                if settings.customer {
+                    let updated = try await api.info(session)
+                    guard id == priceID, studio.liveRequest == input else { return }
+                    frozen = updated.frozen
+                    balance = .credits(updated.balanceCents / 250)
+                    try settings.check(input.quality, info: updated, jobs: jobs)
+                }
+                try session.validate()
+                try result.validate(for: settings)
+                serverQuote = result
+            } catch {
+                guard id == priceID, !Task.isCancelled else { return }
+                switch error {
+                case AccountIssue.expired: clear(.expired)
+                case AccountIssue.rateLimited: pricingIssue = .limited
+                case let problem as PricingIssue: pricingIssue = problem
+                case let problem as URLError: pricingIssue = problem.code == .timedOut ? .timeout : .network
+                case StudioError.photo: pricingIssue = .photo
+                case StudioError.movie: pricingIssue = .clip
+                case StudioError.size: pricingIssue = .tooLarge
+                default: pricingIssue = .failed
+                }
+            }
+        }
     }
 
     func watch(_ number: String) {
@@ -168,6 +265,10 @@ final class AccountModel {
 
     func checkExpiry(now: Date = Date()) {
         if let expires, expires <= now { clear(connected ? .expired : .timedOut) }
+        if let serverQuote, serverQuote.expires <= now {
+            cancelPricing()
+            pricingIssue = .expired
+        }
     }
 
     private func failed(_ error: Error, ticket: UUID) {
@@ -182,6 +283,8 @@ final class AccountModel {
 
     private func clear(_ problem: AccountIssue? = nil) {
         revision = UUID()
+        cancelPricing()
+        config = nil
         stopMovie()
         session = nil
         login = nil

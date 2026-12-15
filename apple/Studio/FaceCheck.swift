@@ -10,7 +10,17 @@ enum FaceVerdict: Equatable {
 /// photo, never a URL. Vision and Android's ML Kit can return different boxes.
 enum FaceCheck {
     static func verdict(_ image: CGImage) async -> FaceVerdict {
-        guard !Task.isCancelled else { return .unavailable }
+        await inspect(image).verdict
+    }
+
+    struct Inspection {
+        let verdict: FaceVerdict
+        /// Top-left pixel coordinates inside the selected photo, never outside it.
+        var region: CGRect? = nil
+    }
+
+    static func inspect(_ image: CGImage) async -> Inspection {
+        guard !Task.isCancelled else { return Inspection(verdict: .unavailable) }
         let request = VNDetectFaceRectanglesRequest()
         do {
             #if targetEnvironment(simulator)
@@ -23,22 +33,26 @@ enum FaceCheck {
             }
             #endif
             try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-            guard !Task.isCancelled, let faces = request.results else { return .unavailable }
-            return evaluate(image, boxes: faces.map(\.boundingBox))
+            guard !Task.isCancelled, let faces = request.results else { return Inspection(verdict: .unavailable) }
+            return inspect(image, boxes: faces.map(\.boundingBox))
         } catch {
             #if DEBUG
             print("Local face check failed", (error as NSError).domain, (error as NSError).code)
             #endif
             // A detector failure must not be reported as a problem with the photo.
-            return .unavailable
+            return Inspection(verdict: .unavailable)
         }
     }
 
     /// Approximate ML Kit's 4% minimum relative face width and use the largest face.
     static func evaluate(_ image: CGImage, boxes: [CGRect]) -> FaceVerdict {
+        inspect(image, boxes: boxes).verdict
+    }
+
+    static func inspect(_ image: CGImage, boxes: [CGRect]) -> Inspection {
         let eligible = boxes.filter { $0.width >= 0.04 && $0.height > 0 }
         guard let box = eligible.max(by: { $0.width * $0.height < $1.width * $1.height }) else {
-            return .missing
+            return Inspection(verdict: .missing)
         }
         // Vision's normalized origin is bottom left. CGImage crops from the top left.
         let w = CGFloat(image.width), h = CGFloat(image.height)
@@ -46,8 +60,9 @@ enum FaceCheck {
                             width: box.width * w, height: box.height * h)
             .integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
         guard !region.isEmpty, let face = image.cropping(to: region),
-              let score = sharpness(face) else { return .unavailable }
-        return score < 40 ? .blurry : .passed
+              let score = sharpness(face) else { return Inspection(verdict: .unavailable) }
+        guard score >= 40 else { return Inspection(verdict: .blurry) }
+        return Inspection(verdict: .passed, region: region)
     }
 
     // Same width cap, RGB luma weights and threshold as SwapFaceGate.kt (275f1c9).

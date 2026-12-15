@@ -64,6 +64,7 @@ final class Studio {
     private(set) var photoQuality = Quality.standard
     private(set) var start = 0.0
     private(set) var length = 0
+    private(set) var liveRequest: Request?
     private(set) var quote: Quote?
     private(set) var output: Clip?
     private(set) var loading = false
@@ -98,8 +99,7 @@ final class Studio {
 
     var photoIssue: String? {
         guard let photo else { return nil }
-        let size = photoCrop.scaled(to: photo.size).size
-        guard min(size.width, size.height) >= 340, (0.4...2.5).contains(size.width / size.height) else {
+        guard QuoteMedia.acceptsPhotoCrop(photoCrop, source: photo.size) else {
             return "Maak de uitsnede groter. Je foto moet minstens 340 × 340 pixels zijn en mag niet te smal zijn."
         }
         return nil
@@ -212,10 +212,27 @@ final class Studio {
     func back() {
         guard page == .choose || page == .confirm || page == .processing else { return }
         runningID = nil
+        liveRequest = nil
         quote = nil
         consent = false
         message = nil
         page = page == .choose ? .start : .choose
+    }
+
+    // A real upload has its own confirmation. It can never enter LocalServer.process.
+    func reviewForUpload() {
+        guard page == .choose, canContinue, let input else { return }
+        liveRequest = input
+        quote = nil
+        message = nil
+        consent = false
+        page = .confirm
+    }
+
+    func takeConsent() -> Request? {
+        guard page == .confirm, consent, let liveRequest, input == liveRequest else { return nil }
+        consent = false
+        return liveRequest
     }
 
     func toggleConsent() { if page == .confirm { consent.toggle() } }

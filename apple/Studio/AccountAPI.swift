@@ -121,6 +121,11 @@ struct AccountJob: Decodable, Identifiable {
     let videoPath: String?
     let failureCode: String?
     let refundConfirmed: Bool?
+    let finalizationConfirmed: Bool?
+    var terminal: Bool {
+        state == "completed" || state == "canceled" || state == "cancelled" ||
+        (state == "failed" && (refundConfirmed == true || finalizationConfirmed == true))
+    }
     var playable: Bool {
         guard state == "completed" else { return false }
         let suffix = "/generations/" + id.uuidString.lowercased() + "/video"
@@ -160,7 +165,7 @@ final class NoAccountRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 final class AccountAPI: Sendable {
-    // All endpoints are fixed. No quotes, uploads, polling, purchases or creation.
+    // The only new writes are prepared assets and price requests. No job creation or payment.
     private static let base = "https://rig-api.shortcut-computerguy.workers.dev/api/native"
     private let transport: URLSession
 
@@ -171,7 +176,7 @@ final class AccountAPI: Sendable {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 25
-        configuration.timeoutIntervalForResource = 120
+        configuration.timeoutIntervalForResource = 180
         transport = URLSession(configuration: configuration, delegate: NoAccountRedirects(), delegateQueue: nil)
     }
 
@@ -193,15 +198,35 @@ final class AccountAPI: Sendable {
     }
 
     private func json<T: Decodable>(_ request: URLRequest) async throws -> T {
+        let bytes = try await responseBody(request)
+        return try JSONDecoder().decode(T.self, from: bytes)
+    }
+
+    func pricePost(_ session: NativeSession, to endpoint: PriceEndpoint, data: Data,
+                   headers: [String: String]) async throws -> Data {
+        try Task.checkCancellation()
+        var request = try authorized(session, endpoint == .quote ? "/generation-quotes" : "/assets")
+        request.httpMethod = "POST"
+        request.timeoutInterval = endpoint == .quote ? 45 : 150
+        for (name, value) in headers {
+            guard ["Content-Type", "X-Rig-Asset-Kind", "X-Rig-Native-Body-Sha256", "X-Rig-Duration-Seconds",
+                   "X-Rig-Keep-Sound"].contains(name) else { throw PricingIssue.failed }
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        request.httpBody = data
+        request.setValue(String(data.count), forHTTPHeaderField: "Content-Length")
+        return try await responseBody(request, price: endpoint)
+    }
+
+    private func responseBody(_ request: URLRequest, price: PriceEndpoint? = nil) async throws -> Data {
         try Task.checkCancellation()
         let (bytes, response) = try await transport.bytes(for: request)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, http.url == request.url else { throw AccountIssue.failed }
-        switch http.statusCode {
-        case 401: throw AccountIssue.expired
-        case 429: throw AccountIssue.rateLimited
-        case 200: break
-        default: throw AccountIssue.http(http.statusCode)
+        if http.statusCode == 401 { throw AccountIssue.expired }
+        if price == nil {
+            if http.statusCode == 429 { throw AccountIssue.rateLimited }
+            guard http.statusCode == 200 else { throw AccountIssue.http(http.statusCode) }
         }
         guard http.mimeType == "application/json", http.expectedContentLength <= 512 * 1024 else { throw AccountIssue.failed }
         var body = Data()
@@ -209,7 +234,11 @@ final class AccountAPI: Sendable {
             guard body.count < 512 * 1024 else { throw AccountIssue.failed }
             body.append(byte)
         }
-        return try JSONDecoder().decode(T.self, from: body)
+        try Task.checkCancellation()
+        if let price, http.statusCode != 201 {
+            throw PricingIssue.response(status: http.statusCode, bytes: body, endpoint: price)
+        }
+        return body
     }
 
     func exchange(_ request: URLRequest) async throws -> NativeSession {
@@ -226,30 +255,31 @@ final class AccountAPI: Sendable {
         return info
     }
 
-    func balance(_ session: NativeSession, info: AccountInfo) async throws -> AccountBalance {
-        struct Config: Decodable {
-            let mode: String
-            let funding: String
-            let providerCurrency: String?
-            let currency: String?
-        }
-        try info.check(session)
+    func config(_ session: NativeSession) async throws -> VideoConfig {
         // /session alone reports the EUR ledger even for an owner.
         for path in ["/video-config?referencePair=1", "/video-config?promptEdit=1", "/video-config"] {
             do {
-                let config: Config = try await json(authorized(session, path))
-                guard config.mode == "live" else { throw AccountIssue.failed }
-                if config.funding == "credits", config.currency == "EUR", info.balanceCents >= 0 {
-                    return .credits(info.balanceCents / 250)
-                }
-                guard config.funding == "owner-provider", config.providerCurrency == "USD" else { throw AccountIssue.failed }
+                let config: VideoConfig = try await json(authorized(session, path))
+                guard config.mode == "live", config.owner || config.customer else { throw AccountIssue.failed }
+                return config
             } catch AccountIssue.http(let status) where status == 400 || status == 404 {
                 continue
             }
-            let wallet: OwnerBalance = try await json(authorized(session, "/provider-balance"))
-            return try wallet.checked()
         }
         throw AccountIssue.failed
+    }
+
+    func balance(_ session: NativeSession, info: AccountInfo) async throws -> AccountBalance {
+        try info.check(session)
+        return try await balance(session, info: info, config: config(session))
+    }
+
+    func balance(_ session: NativeSession, info: AccountInfo, config: VideoConfig) async throws -> AccountBalance {
+        try info.check(session)
+        if config.customer && info.balanceCents >= 0 { return .credits(info.balanceCents / 250) }
+        guard config.owner else { throw AccountIssue.failed }
+        let wallet: OwnerBalance = try await json(authorized(session, "/provider-balance"))
+        return try wallet.checked()
     }
 
     func recent(_ session: NativeSession) async throws -> RecentJobs {

@@ -177,8 +177,8 @@ struct AccountView: View {
                 #endif
             }
             VStack(alignment: .leading, spacing: 10) {
-                Label("Alleen bekijken", systemImage: "lock.fill").foregroundStyle(Ink.mint).font(.headline)
-                hint("Je accountgegevens zijn echt. Nieuwe video’s blijven een lokale simulatie. Je verbruikt geen tegoed.")
+                Label("quote.title", systemImage: "lock.fill").foregroundStyle(Ink.mint).font(.headline)
+                hint("quote.account")
             }.padding(17).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Ink.panel, in: .rect(cornerRadius: 16))
             Button("Inloggen bij RIG") {

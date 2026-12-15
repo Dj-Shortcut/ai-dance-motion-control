@@ -1,6 +1,6 @@
 # Apple-app en de bestaande RIG-server
 
-## Werkende koppeling in de lokale Apple-build
+## Netwerkverzoeken in de lokale Apple-build
 
 De Apple-app gebruikt alleen de bestaande native RIG-routes. Zie [AccountAPI.swift](Studio/AccountAPI.swift), [AccountModel.swift](Studio/AccountModel.swift) en [AccountMovie.swift](Studio/AccountMovie.swift). De app doet uitsluitend de volgende verzoeken.
 
@@ -13,9 +13,11 @@ De Apple-app gebruikt alleen de bestaande native RIG-routes. Zie [AccountAPI.swi
 | Eigenaar | Bij `owner-provider` uitsluitend `GET /provider-balance` voor het actuele USD-saldo. Bij ontbrekende of ongeldige gegevens geen bedrag. Bij `credits` hele video's via de EUR-boekhouding uit de sessie. |
 | Mijn video's | `GET /generations/recent` geeft de meest recente opgeslagen opdracht of null. De client begrijpt ook lijsten. Er is nu geen API voor een volledige galerij. Geen polling van de statusroute die een actieve provideropdracht kan afhandelen. |
 | Afspelen | `GET /generations/{uuid}/video` op verzoek. Alleen de vaste route, met servercontrole op eigenaar en voltooiing. Maximaal 150 MiB MP4 in een tijdelijk bestand. De speler ontvangt uitsluitend een lokale bron. |
+| Bestanden | `POST /assets` per voorbereide kopie, alleen na eenmalige toestemming. Foto, videofragment en uitsluitend bij **In de video** een gezichtsuitsnede. |
+| Prijs | `POST /generation-quotes` met de bestands-ID's en de gekozen instellingen. De app verwerkt alleen de prijsopgave. |
 | Afmelden | `POST /auth/logout` trekt de actieve sessie in. Als de server niet bereikbaar is, meldt de app dat alleen lokaal is afgemeld. |
 
-Alle app-verzoeken gaan naar `https://rig-api.shortcut-computerguy.workers.dev/api/native`, zonder cookies, redirects of URL-cache. Dit is een normale native sessie met de bestaande accountrechten. De beperking tot lezen van accountgegevens en video's zit in de Apple-client. Er is geen nieuwe serverrol. De app bewaart de aanmelding alleen in het geheugen. Na afsluiten zonder afmelden kan de onbereikbare serversessie nog maximaal dertig dagen geldig zijn.
+Alle API-verzoeken van de app gaan naar `https://rig-api.shortcut-computerguy.workers.dev/api/native`, zonder cookies, redirects of URL-cache. De browser verzorgt de aanmelding op de RIG-site. De native sessie behoudt de bestaande accountrechten. De Apple-client bevat geen route om een opdracht te starten of te betalen. Er is geen nieuwe serverrol. De app bewaart de aanmelding alleen in het geheugen. Na afsluiten zonder afmelden kan de onbereikbare serversessie nog maximaal dertig dagen geldig zijn.
 
 De handmatige route toont een beveiligd invoerveld. Plakken of op de Mac een link slepen vult alleen het veld. Pas na bevestiging controleert de app de link. De hulppagina op het terugkeeradres verbruikt de code niet. De app controleert exact de bestaande callback, code, state en geldigheid voordat hij de code inwisselt. Voor automatische HTTPS-terugkeer is een [door Apple gecontroleerde domeinkoppeling](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/callback/https%28host%3Apath%3A%29) nodig.
 
@@ -33,23 +35,28 @@ Voor activering zijn drie afzonderlijke stappen nodig.
 
 Bij een onmiddellijke annulering met een foutreden van het systeem laat RIG een melding zien. Een gewone annulering zonder foutreden blijft stil. Controleer bij problemen met het domein zowel de site als de versie op Apples distributienetwerk, met en zonder gzip. De antwoorden kunnen op verschillende momenten vernieuwen. Vergelijk de inhoud met de rechten van de ondertekende app. Deel nooit de inloglink of een aanmeldcode.
 
-De overige stappen hieronder beschrijven toekomstig werk. Ze zijn geen netwerkfuncties in deze Apple-build.
-
-## Aanmelden en toegang
+## Toegang op de verschillende platformen
 
 - **Web** gebruikt de sessiecookie van de site en controleert het account via `/api/session`. Bij een accountwissel vervallen oude antwoorden. Zie [native-site-auth.mjs](../web/frontend/multiuser/native-site-auth.mjs).
 - **Android** opent `/native/signin` in de systeembrowser met PKCE S256 en willekeurige `state`. Na toestemming controleert de app de vaste HTTPS-terugkeerlink en de staat. De eenmalige code en verifier gaan naar `POST /auth/exchange`. Het intrekbare bearer-token hoort bij de bestaande RIG-gebruiker. Controleer `GET /session` en trek de sessie bij afmelden in met `POST /auth/logout`. Zie [RigLoginManager.kt](../android/app/src/main/java/dev/andyarijs/rig/data/RigLoginManager.kt) en [native-auth.mjs](../web/native-auth.mjs).
 - **Vóór distributie** zijn automatische terugkeer naar de app en veilige sessieopslag in de sleutelhanger nog open. Voor betalen of genereren is ook een eigen goedgekeurde passkey-route nodig. [native-api.mjs](../web/native-api.mjs) bepaalt `nativeSecurityReady` nu aan de hand van Android. [native-passkey.mjs](../web/native-passkey.mjs) vertrouwt bij native verzoeken alleen de Android-herkomst. Handhaaf apparaatverificatie en de scheiding tussen eigenaars en klanten. Neem geen cookies, providersleutels of identiteit uit een andere app over.
 
-## Van bestanden tot bevestiging
+## Van voorbeeld tot serverprijs op iPhone en Mac
 
-1. Lees `GET /video-config?referencePair=1`. Bij een oudere route (400/404) probeert Android `?promptEdit=1`. Toon alleen aangeboden [vaste producten](../web/fixed-products.mjs). Standaard kost 1 video (3–9 s), Pro en In de video kosten 2 video's (3–10 s).
-2. Controleer privacytoestemming en bereid de gekozen uitsnede en het fragment lokaal voor. Android vereist voor de foto minimaal 340 × 340 px en een verhouding van 0,4 tot 2,5. Alleen bij In de video controleert het vooraf het gezicht, bereidt het een extra gezichtsuitsnede voor en controleert het de video op minimaal 720 px aan de korte zijde en 23–60 beelden/s. Zie [RigViewModel.kt](../android/app/src/main/java/dev/andyarijs/rig/RigViewModel.kt) en [RigModels.kt](../android/app/src/main/java/dev/andyarijs/rig/data/RigModels.kt).
-3. Stuur per bestand de voorbereide JPEG- of MP4-bytes naar `POST /assets` (Android maximaal 16 MiB per bestand). Zet `X-Rig-Asset-Kind` en `X-Rig-Native-Body-Sha256` over exact die bytes, voor video ook `X-Rig-Duration-Seconds` en `X-Rig-Keep-Sound`. Vereis een geldige ID en `ready`. De webclient kan bestandsstatus opvragen, de native route biedt dat niet. Zie [RigApi.kt](../android/app/src/main/java/dev/andyarijs/rig/data/RigApi.kt).
-4. Vraag via `POST /generation-quotes` de serverprijs op voor die bestands-ID's, kwaliteit en opties. Controleer account, saldo, product, duur, bedrag, financiering en geldigheid opnieuw. Elke wijziging maakt de offerte ongeldig. Neem bij In de video de bevestigde `transferPolicy` over in `transferConsent`.
-5. Alleen een uitdrukkelijke bevestiging met het vereiste apparaatbewijs mag `POST /generations` starten. Bewaar vóór verzending per gebruiker de offerte-ID en `idempotencyKey` duurzaam. Stuur de bijbehorende `approvalToken` en het bewijs mee. Blokkeer dubbel starten.
+Zonder aanmelding gebruikt de demo uitsluitend `LocalServer` in [Studio.swift](Studio/Studio.swift). De aangemelde route heeft een aparte bevestiging en stopt bij de prijs. De demo kan een fout bij de serveraanvraag niet opvangen met een lokaal resultaat.
 
-## Herstel en foutmeldingen
+1. **Toestemming.** `reviewForUpload()` legt de bestanden, uitsneden, beginpositie, duur en kwaliteit vast. `takeConsent()` controleert de keuze en verbruikt de toestemming voor één aanvraag, ook als de voorbereiding mislukt. [AccountModel.swift](Studio/AccountModel.swift) blokkeert een tweede lopende aanvraag en negeert late antwoorden na annuleren of afmelden.
+2. **Lokale voorbereiding.** [QuoteMedia.swift](Studio/QuoteMedia.swift) zet de foto rechtop en maakt van de uitsnede een JPEG. De uitsnede moet minstens 340 × 340 pixels meten met een verhouding van 0,4 tot 2,5. Het gekozen fragment wordt een MP4 met H.264 en eventueel AAC-geluid. Alleen bij **In de video** controleert Vision het gezicht en komt er een extra JPEG uit de gekozen uitsnede bij. Dan moet de video-uitsnede minstens 720 × 720 pixels meten en de bron 23–60 beelden per seconde bevatten. Alle kopieën zijn vóór de eerste upload klaar. Elke kopie mag maximaal 16 MiB groot zijn.
+3. **Accountcontrole.** De app haalt sessie, configuratie en recente opdrachten opnieuw op. Een geblokkeerd account, onvoldoende klanttegoed, een lopende opdracht of een gewijzigde financieringswijze verhindert de upload. Het [vaste product](../web/fixed-products.mjs) moet actief zijn en overeenkomen met de verwachte duur en prijssoort. Ook `nativeSecurityReady` moet waar zijn. Deze vlag zegt niets over ondersteuning voor een Apple-passkey.
+4. **Upload.** [ServerQuote.swift](Studio/ServerQuote.swift) volgt [RigApi.kt](../android/app/src/main/java/dev/andyarijs/rig/data/RigApi.kt). De app stuurt per bestand de voorbereide bytes met `Content-Type`, `Content-Length`, `X-Rig-Asset-Kind` en de SHA-256 van die bytes in `X-Rig-Native-Body-Sha256`. Bij video komen `X-Rig-Duration-Seconds` en `X-Rig-Keep-Sound: true` erbij. Elk antwoord moet HTTP 201, een eigen geldige ID, de juiste soort en `ready` bevatten. Bij video controleert de app ook de gemeten duur.
+5. **Prijsopgave.** De app stuurt de ID's en instellingen naar `/generation-quotes`. Ze controleert in het antwoord met HTTP 201 het product, de gemeten en aangerekende seconden, de financiering, de prijs en de vervaltijd. Voor **In de video** moet de server ook `transferPolicy` en `transferConsentRequired` bevestigen. Klanten zien 1 video voor Standaard (3–9 s) of 2 video's voor Pro en In de video (3–10 s). Voor de eigenaar gebruikt de app uitsluitend de USD-raming van de server.
 
-- Bij onzekere verzending eerst `POST /generation-intents/{idempotencyKey}/reconcile` met `quoteId`. Bij bekende opdracht gebruik je `GET /generations/{id}`. Alleen na `completed` mag het eigen resultaat via `GET /generations/{id}/video` worden opgehaald. Bij `failed` blijft de afhandeling open tot de server `refundConfirmed` of `finalizationConfirmed` bevestigt. Zie [RigRepository.kt](../android/app/src/main/java/dev/andyarijs/rig/data/RigRepository.kt) en [generation-ui.js](../web/frontend/multiuser/generation-ui.js).
-- Een 401 van de actieve sessie vraagt opnieuw aanmelden. Onderscheid onvoldoende tegoed bij een offerte van een weigering tijdens bestandsvoorbereiding. Bij 429 kunnen de daglimiet en de totale ruimte bij het tegoed verschillende vervolgstappen vereisen. Vertaal bekende meldingen en gebruik een veilige algemene tekst bij onbekende antwoorden. Toon geen ruwe fout, URL, token of bestandsnaam uit een serverbericht. Zie [preparation-budget.mjs](../web/preparation-budget.mjs) en [RigMessage.kt](../android/app/src/main/java/dev/andyarijs/rig/RigMessage.kt).
+De [native serverroute](../web/native-api.mjs) haalt bij een geldige offerte intern een bevestigingstoken op. De Apple-app negeert dit token en de `idempotencyKey`. `ServerQuote` bewaart alleen de prijs en vervaltijd. De toestemming voor upload geldt uitsluitend voor de prijsaanvraag. De app heeft geen startknop voor een echte opdracht en verstuurt geen `POST /generations`.
+
+## Foutmeldingen en herstel
+
+De app herhaalt geen upload of prijsaanvraag automatisch. Bestandsvoorbereiding kan al meetellen voor de [voorbereidingslimieten](../web/preparation-budget.mjs), ook als de prijsopgave uitblijft. Annuleren wist geen bestanden die de server al heeft ontvangen. Voor een volgende poging is opnieuw toestemming nodig.
+
+HTTP 401 vraagt opnieuw aanmelden. Bij 402 is er onvoldoende tegoed. Voor 429 onderscheidt de app de daglimiet, de voorbereidingsruimte bij het tegoed en een algemene beperking. Onbekende antwoorden leveren een algemene melding op. De app toont geen onbewerkte servertekst. De [offline integratieproef](Integration/README.md) gebruikt de lokale native routes met een nagebootste mediadienst.
+
+Herstel van een onzekere **generatiestart** valt buiten de Apple-build. Zie voor de bestaande afhandeling op Android en web [RigRepository.kt](../android/app/src/main/java/dev/andyarijs/rig/data/RigRepository.kt) en [generation-ui.js](../web/frontend/multiuser/generation-ui.js).
