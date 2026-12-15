@@ -77,13 +77,17 @@
     render();
   }
 
-  // Previews: blob URLs first; data URLs where a host policy blocks blob media.
-  const dataUrl = file => new Promise((resolve,reject) => {const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(Error('Dit bestand kon niet worden gelezen.')); r.readAsDataURL(file);});
-  // Only the user's own chosen media file, as a blob or base64 media URL.
-  const SAFE_MEDIA_URL = /^(?:blob:|data:(?:image\/(?:jpeg|png|webp)|video\/(?:mp4|webm|quicktime));base64,)/;
-  function load(element, url, ready) {
+  // Previews of the user's own chosen file, as a local blob URL on a media
+  // element created here (never a script or frame).
+  const photoPreview = Object.assign(document.createElement('img'), {id:'photoPreview', alt:'Gekozen foto', hidden:true});
+  const motionPreview = Object.assign(document.createElement('video'), {id:'motionPreview', muted:true, playsInline:true, preload:'auto', hidden:true});
+  $('photo').after(photoPreview); $('motion').after(motionPreview);
+  const previewUrls = new Map();
+  function show(kind, file) {
+    const element = kind === 'image' ? photoPreview : motionPreview, ready = kind === 'image' ? 'load' : 'loadedmetadata';
+    if (previewUrls.has(kind)) URL.revokeObjectURL(previewUrls.get(kind));
+    const url = URL.createObjectURL(file); previewUrls.set(kind, url);
     return new Promise((resolve,reject) => {
-      if (typeof url !== 'string' || !SAFE_MEDIA_URL.test(url)) {reject(Error('load')); return;}
       const done = () => {cleanup(); resolve();};
       const fail = () => {cleanup(); reject(Error('load'));};
       const cleanup = () => {element.removeEventListener(ready,done); element.removeEventListener('error',fail);};
@@ -91,16 +95,12 @@
       element.src = url;
     });
   }
-  async function show(element, file, ready, maxData) {
-    try {await load(element, URL.createObjectURL(file), ready);}
-    catch {if (file.size > maxData) throw Error('big'); await load(element, await dataUrl(file), ready);}
-  }
 
   $('photo').addEventListener('change', async () => {
     const file = $('photo').files[0]; photo = null; quote = null; $('photoPreview').hidden = true; render();
     if (!file) return;
     if (!IMAGE_TYPES.includes(file.type)) {status('Kies een JPG-, PNG- of WebP-foto.', true); return;}
-    try {await show($('photoPreview'), file, 'load', 40*1024*1024); photo = file; $('photoPreview').hidden = false; status('');}
+    try {await show('image', file); photo = file; $('photoPreview').hidden = false; status('');}
     catch {status('Deze foto kan hier niet worden geopend. Probeer een andere foto.', true);}
     render();
   });
@@ -108,7 +108,7 @@
     const file = $('motion').files[0], video = $('motionPreview'); motion = null; quote = null; video.hidden = true; $('clip').hidden = true; render();
     if (!file) return;
     if (!VIDEO_TYPES.includes(file.type)) {status('Kies een MP4-, WebM- of MOV-video.', true); return;}
-    try {await show(video, file, 'loadedmetadata', 60*1024*1024);}
+    try {await show('video', file);}
     catch {status('Deze video kan hier niet worden geopend. Kies een kortere video of gebruik RIG Studio.', true); render(); return;}
     if (!Number.isFinite(video.duration) || video.duration < 3) {status('Kies een video van minstens 3 seconden.', true); render(); return;}
     motion = file; video.hidden = false; $('clip').hidden = false; status('');

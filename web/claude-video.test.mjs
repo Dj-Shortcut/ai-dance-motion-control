@@ -38,7 +38,7 @@ async function panel(){
   Object.defineProperty(w,'parent',{value:host});
   Object.defineProperty(w,'crypto',{value:webcrypto});
   w.ResizeObserver=class{observe(){}};
-  w.URL.createObjectURL=()=>'blob:fixture';
+  w.URL.createObjectURL=()=>'blob:fixture';w.URL.revokeObjectURL=()=>{};
   Object.defineProperty(w.HTMLImageElement.prototype,'src',{configurable:true,set(v){this._src=v;setTimeout(()=>this.dispatchEvent(new w.Event('load')));},get(){return this._src;}});
   Object.defineProperty(w.HTMLMediaElement.prototype,'src',{configurable:true,set(v){this._src=v;setTimeout(()=>this.dispatchEvent(new w.Event('loadedmetadata')));},get(){return this._src;}});
   Object.defineProperty(w.HTMLMediaElement.prototype,'duration',{configurable:true,get(){return 12.5;}});
