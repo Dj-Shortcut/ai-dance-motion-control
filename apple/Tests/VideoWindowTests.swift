@@ -3,9 +3,9 @@ import XCTest
 @testable import RIGStudio
 
 final class VideoWindowTests: XCTestCase {
-    // Mux four seconds of picture and eight seconds of silence. Both files
-    // exist only in the test's temporary directory.
-    private func movie(in folder: URL, delay: Int64) async throws -> URL {
+    // Give the picture and sound tracks independent lengths without shipping a new fixture.
+    private func movie(in folder: URL, delay: Int64, videoSeconds: Int64 = 4,
+                       audioSeconds: Int64 = 8) async throws -> URL {
         let sound = folder.appendingPathComponent("audio.caf")
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
         do {
@@ -18,13 +18,13 @@ final class VideoWindowTests: XCTestCase {
         let source = AVURLAsset(url: try LocalFile.sample("Beweging", "mp4").url)
         let audio = AVURLAsset(url: sound)
         let edit = AVMutableComposition()
-        for (asset, kind, seconds, offset) in [(source, AVMediaType.video, Int64(4), delay), (audio, .audio, 8, 0)] {
+        for (asset, kind, seconds, offset) in [(source, AVMediaType.video, videoSeconds, delay), (audio, .audio, audioSeconds, 0)] {
             let tracks = try await asset.loadTracks(withMediaType: kind)
             let track = try XCTUnwrap(edit.addMutableTrack(withMediaType: kind, preferredTrackID: kCMPersistentTrackID_Invalid))
             let range = CMTimeRange(start: .zero, duration: CMTime(value: seconds, timescale: 1))
             try track.insertTimeRange(range, of: XCTUnwrap(tracks.first), at: CMTime(value: offset, timescale: 1))
         }
-        let output = folder.appendingPathComponent("longer-audio.mov")
+        let output = folder.appendingPathComponent("media.mov")
         let exporter = try XCTUnwrap(AVAssetExportSession(asset: edit, presetName: AVAssetExportPresetPassthrough))
         exporter.outputURL = output
         exporter.outputFileType = .mov
@@ -70,6 +70,26 @@ final class VideoWindowTests: XCTestCase {
                     XCTFail("Accepted a fragment with missing picture")
                 } catch { XCTAssertEqual(error as? StudioError, .movie) }
             }
+        }
+    }
+
+    func testQuoteIncludesAudioOnlyWhereTheSelectedFragmentHasSamples() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let movie = try await movie(in: folder, delay: 0, videoSeconds: 8, audioSeconds: 3)
+        let photo = try LocalFile.sample("Portret", "jpg")
+        for (start, hasAudio) in [(4.0, false), (0.0, true)] {
+            let input = Request(photo: photo.url, clip: Clip(url: movie, start: start, length: 3),
+                                quality: .standard, samplePair: false)
+            let prepared = try await QuoteMedia.prepare(input)
+            let output = folder.appendingPathComponent("clip-\(start).mp4")
+            try prepared.video.write(to: output)
+            let asset = AVURLAsset(url: output)
+            let audio = try await asset.loadTracks(withMediaType: .audio)
+            let video = try await asset.loadTracks(withMediaType: .video)
+            XCTAssertEqual(video.count, 1)
+            XCTAssertEqual(audio.count, hasAudio ? 1 : 0)
         }
     }
 }

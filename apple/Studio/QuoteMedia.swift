@@ -156,7 +156,15 @@ struct QuoteMedia: Sendable {
         let duration = CMTime(value: Int64(clip.length), timescale: 1)
         guard abs(span.start.seconds) < 0.05, abs(span.end.seconds - duration.seconds) < 0.05
         else { throw StudioError.movie }
-        let sourceAudio = try await asset.loadTracks(withMediaType: .audio).first
+        // A composition may have an audio track but no samples in this clip.
+        // Use the same decision for both AAC encoding and output verification.
+        let sourceAudio: AVAssetTrack?
+        if let audio = try await asset.loadTracks(withMediaType: .audio).first,
+           try await audio.load(.segments).contains(where: { !$0.isEmpty && $0.timeMapping.target.duration > .zero }) {
+            sourceAudio = audio
+        } else {
+            sourceAudio = nil
+        }
         let transform = try await track.load(.preferredTransform)
         let bounds = try await CGRect(origin: .zero, size: track.load(.naturalSize)).applying(transform).standardized
         let box = clip.crop.scaled(to: bounds.size).integral.offsetBy(dx: bounds.minX, dy: bounds.minY)
