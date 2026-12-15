@@ -15,7 +15,7 @@ export async function fixedFlow({
  qualities=FIXED_QUALITIES,funding='credits',balance=1250,payments=false,generation=true,
  video={duration:20,width:1280,height:720},image={width:1280,height:960},
  storage=new Map(),fps=null,capability={supported:true},verification,
- quoteResponse,generationResponse,statusResponse,recentJob=null,packages,nativeSite=true,html,sponsorState='eligible',faceCheck,filterGallery
+ quoteResponse,generationResponse,statusResponse,recentJob=null,packages,nativeSite=true,html,sponsorState='eligible',faceCheck,filterGallery,claudeQuote,beforeGeneration
 }={}){
  const {JSDOM}=await import('jsdom');
  const dom=new JSDOM(html??source('index.html'),{url:'https://rig.example.chatgpt.site/',runScripts:'outside-only'});
@@ -60,6 +60,7 @@ export async function fixedFlow({
   if(path==='/api/payments/orders')return json({orders:[]});
   if(path==='/api/payments/create')return json({checkoutUrl:'https://www.mollie.com/checkout/test-fixture'});
   if(path==='/api/assets'){const kind=options.headers['X-Rig-Asset-Kind'];uploads.push({kind,headers:{...options.headers}});return json({id:`asset-${uploads.length}`,kind,status:'ready'});}
+  if(/^\/api\/generation-quotes\/[0-9a-f-]{36}$/.test(path)){const value=await claudeQuote?.(path.split('/').at(-1));if(value instanceof Response)return value;if(value)return json(value);}
   if(path==='/api/generation-quotes'){
    const input=JSON.parse(options.body);quotes.push(input);
    const custom=await quoteResponse?.(input,quotes.length);if(custom instanceof Response)return custom;
@@ -76,6 +77,7 @@ export async function fixedFlow({
   throw Error('Unexpected fixed-flow request: '+path);
  };
  w.eval(source('app.js'));w.eval(source('flow.js'));
+ beforeGeneration?.(w);
  if(generation)w.eval(source('generation-ui.js'));
  if(payments)w.eval(source('payments.js'));
  const fire=(node,type)=>node.dispatchEvent(new w.Event(type,{bubbles:true}));

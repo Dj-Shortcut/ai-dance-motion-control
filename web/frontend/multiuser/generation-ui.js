@@ -39,7 +39,9 @@
   window.rigGenerationDispose=()=>{stopInstance();if(el('confirmGeneration'))el('confirmGeneration').hidden=true;};
   function recoveryHandle(){const storage=lifecycleBinding.storage,id=storage.getItem('rig-generation-job'),pending=storage.getItem('rig-generation-pending');return {id:/^[A-Za-z0-9_-]{1,100}$/.test(id||'')?id:null,pending:!!pending};}
   function showTracking(){const handle=recoveryHandle();if(!handle.id&&!handle.pending)return false;el('confirmGeneration').hidden=true;el('checkGeneration').hidden=false;document.dispatchEvent(new CustomEvent('rig-generation-tracking',{detail:handle}));if(!el('quoteDialog').open)el('quoteDialog').showModal();return true;}
-  const quoteStale=()=>!quote||window.rigPreparedMedia()!==quote.media||quote.funding!==window.rigVideoFunding||typeof window.rigGenerationQuality==='function'&&window.rigGenerationQuality()!==quote.media.quality;
+  // A quote prepared in Claude has no files on this page; only its funding must still match.
+  const mediaCurrent=q=>q.external===true||window.rigPreparedMedia()===q.media&&(typeof window.rigGenerationQuality!=='function'||window.rigGenerationQuality()===q.media.quality);
+  const quoteStale=()=>!quote||!mediaCurrent(quote)||quote.funding!==window.rigVideoFunding;
   function suspend(){
     if(!lifecycleCurrent())return;suspended=true;resumeRequested=false;quoteWork?.abort.abort();stopWorkflowIntent();
     const attempt=confirmation;if(attempt&&!attempt.submitted){attempt.interrupted=true;confirmation=null;attempt.verifier?.cancel?.();ownerVerifying=false;setActive(false);el('confirmGeneration').disabled=false;el('confirmGeneration').hidden=quote!==attempt.quote;el('checkGeneration').hidden=true;note('De video is niet gestart. Druk opnieuw op Start mijn video als je verder wilt.');}
@@ -276,6 +278,60 @@
     }
     finally { if(quoteWork===work){quoteWork=null;if(!disposed&&bindingCurrent(work.binding))setActive(false);else active=false;} }
   }
+  // Claude opens RIG with #rig-claude-quote=<id>. The fragment never reaches a
+  // server. RIG reads this user's own unexpired quote; the usual passkey
+  // confirmation below is what starts and pays for the video.
+  const CLAUDE_QUOTE=/^#rig-claude-quote=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+  // The hosted Site keeps the link in this tab across sign-in (native-site-boot.mjs);
+  // the server still returns the quote only to the account that made it.
+  function takeClaudeQuote(){
+    let kept=null;try{kept=JSON.parse(window.sessionStorage.getItem('rig-claude-quote')||'null');window.sessionStorage.removeItem('rig-claude-quote');}catch{}
+    const hash=location.hash;
+    if(hash.startsWith('#rig-claude-quote')){
+      try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
+      return CLAUDE_QUOTE.exec(hash)?.[1]??null;
+    }
+    return typeof kept?.id==='string'&&CLAUDE_QUOTE.test('#rig-claude-quote='+kept.id)&&Number.isFinite(kept.at)&&Date.now()-kept.at>=0&&Date.now()-kept.at<10*60*1000?kept.id:null;
+  }
+  // Studio loads this script before its video configuration on the hosted Site,
+  // so a quote waits until the products and funding are known.
+  let waitingClaudeQuote=null;
+  function openClaudeQuoteWhenReady(id){if(window.rigVideoEnabled===true)void openClaudeQuote(id);else waitingClaudeQuote=id;}
+  async function openClaudeQuote(id){
+    if(active||suspended||!lifecycleCurrent())return;
+    if(window.rigScopedStorage.getItem('rig-generation-pending')||window.rigScopedStorage.getItem('rig-generation-job')){el('quoteDialog').showModal();note('Er is al een opdracht gestart. Controleer eerst de status.');el('checkGeneration').hidden=false;return;}
+    const work={abort:new AbortController(),binding:getBinding()};quoteWork=work;
+    const checkWork=()=>{if(work.abort.signal.aborted||quoteWork!==work||!bindingCurrent(work.binding)||disposed)throw Error('Het openen is onderbroken. Je video is niet gestart.');};
+    setActive(true);quote=null;el('quoteDialog').showModal();el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;
+    try {
+      note('Je video uit Claude wordt geopend…');
+      const data=await call(`/api/generation-quotes/${id}`,{signal:work.abort.signal});checkWork();
+      const product=products()[data?.quality];
+      if(data?.id!==id||!product||data.quality==='video-swap'||!Array.isArray(window.rigVideoQualities)||!window.rigVideoQualities.includes(data.quality)||!(Number.isFinite(data.durationSeconds)&&data.durationSeconds>0&&data.durationSeconds<=product.maxSeconds+0.5)||!(data.expiresAt>Date.now()))throw new Error('Deze video uit Claude kan niet worden geopend. Maak hem opnieuw in Claude.');
+      showReviewedType(data.quality);
+      const seconds=Math.round(data.durationSeconds);
+      if(window.rigVideoFunding==='owner-provider'){
+        if(window.rigVideoMode!=='live'||!ownerProvider(data)||data.providerCurrency!=='USD'||!Number.isSafeInteger(data.providerEstimateUsdMicros)||data.providerEstimateUsdMicros<1)throw new Error('De Fal-raming kon niet worden bevestigd.');
+        note(`In Claude voorbereid · ${seconds} seconden. Fal-raming: ${providerCurrency(data.providerEstimateUsdMicros)}. De werkelijke Fal-kosten kunnen afwijken. Pas na je bevestiging wordt de video gestart.`);
+      }else{
+        if(window.rigVideoFunding!=='credits'||window.rigVideoMode!=='live'||ownerProvider(data)||!Number.isSafeInteger(data.priceCents)||data.priceCents<1||data.currency!=='EUR')throw new Error('Deze video uit Claude kan hier niet worden bevestigd.');
+        const status=await call('/api/payments/balance',{signal:work.abort.signal});checkWork();
+        const balance=status?.balance,cost=videos(data.priceCents);
+        if(!Number.isSafeInteger(balance)||balance<0||status.mode!=='live'||status.currency!=='EUR'||status.frozen===true)throw new Error('Je video\'s konden niet worden gecontroleerd.');
+        if(data.priceCents>balance){note(`Deze video kost ${videosText(cost)}. Je hebt nog ${videosText(videos(balance))}.`);buyVideos();return;}
+        note(`In Claude voorbereid · ${seconds} seconden. Kost: ${videosText(cost)}. Je hebt nog ${videosText(videos(balance))}. Mislukt de video door ons, dan krijg je je video terug.`);
+      }
+      // Same one-time approval as a quote made in Studio; the passkey still decides.
+      const hasApproval=Object.hasOwn(data,'approvalToken')||Object.hasOwn(data,'idempotencyKey');
+      if(hasApproval&&(!/^[A-Za-z0-9_-]{43}$/.test(data.approvalToken||'')||!/^[A-Za-z0-9_-]{1,100}$/.test(data.idempotencyKey||'')))throw new Error('De bevestiging is niet beschikbaar. Maak de video opnieuw in Claude.');
+      if(window.rigNativeSite===true&&!hasApproval)throw new Error('Deze prijs kan niet meer worden bevestigd. Maak de video opnieuw in Claude.');
+      quote={id:data.id,media:Object.freeze({quality:data.quality}),funding:window.rigVideoFunding,external:true,...(hasApproval?{approvalToken:data.approvalToken,idempotencyKey:data.idempotencyKey}:{})};
+      el('confirmGeneration').hidden=false;
+    } catch(error) {
+      if(bindingCurrent(work.binding)&&!disposed){quote=null;note(work.abort.signal.aborted?'Het openen is onderbroken. Je video is niet gestart.':error.message||'Deze video uit Claude kon niet worden geopend.');}
+    }
+    finally { if(quoteWork===work){quoteWork=null;if(!disposed&&bindingCurrent(work.binding))setActive(false);else active=false;} }
+  }
   async function recoverGeneration({resumeWorkflow=true,fromHistory=false}={}) {
     if(active||suspended||!lifecycleCurrent())return;const intent=beginWorkflowIntent();setActive(true);el('checkGeneration').disabled=true;
     try {
@@ -298,7 +354,7 @@
     const current=quote,requestId=current.idempotencyKey??crypto.randomUUID(),ownFal=current.funding==='owner-provider';
     const binding={request:window.rigRequest,active:window.rigSessionActive,storage:window.rigScopedStorage};
     const sessionCurrent=()=>!disposed&&window.rigRequest===binding.request&&window.rigSessionActive===binding.active&&window.rigScopedStorage===binding.storage&&typeof binding.active==='function'&&binding.active()===true;
-    const quoteCurrent=()=>quote===current&&window.rigPreparedMedia()===current.media&&current.funding===window.rigVideoFunding&&(typeof window.rigGenerationQuality!=='function'||window.rigGenerationQuality()===current.media.quality);
+    const quoteCurrent=()=>quote===current&&mediaCurrent(current)&&current.funding===window.rigVideoFunding;
     const payload={quoteId:current.id,idempotencyKey:requestId,...(current.transferPolicy===falTransferPolicy?{transferConsent:falTransferPolicy}:{})};let verification=null,submitted=false;
     const attempt={quote:current,submitted:false,interrupted:false};confirmation=attempt;
     try {
@@ -336,7 +392,7 @@
       const clearPending=()=>{let pending;try{pending=JSON.parse(binding.storage.getItem('rig-generation-pending'));}catch{}if(pending?.quoteId===current.id&&pending.idempotencyKey===requestId)binding.storage.removeItem('rig-generation-pending');};
       if(current.funding==='credits'&&error.status===428&&['security_setup_required','step_up_required','verification_invalid','verification_expired'].includes(error.code)){
         clearPending();
-        const reusable=window.rigPreparedMedia()===current.media&&current.funding===window.rigVideoFunding&&(typeof window.rigGenerationQuality!=='function'||window.rigGenerationQuality()===current.media.quality);
+        const reusable=mediaCurrent(current)&&current.funding===window.rigVideoFunding;
         quote=reusable?current:null;note(error.message);el('confirmGeneration').hidden=!reusable;el('checkGeneration').hidden=true;window.rigCustomerVerification?.mount?.(el('quoteDialog'));document.dispatchEvent(new CustomEvent('rig-generation-not-started'));return;
       }
       if([400,409].includes(error.status)&&['subject_rejected','reference_photo_previously_rejected','generation_capacity','provider_limit_exceeded'].includes(error.code)&&(error.generationStarted===false||error.code==='provider_limit_exceeded')){
@@ -448,5 +504,12 @@
     if(ready)await getQuote();
   });
   on(el('quoteDialog'),'close',()=>{stopWorkflowIntent();confirmation?.verifier?.cancel?.();});on(el('quoteDialog'),'cancel',()=>{stopWorkflowIntent();confirmation?.verifier?.cancel?.();});on(el('closeQuote'),'click',()=>{stopWorkflowIntent();if(ownerVerifying)confirmation?.verifier?.cancel?.();el('quoteDialog').close();});on(el('confirmGeneration'),'click',confirm);on(el('checkGeneration'),'click',recoverGeneration);
+  on(document,'rig-video-availability',()=>{
+    const id=waitingClaudeQuote;if(!id)return;waitingClaudeQuote=null;
+    if(window.rigVideoEnabled===true){void openClaudeQuote(id);return;}
+    el('quoteDialog').showModal();el('confirmGeneration').hidden=true;note('Video’s maken is nu niet beschikbaar. Je video is niet gestart.');
+  });
+  on(window,'hashchange',()=>{const id=takeClaudeQuote();if(id)openClaudeQuoteWhenReady(id);});
+  {const id=takeClaudeQuote();if(id)openClaudeQuoteWhenReady(id);}
   window.rigGenerationInstance=Object.freeze({current:lifecycleCurrent,stop:stopInstance,restore:()=>{if(lifecycleCurrent())showTracking();}});
 })();

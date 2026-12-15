@@ -25,6 +25,8 @@ export function nativeApiPath(path,method){
  if(method==='GET'){
   if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,REFERENCE_PAIR_CONFIG_PATH,'/api/generations/recent','/api/provider-balance'].includes(mapped))return mapped;
   if(new RegExp('^/api/generations/'+UUID+'(?:/video)?$').test(mapped))return mapped;
+  // An own unexpired photo quote prepared in Claude, opened in Studio.
+  if(new RegExp('^/api/generation-quotes/'+UUID+'$').test(mapped))return mapped;
   if(u.pathname==='/api/estimate/fal'&&u.search)return mapped;
  }
  // This is an idempotency key (e.g. rigchatgpt_<quote UUID>), not a job UUID.
@@ -126,7 +128,8 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
   if(value?.operation!=='owner-generation')return json({error:'Deze beheerwijziging is niet beschikbaar in de app.'},403);
  }
  const result=await dispatch(signed,nativeEnv);
- if(target==='/api/generation-quotes'&&req.method==='POST'&&result.ok){
+ const claudeQuote=req.method==='GET'&&target.startsWith('/api/generation-quotes/');
+ if((target==='/api/generation-quotes'&&req.method==='POST'||claudeQuote)&&result.ok){
   const quote=await result.json(),approvalReq=new Request(url.origin+'/api/native/generation-quotes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({quoteId:quote.id})});
   const approval=await dispatch(await signedRequest(approvalReq,env,session,'/api/chatgpt/quote-approvals'),nativeEnv);
   if(!approval.ok){
@@ -138,7 +141,7 @@ export async function handleNativeApi(req,env,{db,dispatch,network=fetch}={}){
      typeof value.idempotencyKey!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(value.idempotencyKey)){
    return json({error:'De prijsbevestiging is tijdelijk niet beschikbaar. Vraag de prijs opnieuw op.'},503);
   }
-  return json({...quote,approvalToken:value.approvalToken,idempotencyKey:value.idempotencyKey},201);
+  return json({...quote,approvalToken:value.approvalToken,idempotencyKey:value.idempotencyKey},claudeQuote?200:201);
  }
  if(['/api/session','/api/video-config',PROMPT_EDIT_CONFIG_PATH,REFERENCE_PAIR_CONFIG_PATH].includes(target)&&result.ok){
   const value=await result.json(),ready=Boolean(configuredAndroidOrigin(env));

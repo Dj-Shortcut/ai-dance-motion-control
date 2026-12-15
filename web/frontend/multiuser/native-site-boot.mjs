@@ -47,10 +47,21 @@ function mountAccountDialog({browser,el,logout,binding}) {
  };
 }
 
+// A RIG video prepared in Claude opens Studio with #rig-claude-quote=<id>.
+// Sign-in can return to "/" without the fragment, so this tab keeps the id
+// briefly; generation-ui.js takes it once and the server checks the account.
+function captureClaudeQuote(browser){
+ try{
+  const match=/^#rig-claude-quote=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(browser.location.hash);
+  if(match)browser.sessionStorage.setItem('rig-claude-quote',JSON.stringify({id:match[1],at:Date.now()}));
+ }catch{}
+}
+
 // Bundle this export as the Site's browser entry and call it once. It shares
 // the existing studio, media editor and account-scoped recovery state.
 export async function startNativeSiteApp({window:browser,document=browser?.document,auth,loadScript}={}){
  const invitation=captureSponsorInvitation({browser});
+ captureClaudeQuote(browser);
  const el=id=>document.getElementById(id),status=el('authStatus'),inlineStatus=el('authInlineStatus'),gate=el('authGate'),studio=el('rigStudio');
  // This marker is emitted only by the separate server-built /android/ entry.
  // It selects the store UI, never an identity, entitlement or price authority.

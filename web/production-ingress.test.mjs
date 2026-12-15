@@ -125,3 +125,21 @@ test('native start-photo accepts a bounded multipart body without admitting brow
   assert.equal(denied.calls.length,0);
  }
 });
+test('Claude panel uploads cross the relay only with the feature on, from any origin, without credentials',async()=>{
+ const ticket='/connector/uploads/'+'T'.repeat(43),init={method:'POST',body:new Uint8Array(9),headers:{origin:'https://abc.claudemcpcontent.com','content-type':'image/jpeg','content-length':'9',authorization:'Bearer attacker',cookie:'session=forged','x-rig-asset-kind':'video','x-rig-native-body-sha256':'a'.repeat(64)}};
+ const off=fixture({extra:{RIG_CONNECTOR_ENABLED:'yes'}});
+ assert.equal((await off.fetch(ticket,init)).status,404);assert.equal(off.calls.length,0);
+ const f=fixture({extra:{RIG_CONNECTOR_ENABLED:'yes',RIG_CLAUDE_VIDEO_ENABLED:'yes'}});
+ const preflight=await f.fetch(ticket,{method:'OPTIONS',headers:{origin:'https://abc.claudemcpcontent.com','access-control-request-method':'POST'}});
+ assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),'*');assert.equal(preflight.headers.get('access-control-allow-credentials'),null);assert.equal(f.calls.length,0);
+ const res=await f.fetch(ticket,init);
+ assert.equal(res.status,200);assert.equal(res.headers.get('access-control-allow-origin'),'*');assert.equal(f.calls.length,1);
+ const sent=f.calls[0];assert.equal(sent.url,origin+ticket);assert.equal(sent.headers.get('content-type'),'image/jpeg');assert.equal(sent.headers.get('content-length'),'9');
+ for(const key of ['authorization','cookie','origin','x-rig-asset-kind','x-rig-native-body-sha256',...Object.values(SITE_HEADER_NAMES)])assert.equal(sent.headers.get(key),null,key);
+ assert.equal((await f.fetch(ticket,{...init,headers:{...init.headers,'content-length':String(16*1024*1024+1)}})).status,413);
+ assert.equal((await f.fetch(ticket+'x',init)).status,404);assert.equal((await f.fetch(ticket+'?x=1',init)).status,404);
+ assert.equal((await f.fetch(ticket,{method:'GET',headers:{origin:'https://abc.claudemcpcontent.com'}})).status,404);
+ // Other connector routes keep their same-origin rule.
+ assert.equal((await f.fetch('/mcp',{method:'POST',body:'{}',headers:{origin:'https://abc.claudemcpcontent.com','content-type':'application/json',authorization:'Bearer rig_connector_'+'x'.repeat(43)}})).status,403);
+ assert.equal(f.calls.length,1);
+});

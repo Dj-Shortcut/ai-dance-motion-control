@@ -5,7 +5,8 @@ import {socialPolicy} from './social-policy.mjs';
 import {productionTenantTesting} from './production-tenant.mjs';
 import {nativePath,nativeApiPath} from './native-api.mjs';
 import {START_PHOTO_BODY_MAX} from './native-start-photo.mjs';
-import {connectorPath,connectorBodyLimit,connectorEnabled} from './connector-api.mjs';
+import {connectorPath,connectorBodyLimit,connectorEnabled,claudeVideoEnabled} from './connector-api.mjs';
+import {CLAUDE_UPLOAD_CORS} from './claude-video.mjs';
 import {connectorAccessToken,connectorChallengeHeader} from './connector-oauth.mjs';
 const {BRIDGE_ORIGIN,SITE_ORIGIN}=productionTenantTesting;
 const deny=status=>Response.json({error:'Deze RIG-aanvraag is tijdelijk niet beschikbaar.'},{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
@@ -17,12 +18,18 @@ export default {async fetch(req,env){
   if(u.origin!==BRIDGE_ORIGIN||u.username||u.password||u.hash||(hook||googleHook)&&(u.search||req.method!=='POST')||input&&(u.search||!['GET','HEAD'].includes(req.method))||!hook&&!googleHook&&!input&&!native&&!connector&&!sitesPath(u.pathname+u.search,req.method))return deny(404);
   if(u.pathname==='/api/internal/connector-auth/authorize'&&!connectorEnabled(env))return deny(404);
   if(sitesSocialAuthPath(u.pathname+u.search,req.method)&&u.pathname!=='/api/internal/social/revoke'&&socialPolicy(env).mode==='off')return deny(404);
-  if(connector&&req.headers.has('origin')&&req.headers.get('origin')!==BRIDGE_ORIGIN)return deny(403);
+  // Claude panel uploads run in Claude's sandbox origin. Their single-use
+  // ticket is the only credential; every other connector call stays same-origin.
+  const upload=connector==='upload';
+  if(upload&&!claudeVideoEnabled(env))return deny(404);
+  if(connector&&!upload&&req.headers.has('origin')&&req.headers.get('origin')!==BRIDGE_ORIGIN)return deny(403);
   if(native&&req.headers.has('origin'))return deny(403);
   if(!hook&&!googleHook&&!input&&!native&&!connector&&req.method==='POST'&&req.headers.get('origin')!==SITE_ORIGIN)return deny(403);
   const ip=req.headers.get('cf-connecting-ip');
   if(!ip||ip.length>45||!/^[a-fA-F0-9:.]+$/.test(ip)||typeof env.RIG_PUBLIC_LIMITER?.limit!=='function')return deny(503);
   if((await env.RIG_PUBLIC_LIMITER.limit({key:ip}))?.success!==true)return deny(429);
+  if(upload&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{...CLAUDE_UPLOAD_CORS,'cache-control':'no-store'}});
+  if(upload&&(req.headers.get('content-length')===null||!req.body))return deny(411);
   const max=connector?connectorBodyLimit(connector):native&&u.pathname==='/api/native/start-photo'&&req.method==='POST'?START_PHOTO_BODY_MAX:hook?2048:googleHook?49152:native&&u.pathname.startsWith('/api/native/auth/')?1024:sitesRequestBodyLimit(native?nativeApiPath(u.pathname+u.search,req.method):u.pathname,req.method),length=req.headers.get('content-length');
   if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max))return deny(413);
   const headers=new Headers();
@@ -63,6 +70,7 @@ export default {async fetch(req,env){
   if(!(result instanceof Response)||result.status>=300&&result.status<400)return deny(503);
   const out=new Headers();for(const name of ['content-type','content-length','content-disposition','content-range','accept-ranges','retry-after',...(connector?['www-authenticate','allow']:[])]){const v=result.headers.get(name);if(v!==null)out.set(name,v)}
   out.set('cache-control','private, no-store');out.set('x-content-type-options','nosniff');out.set('referrer-policy','no-referrer');
+  if(upload)for(const [name,value] of Object.entries(CLAUDE_UPLOAD_CORS))out.set(name,value);
   if(req.method==='HEAD'&&result.body)void result.body.cancel().catch(()=>{});
   return new Response(req.method==='HEAD'?null:result.body,{status:result.status,headers:out});
  }catch{return deny(503)}

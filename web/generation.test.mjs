@@ -665,3 +665,17 @@ test('photo standard refuses identity elements and media outside Kling v2.6 limi
 test('legacy qualities keep their per-second price when fixed products are also configured',async()=>{
  const f=fixedFixture();f.assets.video.durationSeconds=8.2;const r=await quote(f,body);assert.equal(r.status,201);assert.equal((await r.json()).priceCents,270);assert.equal(f.qs.get('quote1').model,'fal-ai/kling-video/v3/pro/motion-control');
 });
+test('an owner can read an unexpired photo quote by id, for RIG Studio to confirm a quote prepared in Claude',async()=>{
+ const ID='44444444-4444-4444-8444-444444444444',path='/api/generation-quotes/'+ID;
+ const f=fixedFixture();assert.equal((await quote(f,{...body,quality:'photo-standard',keepSound:true})).status,201);
+ const stored=f.qs.get('quote1');stored.id=ID;f.qs.set(ID,stored);
+ const r=await f.handler(get(path));assert.equal(r.status,200);
+ const value=await r.json();
+ assert.deepEqual({...value,expiresAt:typeof value.expiresAt},{id:ID,quality:'photo-standard',durationSeconds:stored.durationSeconds,billedSeconds:Math.ceil(stored.durationSeconds),priceCents:250,currency:'EUR',expiresAt:'number',keepSound:true});
+ assert.equal(f.calls().providerCalls,0);
+ f.setUser('u2');assert.equal((await f.handler(get(path))).status,404);f.setUser('u1');
+ assert.equal((await f.handler(get('/api/generation-quotes/quote1'))).status,404);
+ stored.expiresAt=Date.now()-1;assert.equal((await f.handler(get(path))).status,410);
+ const swap=fixedFixture();await quote(swap,{...body,quality:'pro'});const other=swap.qs.get('quote1');other.id=ID;swap.qs.set(ID,other);
+ assert.equal((await swap.handler(get(path))).status,404);
+});
