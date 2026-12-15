@@ -57,7 +57,116 @@
   on(window,'pagehide',suspend);
   on(window,'pageshow',event=>{if(suspended||event.persisted)resume();});
   on(document,'visibilitychange',()=>{if(document.visibilityState==='hidden')suspend();else if(document.visibilityState==='visible')resume();});
-  const note = text => { el('quoteMessage').textContent = text; };
+  function mountFailureHelp(){
+    const dialog=el('quoteDialog'),button=el('agentFailureButton'),panel=el('agentFailurePreview');
+    const preview=el('agentFailureQuestion'),hint=el('agentFailureHint'),copy=el('agentFailureCopy'),chat=el('agentFailureChat');
+    if(!button?.setAttribute||!panel||!preview||!hint||!copy)return;
+    const messages={
+      nl:{title:'Hulp van mijn agent',stage:'Videostatus · Mislukt',copy:'Vraag kopiëren',
+        chat:'Kopiëren en ChatGPT openen',
+        hint:'Lees de vraag en plak die zelf in je chat. RIG verstuurt niets.',copied:'Gekopieerd. Plak de vraag in je chat.',
+        manual:'Kopiëren is niet gelukt. Selecteer de vraag en kopieer de tekst zelf.',
+        ask:'Leg deze melding uit in het Nederlands en geef me één veilige volgende stap. Raad geen nieuwe bestelling of herstart aan zolang de status onzeker is.'},
+      en:{title:'Ask my agent for help',stage:'Video status · Failed',copy:'Copy question',
+        chat:'Copy and open ChatGPT',
+        hint:'Review the question and paste it into your chat yourself. RIG sends nothing.',copied:'Copied. Paste the question into your chat.',
+        manual:'Couldn’t copy the question. Select the text and copy it manually.',
+        ask:'Explain this message in English and give me one safe next step. Don’t suggest a new order or a restart while the status is uncertain.'},
+      fr:{title:'Demander de l’aide à mon agent',stage:'État de la vidéo · Échec',copy:'Copier la question',
+        chat:'Copier et ouvrir ChatGPT',
+        hint:'Relisez la question et collez-la vous-même dans votre discussion. RIG n’envoie rien.',copied:'Question copiée. Collez-la dans votre discussion.',
+        manual:'Copie impossible. Sélectionnez le texte et copiez-le vous-même.',
+        ask:'Expliquez ce message en français et indiquez-moi une seule étape sûre à suivre. Ne proposez ni nouvelle commande ni redémarrage tant que le statut reste incertain.'}
+    };
+    const reasons={
+      // generated from generation-failure.mjs
+      "provider_subject_not_detected":{"nl":"De videodienst herkende geen persoon op je referentiefoto.","en":"The video service could not detect a person in your reference photo.","fr":"Le service vidéo n’a détecté personne sur votre photo de référence."},
+      "provider_input_unavailable":{"nl":"De videodienst kon een invoerbestand niet openen.","en":"The video service could not open an input file.","fr":"Le service vidéo n’a pas pu ouvrir un fichier fourni."},
+      "provider_image_unreadable":{"nl":"De videodienst kon je foto niet lezen.","en":"The video service could not read your photo.","fr":"Le service vidéo n’a pas pu lire votre photo."},
+      "provider_image_too_small":{"nl":"De afmetingen van je foto zijn te klein voor deze bewerking.","en":"Your photo’s dimensions are too small for this edit.","fr":"Les dimensions de votre photo sont trop petites pour cette modification."},
+      "provider_image_too_large":{"nl":"De afmetingen van je foto zijn te groot voor deze bewerking.","en":"Your photo’s dimensions are too large for this edit.","fr":"Les dimensions de votre photo sont trop grandes pour cette modification."},
+      "provider_face_not_detected":{"nl":"De videodienst kon geen gezicht herkennen voor deze bewerking.","en":"The video service could not detect a face for this edit.","fr":"Le service vidéo n’a pas détecté de visage pour cette modification."},
+      "provider_file_too_large":{"nl":"Een van de bestanden is te groot voor deze bewerking.","en":"One of the files is too large for this edit.","fr":"Un des fichiers est trop volumineux pour cette modification."},
+      "provider_image_format":{"nl":"De videodienst ondersteunt het bestandsformaat van deze foto niet.","en":"The video service does not support this photo format.","fr":"Le service vidéo ne prend pas en charge le format de cette photo."},
+      "provider_video_format":{"nl":"De videodienst ondersteunt het bestandsformaat van deze video niet.","en":"The video service does not support this video format.","fr":"Le service vidéo ne prend pas en charge le format de cette vidéo."},
+      "provider_video_too_long":{"nl":"Het fragment is te lang voor deze bewerking.","en":"The clip is too long for this edit.","fr":"L’extrait est trop long pour cette modification."},
+      "provider_video_too_short":{"nl":"Het fragment is te kort voor deze bewerking.","en":"The clip is too short for this edit.","fr":"L’extrait est trop court pour cette modification."},
+      "provider_content_policy":{"nl":"De videodienst heeft de opdracht geweigerd bij de inhoudscontrole.","en":"The video service declined this request during its content safety check.","fr":"Le service vidéo a refusé cette demande lors du contrôle du contenu."},
+      "provider_image_rejected":{"nl":"De videodienst wees de foto af. Er zijn geen verdere details beschikbaar.","en":"The video service rejected the photo. No further details are available.","fr":"Le service vidéo a refusé la photo. Aucun autre détail n’est disponible."},
+      "provider_video_rejected":{"nl":"De videodienst wees het videofragment af. Er zijn geen verdere details beschikbaar.","en":"The video service rejected the video clip. No further details are available.","fr":"Le service vidéo a refusé l’extrait vidéo. Aucun autre détail n’est disponible."},
+      "provider_prompt_rejected":{"nl":"De videodienst wees de beschrijving af. Er zijn geen verdere details beschikbaar.","en":"The video service rejected the prompt. No further details are available.","fr":"Le service vidéo a refusé la description. Aucun autre détail n’est disponible."},
+      "provider_input_rejected":{"nl":"De videodienst wees de invoer af. Er zijn geen verdere details beschikbaar.","en":"The video service rejected the input. No further details are available.","fr":"Le service vidéo a refusé les données fournies. Aucun autre détail n’est disponible."},
+      "provider_timeout":{"nl":"De videodienst heeft de opdracht afgebroken omdat de tijd verstreken was.","en":"The video service stopped the request because it timed out.","fr":"Le service vidéo a interrompu la demande car le délai a expiré."},
+      "provider_unavailable":{"nl":"De verwerking stopte door een technische storing bij de videodienst.","en":"Processing stopped because of a technical issue with the video service.","fr":"Le traitement a été interrompu par un incident technique du service vidéo."},
+      "provider_cancelled":{"nl":"De videodienst meldt dat de opdracht werd geannuleerd.","en":"The video service reports that the request was cancelled.","fr":"Le service vidéo indique que la demande a été annulée."},
+      "provider_billing_locked":{"nl":"De videodienst accepteert momenteel geen opdrachten van RIG.","en":"The video service is currently declining requests from RIG.","fr":"Le service vidéo refuse actuellement les demandes de RIG."},
+      "provider_no_media":{"nl":"De videodienst heeft geen video kunnen maken.","en":"The video service could not produce a video.","fr":"Le service vidéo n’a pas pu produire de vidéo."},
+      "output_duration_mismatch":{"nl":"De geleverde video heeft een andere duur dan je bevestigde fragment.","en":"The returned video has a different duration from the clip you confirmed.","fr":"La durée de la vidéo reçue diffère de celle de l’extrait que vous avez confirmé."},
+      "output_invalid":{"nl":"RIG kon het geleverde videobestand niet afspelen.","en":"RIG could not play the returned video file.","fr":"RIG n’a pas pu lire la vidéo reçue."},
+      "provider_failed":{"nl":"De video is niet gemaakt. Er is geen verdere foutmelding beschikbaar.","en":"The video could not be made. No further error details are available.","fr":"La vidéo n’a pas pu être créée. Aucun autre détail n’est disponible."},
+      "generation_capacity":{"nl":"RIG heeft momenteel onvoldoende capaciteit voor dit fragment. Kies een korter fragment of probeer het later opnieuw.","en":"RIG currently has too little capacity for this clip. Choose a shorter clip or try again later.","fr":"RIG ne dispose pas actuellement de la capacité nécessaire pour cet extrait. Choisissez un extrait plus court ou réessayez plus tard."},
+      "preparation_failed":{"nl":"RIG kon deze opdracht niet naar de videodienst versturen.","en":"RIG could not send this request to the video service.","fr":"RIG n’a pas pu envoyer cette demande au service vidéo."},
+      // end public failures
+    };
+    const language=el('agentTools')?.lang||el('rigDirectLogin')?.lang||document.documentElement.lang;
+    const lang=Object.hasOwn(messages,language)?language:'nl',text=messages[lang];
+    panel.lang=button.lang=lang;
+    button.setAttribute('aria-label',text.title);
+    el('agentFailureTitle').textContent=text.title;
+    copy.textContent=text.copy;
+    const openChat=window.rigFlow?.openFailureChat;
+    const logo=el('agentDialog')?.querySelector('[data-agent="chatgpt"] img');
+    if(chat&&logo&&typeof openChat==='function'){
+      chat.replaceChildren(logo.cloneNode(),text.chat);chat.hidden=false;
+    }
+    let question='',revision=0;
+    function collapse(){
+      revision++;panel.hidden=true;button.setAttribute('aria-expanded','false');
+      preview.textContent='';hint.textContent='';copy.disabled=false;
+      if(chat)chat.disabled=false;
+    }
+    function clear(){collapse();question='';button.hidden=true;}
+    function offer(code){
+      // Only a fixed public code may select text. Never read the visible
+      // status or server-provided reason, which can include private details.
+      if(!lifecycleCurrent()||!dialog.open||!el('checkGeneration').hidden)return;
+      const known=typeof code==='string'&&Object.hasOwn(reasons,code);
+      const description=known?reasons[code][lang]+' ('+code+')':reasons.provider_failed[lang];
+      question='RIG Motion Studio · Web · '+text.stage+'\n'+description+'\n\n'+text.ask;
+      button.hidden=false;
+    }
+    const available=()=>lifecycleCurrent()&&!suspended&&!active&&dialog.open&&el('checkGeneration').hidden&&!button.hidden&&!!question;
+    on(button,'click',()=>{
+      if(!available())return;
+      if(!panel.hidden){collapse();return;}
+      preview.textContent=question;hint.textContent=text.hint;
+      panel.hidden=false;button.setAttribute('aria-expanded','true');preview.focus();
+    });
+    async function copyQuestion(andOpen){
+      if(!available()||panel.hidden||copy.disabled||preview.textContent!==question)return;
+      if(andOpen&&(chat.hidden||window.rigFlow?.openFailureChat!==openChat))return;
+      const attempt=revision;
+      copy.disabled=true;if(chat)chat.disabled=true;
+      hint.textContent=text.hint;
+      let copied=false;
+      try{await navigator.clipboard.writeText(question);copied=true;}catch{}
+      if(attempt!==revision||!lifecycleCurrent())return;
+      copy.disabled=false;if(chat)chat.disabled=false;
+      if(!available()||panel.hidden||preview.textContent!==question)return;
+      hint.textContent=copied?text.copied:text.manual;
+      if(copied&&andOpen&&window.rigFlow?.openFailureChat===openChat)openChat();
+    }
+    on(copy,'click',()=>copyQuestion(false));
+    on(chat,'click',()=>copyQuestion(true));
+    on(dialog,'close',()=>{if(!dialog.open)clear();});
+    on(dialog,'cancel',clear);on(el('authLogout'),'click',clear);
+    on(document,'rig-generation-tracking',clear);
+    on(document,'rig-generation-busy-change',()=>{if(active)clear();});
+    listeners.signal.addEventListener('abort',clear,{once:true});
+    return {offer,clear};
+  }
+  const failureHelp=mountFailureHelp();
+  const note = text => { failureHelp?.clear();el('quoteMessage').textContent = text; };
   const refreshBalance = () => document.dispatchEvent(new Event('rig-balance-changed'));
   function providerFailureMessage(data){
     if(data.state!=='failed')return null;
@@ -253,7 +362,12 @@
       if(!sessionCurrent())return;
       refreshBalance();
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(data.id||''))throw new Error('De opdrachtstatus is onbekend.');
-      if(data.state==='failed'&&failureFinalized(data)){window.rigScopedStorage.removeItem('rig-generation-pending');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;note(providerFailureMessage(data)||'Je bestanden konden niet worden voorbereid. Je krijgt je video terug.');document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id:data.id}}));return;}
+      if(data.state==='failed'&&failureFinalized(data)){
+        window.rigScopedStorage.removeItem('rig-generation-pending');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;
+        note(providerFailureMessage(data)||'Je bestanden konden niet worden voorbereid. Je krijgt je video terug.');
+        failureHelp?.offer(data.failureCode);
+        document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id:data.id}}));return;
+      }
       document.dispatchEvent(new CustomEvent('rig-generation-accepted',{detail:{id:data.id,fromCurrent:true}}));window.rigScopedStorage.setItem('rig-generation-job',data.id);window.rigScopedStorage.removeItem('rig-generation-pending');recentId=data.id;el('recentVideo').hidden=false;el('confirmGeneration').hidden=true;el('checkGeneration').hidden=false;
       if(intent.current())await follow(data.id,intent);
     } catch(error) {
@@ -329,7 +443,9 @@
         if(finalized&&window.rigScopedStorage.getItem('rig-generation-job')===id)window.rigScopedStorage.removeItem('rig-generation-job');
         el('checkGeneration').hidden=finalized&&!window.rigScopedStorage.getItem('rig-generation-job')&&!window.rigScopedStorage.getItem('rig-generation-pending');
         const message=providerMessage||(finalized?'De video kon niet worden gemaakt. Je krijgt je video terug.':'De video kon niet worden gemaakt. Je tegoed wordt gecontroleerd.');
-        note(message);el('status').textContent=message;return;
+        note(message);el('status').textContent=message;
+        if(finalized)failureHelp?.offer(data.failureCode);
+        return;
       }
       if(['unknown','needs_review'].includes(data.state)){note('De opdracht wordt gecontroleerd. Start niet opnieuw.');return;}
       note('Je video wordt gemaakt…');await delay(5000,intent?.abort.signal);

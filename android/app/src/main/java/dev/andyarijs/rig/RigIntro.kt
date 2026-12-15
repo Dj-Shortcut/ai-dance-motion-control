@@ -36,6 +36,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 // Same colours and letter shape as res/values/colors.xml and drawable/ic_rig_mark.xml.
 private val IntroBackground = Color(0xFF111416)
@@ -60,16 +62,21 @@ private val EaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
  * Opening animation, shown once per cold start on top of the app: a dancer
  * moves for two beats, the head drops into place as the dot of the logo and
  * the R appears. The app itself starts underneath at the same time, so this
- * never delays loading. A tap skips it. With system animations switched off
- * it is not shown at all.
+ * never delays loading. A tap or a server-verified session skips it.
+ * With system animations switched off it is not shown at all.
  */
 @Composable
-fun RigIntro(content: @Composable () -> Unit) {
+fun RigIntro(appState: StateFlow<RigScreenState>, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val motionAllowed = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
     var done by rememberSaveable { mutableStateOf(!motionAllowed) }
+    if (!done) LaunchedEffect(appState) {
+        // Stop observing as soon as the intro ends. Signing out must not replay it.
+        appState.first { it.session != null }
+        done = true
+    }
     Box(Modifier.fillMaxSize()) {
         // While the animation covers the app, taps do not reach it, so screen
         // readers should not announce its controls either.

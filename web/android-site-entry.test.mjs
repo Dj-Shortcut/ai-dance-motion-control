@@ -24,7 +24,7 @@ test('only the explicit Android entry receives its server-built channel marker',
 async function boot({path='/android/',marked=true,signedIn=true}={}){
  const dom=new JSDOM(marked?html.replace('<head>','<head>'+marker):html,{url:origin+path}),w=dom.window,loaded=[],calls=[];
  for(const dialog of w.document.querySelectorAll('dialog')){dialog.showModal=function(){this.open=true;};dialog.close=function(){this.open=false;};}
- const auth={currentSession:async()=>signedIn,sessionSubject:async()=>user,watchSession:()=>()=>{},dispose(){},api:async(path)=>{calls.push(path);return Response.json(path==='/api/session'?{userId:user}:{enabled:false});}};
+ const auth={currentSession:async()=>signedIn,sessionSubject:async()=>signedIn?user:null,watchSession:()=>()=>{},dispose(){},api:async(path)=>{calls.push(path);return Response.json(path==='/api/session'?{userId:user}:{enabled:false});}};
  const app=await startNativeSiteApp({window:w,auth,loadScript:async name=>{loaded.push(name);}});
  return {dom,w,d:w.document,loaded,calls,app,close(){app.dispose();dom.window.close();}};
 }

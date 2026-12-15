@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_help_title">Demander de l’aide à mon agent</string>
+    <string name="agent_help_hint">Copiez cette question et collez-la dans votre discussion. RIG n’envoie rien.</string>
+    <string name="agent_help_copy">Copier la question</string>
+    <string name="agent_help_copied">Question copiée. Collez-la dans votre discussion.</string>
+    <string name="agent_help_copy_failed">Impossible de copier la question. Réessayez.</string>
+    <string name="agent_help_unknown">L’application signale une erreur sans autre détail à partager.</string>
+    <string name="agent_help_start">Accueil</string>
+    <string name="agent_help_choose">Choix de la modification</string>
+    <string name="agent_help_confirm">Confirmation</string>
+    <string name="agent_help_result">État de la vidéo</string>
+    <string name="agent_help_question">Expliquez ce message en français et indiquez-moi une seule étape sûre à suivre. Ne proposez ni nouvelle commande ni redémarrage tant que le statut reste incertain.</string>
+    <string name="agent_help_chatgpt">Copier et ouvrir ChatGPT</string>
+    <string name="agent_help_no_browser">Question copiée. Ouvrez ChatGPT et collez la question dans votre discussion.</string>
+    <string name="rig_wait">Veuillez patienter…</string>
+</resources>

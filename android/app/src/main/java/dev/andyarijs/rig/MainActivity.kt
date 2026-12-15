@@ -12,14 +12,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.browser.customtabs.CustomTabsIntent
 import kotlinx.coroutines.launch
 
-/** The browser is used only for the external identity provider, never for RIG screens. */
+/** RIG screens stay native. External sign-in and personal chat open in the browser. */
 class MainActivity : ComponentActivity() {
     private val model: RigViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         handleCallback(intent)
-        setContent { RigIntro { RigApp(model, onLogin = {
+        setContent { RigIntro(model.state) { RigApp(model, onLogin = {
             runCatching {
                 val tab = CustomTabsIntent.Builder().build()
                 tab.intent.putExtra(Browser.EXTRA_HEADERS, Bundle().apply {
@@ -34,7 +34,15 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleCallback(intent) }
     override fun onResume() { super.onResume(); model.resume() }
-    override fun onPause() { model.pause(); super.onPause() }
+    // A partial chat pauses the activity even though its controls remain in use.
+    override fun onPause() {
+        if (model.chatWindow == null) model.pause()
+        super.onPause()
+    }
+    override fun onStop() {
+        model.pause()
+        super.onStop()
+    }
     private fun handleCallback(intent: Intent?) {
         val uri = intent?.data ?: return
         if (intent.action != Intent.ACTION_VIEW) return

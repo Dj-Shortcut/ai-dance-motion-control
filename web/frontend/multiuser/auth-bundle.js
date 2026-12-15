@@ -21046,7 +21046,7 @@ ${suffix}`;
     const subject = await auth.sessionSubject();
     if (!subject) {
       binding.dispose();
-      throw Error("Missing session");
+      throw Object.assign(Error("Missing session"), { code: "missing_session" });
     }
     let ended = false, unsubscribe = () => {
     };
@@ -21065,7 +21065,16 @@ ${suffix}`;
       if (await auth.sessionSubject() !== subject) end();
       return !ended;
     }
-    await checkCurrent();
+    try {
+      await checkCurrent();
+    } catch (error) {
+      if (!ended) {
+        ended = true;
+        unsubscribe();
+        binding.dispose();
+      }
+      throw error;
+    }
     return { checkCurrent, stop: () => {
       if (!ended) {
         ended = true;

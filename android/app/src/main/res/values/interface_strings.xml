@@ -6,6 +6,12 @@
     <string name="rig_close">Sluiten</string>
     <string name="rig_cancel">Annuleren</string>
     <string name="rig_back">Terug</string>
+    <string name="rig_agent">Mijn agent</string>
+    <string name="rig_agent_open">Open %1$s</string>
+    <string name="rig_agent_pin">%1$s als favoriet</string>
+    <string name="rig_agent_choose">Mijn agent. Kies een dienst om je gesprek te openen.</string>
+    <string name="rig_agent_privacy">Je chats en geheugen blijven bij die dienst. RIG stuurt geen tekst of bestanden mee. Gedeeld toestel? Controleer met welk account je chat.</string>
+    <string name="rig_agent_unavailable">De chat kon niet worden geopend. Controleer je browser en probeer opnieuw.</string>
     <string name="rig_history">Mijn video’s</string>
     <string name="rig_use_test_code">Code gebruiken</string>
     <string name="rig_test_credit">Testtegoed</string>

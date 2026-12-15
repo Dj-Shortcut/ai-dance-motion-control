@@ -34,6 +34,46 @@ test('native Site session supplies identity and binds API calls without a provid
   assert.equal(calls.length,count);assert.equal(calls.some(([url])=>/supabase|google|auth-config/.test(url)),false);
  }finally{auth.dispose();dom.window.close();}
 });
+test('native Studio starts with four fresh session reads and watches the first verified account',async()=>{
+ const {dom,w,d}=page(),reads=[];
+ let watching=false,atOpen;
+ w.setInterval=()=>{watching=true;return 1;};w.clearInterval=()=>{watching=false;};
+ const auth=createNativeSiteAuth({browser:w,fetchImpl:async(url,init)=>{
+  if(new URL(url).pathname!=='/api/session')return Response.json({enabled:false});
+  reads.push([init.method,init.cache,watching]);
+  return Response.json({userId:alice});
+ }});
+ const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{atOpen??=reads.slice();}});
+ try{
+  assert.deepEqual(atOpen,[false,true,true,true].map(watched=>['GET','no-store',watched]));
+  assert.equal(app.binding.userId,alice);assert.equal(d.querySelector('#rigStudio').hidden,false);
+  assert.equal(reads.length,6,'the subsequent video config read still verifies before and after');
+ }finally{app.dispose();dom.window.close();}
+});
+
+for(const at of [1,2,3,4])for(const failure of [401,403,409,503,...(at===1?[]:['switch'])]){
+ test(`native startup stops at session read ${at} on ${failure}`,async()=>{
+  const {dom,w,d}=page();let attempts=0,loads=0,watching=false,other=0;
+  w.setInterval=()=>{watching=true;return 1;};w.clearInterval=()=>{watching=false;};
+  const auth=createNativeSiteAuth({browser:w,fetchImpl:async url=>{
+   if(new URL(url).pathname!=='/api/session'){other++;return Response.json({enabled:false});}
+   if(++attempts!==at)return Response.json({userId:alice});
+   if(failure==='switch')return Response.json({userId:bob});
+   return Response.json(failure===409?{code:'session_conflict'}:{},{status:failure});
+  }});
+  const app=await startNativeSiteApp({window:w,auth,loadScript:async()=>{loads++;}});
+  try{
+   assert.equal(attempts,at);assert.equal(watching,false);assert.equal(other,0);assert.equal(loads,0);
+   assert.equal(app.binding,undefined);assert.equal(w.rigRequest,undefined);
+   assert.equal(d.querySelector('#rigStudio').hidden,true);assert.equal(d.querySelector('#authGate').hidden,false);
+   const label=d.querySelector('#authStatus').textContent,login=d.querySelector('#authLogin');
+   if(failure===503){assert.match(label,/momenteel niet beschikbaar/);assert.equal(login.hidden,true);}
+   else if(failure===409){assert.match(label,/twee RIG-accounts/);assert.equal(login.getAttribute('href'),'/auth/signout');}
+   else {assert.equal(login.hidden,false);assert.match(label,at===1?/Meld je aan om RIG te gebruiken/:/aanmelding is gewijzigd/);}
+  }finally{app.dispose();dom.window.close();}
+ });
+}
+
 test('native account changes abort the bound UI and cannot authorize a write as another user',async()=>{
  const {dom,w,d}=page(),gate=deferred(),reached=deferred();let user=alice,writes=0,ended=0;
  const auth=createNativeSiteAuth({browser:w,fetchImpl:async(url)=>{if(new URL(url).pathname==='/api/session')return Response.json({userId:user});writes++;reached.resolve();return gate.promise;}});
@@ -148,7 +188,7 @@ test('native explicit logout clears only the current account persisted trial slo
 });
 test('native visitor can sign in without loading the studio or requiring Google',async()=>{
  const {dom,w,d}=page();let loaded=0;
- const app=await startNativeSiteApp({window:w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>{loaded++;}});
+ const app=await startNativeSiteApp({window:w,auth:{sessionSubject:async()=>null,dispose(){}},loadScript:async()=>{loaded++;}});
  try{assert.equal(loaded,0);assert.equal(d.getElementById('authLogin').hidden,false);assert.equal(d.getElementById('rigStudio').hidden,true);assert.equal(d.getElementById('authLogin').textContent,'Aanmelden');}finally{app.dispose();dom.window.close();}
 });
 test('customers offered only editing can open it after selecting a photo, without a create button',async()=>{
@@ -382,7 +422,7 @@ test('back-forward cache hides the private document before suspension and reload
 
 test('account references remain absent while signed out and ignore caller-supplied identity in the page URL',async()=>{
  const anonymous=page('https://rig.example.chatgpt.site/?userId='+bob);
- const signedOut=await startNativeSiteApp({window:anonymous.w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>{throw Error('No scripts for anonymous visitor');}});
+ const signedOut=await startNativeSiteApp({window:anonymous.w,auth:{sessionSubject:async()=>null,dispose(){}},loadScript:async()=>{throw Error('No scripts for anonymous visitor');}});
  try{
   assert.equal(anonymous.d.getElementById('accountReference').textContent,'');assert.equal(anonymous.d.getElementById('accountReferenceRow').hidden,true);assert.equal(anonymous.d.getElementById('accountButton').hidden,true);
  }finally{signedOut.dispose();anonymous.dom.window.close();}
@@ -406,7 +446,7 @@ test('a signed-out visitor can start each configured direct login from the first
    const android=lang==='fr',path=android?'/android/':'/';
    const initial=android?html.replace('<head>','<head><meta name="rig-app-channel" content="google-play">'):html;
    const {dom,w,d}=page('https://rig.example.chatgpt.site'+path,renderStudioSocialLogin(initial,{providers,language:lang,android}));
-   const app=await startNativeSiteApp({window:w,auth:{currentSession:async()=>false,dispose(){}},loadScript:async()=>assert.fail('A signed-out page does not load Studio')});
+   const app=await startNativeSiteApp({window:w,auth:{sessionSubject:async()=>null,dispose(){}},loadScript:async()=>assert.fail('A signed-out page does not load Studio')});
    try{
     assert.equal(d.querySelector('#authGate').hidden,false);
     const hosted=d.querySelector('#authLogin');
