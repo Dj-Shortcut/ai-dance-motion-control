@@ -40,7 +40,10 @@ test('public MCP reads stored owned video states without polling, dispatch, sett
   const call=async(subject,name,args={})=>(await rpc(subject,directory,'tools/call',{name,arguments:args})).result;
   const directoryTools=(await rpc('alice',directory,'tools/list',{})).result.tools.map(tool=>tool.name).sort();
   assert.deepEqual(directoryTools,['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
-  assert.ok((await rpc('alice','/mcp','tools/list',{})).result.tools.some(tool=>tool.name==='rig_confirm_generation'));
+  assert.deepEqual((await rpc('alice','/mcp','tools/list',{})).result.tools.map(tool=>tool.name).sort(),['rig_activate_invitation',...directoryTools]);
+  for(const name of ['rig_prepare_files','rig_create_quote','rig_confirm_generation']){
+   assert.equal((await rpc('alice','/mcp','tools/call',{name,arguments:{}})).error.code,-32602,name);
+  }
   const account=await call('alice','rig_get_account');
   assert.deepEqual(account.structuredContent,{balanceCents:0,currency:'EUR',frozen:false});
   assert.ok(!JSON.stringify(account).includes(session.userId));

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "rig-motion-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Write a brief for a RIG video, check your RIG account and follow an existing video job.",
   "author": {
     "name": "Andy Arijs",
@@ -16,7 +16,7 @@
       "interface": {
         "displayName": "RIG Motion Studio",
         "shortDescription": "Plan and track RIG videos",
-        "longDescription": "Describe what you want to make with your media and get a brief you can use in RIG Studio. Check the capabilities and balance of your connected RIG account, or look up the status of an existing video. Open Studio to select your files, review the price and decide whether to generate.",
+        "longDescription": "Plan a video from one photo and one clip. Compare the available RIG products and their clip limits. Check the capabilities and balance of your connected RIG account, or look up the status of an existing video. Open Studio to select your files, review the price and decide whether to generate.",
         "developerName": "Andy Arijs",
         "category": "Creativity",
         "websiteURL": "https://rig-motion-studio.shortcutcomputerguy.chatgpt.site/",
@@ -26,7 +26,7 @@
         "logo": "./assets/rig.svg",
         "composerIcon": "./assets/rig.svg",
         "defaultPrompt": [
-          "Help me write a video brief for my two reference files.",
+          "Which products can I use with one photo and one video?",
           "Check the status of my latest RIG video.",
           "Open RIG Studio so I can select my files."
         ]
@@ -46,13 +46,13 @@
               "description": "Check the video workflows available for this account.",
               "prompt": "What video workflows are available in my RIG account?",
               "tools_triggered": "rig_get_capabilities",
-              "expected_behavior": "Summarize the workflows returned by Studio and any relevant account restrictions."
+              "expected_behavior": "Report only available products, clip limits and any returned costs in whole videos. Handle an empty list."
             },
             {
               "description": "Help the user continue in Studio.",
-              "prompt": "I want my dog to play every instrument in my band clip. Write a brief and open RIG Studio.",
+              "prompt": "I want to put myself in my band clip. Open RIG Studio.",
               "tools_triggered": "rig_open_studio",
-              "expected_behavior": "Produce a short brief applying the dog to each instrument shot and offer the Studio URL returned by RIG. Nothing is uploaded or generated."
+              "expected_behavior": "Offer the Studio URL returned by RIG. Nothing is uploaded or generated."
             },
             {
               "description": "Look up the most recent job on the demo account.",

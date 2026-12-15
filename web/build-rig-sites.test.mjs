@@ -125,7 +125,7 @@ test('a fresh portable build creates its metadata and serves current UI without 
    const discovery=await worker.fetch(new Request(origin+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),env);
    return (await discovery.json()).result.tools.map(tool=>tool.name).sort();
   };
-  assert.ok((await toolsAt('/mcp')).includes('rig_create_quote'));
+  assert.deepEqual(await toolsAt('/mcp'),['rig_activate_invitation','rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
   assert.deepEqual(await toolsAt('/mcp?profile=chatgpt-directory'),['rig_get_account','rig_get_capabilities','rig_get_generation','rig_get_recent_generation','rig_open_studio']);
   for(let index=0;index<sourceFiles.length;index++)assert.deepEqual(await readFile(join(root,sourceFiles[index])),before[index]);
  }finally{await rm(directory,{recursive:true,force:true});}

@@ -1,3 +1,6 @@
+import {FIXED_MIN_SECONDS,FIXED_QUALITIES,FIXED_PRODUCTS,PHOTO_STANDARD,PHOTO_PRO,VIDEO_SWAP} from './fixed-products.mjs';
+import {REFERENCE_PAIR_CONFIG_PATH} from './reference-pair-contract.mjs';
+import {PROMPT_EDIT_CONFIG_PATH} from './prompt-edit-contract.mjs';
 import {failureMessage} from './generation-failure.mjs';
 import {CHATGPT_JOB_STATUS,publicJobSnapshot,jobFailureMessages} from './chatgpt-job-status.mjs';
 // Site-hosted MCP only. The caller supplies platform-verified authentication
@@ -67,9 +70,13 @@ async function boundedJson(body,max,timeout=15000){
  try{for(;;){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;size+=value.byteLength;if(size>max)throw Error('Body limit');chunks.push(value)}const bytes=new Uint8Array(size);let p=0;for(const part of chunks){bytes.set(part,p);p+=part.length}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}
  finally{clearTimeout(timer);try{void reader.cancel().catch(()=>{})}catch{}}
 }
-async function api(context,path,method='GET',value){
+async function api(context,path,method='GET',value,{fallbackPath}={}){
  const result=await context.request(path,{method,cache:'no-store',...(value!==undefined?{headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}:{})});
  if(!(result instanceof Response))throw Error('Invalid adapter response');
+ if(fallbackPath&&[400,404].includes(result.status)){
+  if(result.body)void result.body.cancel().catch(()=>{});
+  return api(context,fallbackPath);
+ }
  if(!result.ok){if(result.body)void result.body.cancel().catch(()=>{});if(result.status===401)fail('Meld je aan bij RIG om verder te gaan.');if(result.status===402)fail('Je RIG-tegoed is onvoldoende voor deze video.');if(result.status===429)fail('Er zijn te veel aanvragen. Wacht even voordat je de status opnieuw controleert.');if(result.status===403)fail('Deze handeling is voor je account niet beschikbaar of je testtegoed is op.');fail('RIG kon deze aanvraag nog niet afronden. Controleer de app of probeer de status later opnieuw.')}
  return boundedJson(result.body,32768,30000);
 }
@@ -106,9 +113,48 @@ async function allowance(context){
  if(data?.state!=='eligible'||!Number.isSafeInteger(data.remainingCents)||data.remainingCents<0||data.remainingCents>500)throw Error('Invalid allowance');
  return {state:'eligible',remainingCents:data.remainingCents};
 }
-async function videoConfig(context){
- const value=await api(context,'/api/video-config'),ownerProvider=value?.funding==='owner-provider',websiteOnly=['credits','owner-provider'].includes(value?.funding);
+const studioLabels={
+ [PHOTO_STANDARD]:'Op je foto · Standaard',
+ [PHOTO_PRO]:'Op je foto · Pro',
+ [VIDEO_SWAP]:'In de video'
+};
+const studioWorkflow=schema({
+ id:{enum:[...FIXED_QUALITIES]},label:{enum:Object.values(studioLabels)},
+ minDurationSeconds:{const:FIXED_MIN_SECONDS},maxDurationSeconds:{enum:[...new Set(FIXED_QUALITIES.map(id=>FIXED_PRODUCTS[id].maxSeconds))]},
+ costVideos:{enum:[1,2]}
+},['id','label','minDurationSeconds','maxDurationSeconds']);
+
+// The authenticated Studio configuration is the availability gate. Never
+// substitute an older product or an assumed price for a missing server offer.
+function studioWorkflows(config){
+ if(!config.enabled||config.invitationLimits!=null||!['credits','owner-provider'].includes(config.funding)
+  ||!Array.isArray(config.qualities)||!object(config.fixedProducts))return [];
+ const owner=config.funding==='owner-provider';
+ return FIXED_QUALITIES.flatMap(id=>{
+  const offer=config.fixedProducts[id],product=FIXED_PRODUCTS[id];
+  if(!config.qualities.includes(id)||offer?.maxDurationSeconds!==product.maxSeconds)return [];
+  if(!owner&&(offer.currency!=='EUR'||offer.priceCents!==product.priceCents))return [];
+  return [{id,label:studioLabels[id],minDurationSeconds:FIXED_MIN_SECONDS,maxDurationSeconds:product.maxSeconds,
+   ...(owner?{}:{costVideos:product.priceCents/FIXED_PRODUCTS[PHOTO_STANDARD].priceCents})}];
+ });
+}
+function studioCapabilities(cap){
+ const summary=cap.workflows.map(w=>w.label+' ('+w.minDurationSeconds+'–'+w.maxDurationSeconds+' s'+
+  (w.costVideos?', '+w.costVideos+(w.costVideos===1?' video':" video's"):'')+')').join(', ');
+ const message=cap.enabled
+  ? summary+'. Kies één foto en één video in RIG Studio. '+(cap.ownerProvider?'Bekijk daar de raming voor je eigen account. ':'')+'Bevestig de kosten en start daar je video.'
+  :'Er zijn nu geen vaste videoproducten beschikbaar voor dit account. Je kunt bestaande opdrachten blijven bekijken.';
+ return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:cap.workflows,
+  directFilePreparation:false,explicitPriceConfirmation:false},message);
+}
+async function videoConfig(context,studioProducts=false){
+ const value=studioProducts?await api(context,REFERENCE_PAIR_CONFIG_PATH,'GET',undefined,{fallbackPath:PROMPT_EDIT_CONFIG_PATH}):await api(context,'/api/video-config');
+ const ownerProvider=value?.funding==='owner-provider',websiteOnly=['credits','owner-provider'].includes(value?.funding);
  if(typeof value?.enabled!=='boolean'||value.enabled&&!['owner','sponsored','credits','owner-provider'].includes(value.funding)||value.funding==='credits'&&(value.mode!=='live'||value.currency!=='EUR')||ownerProvider&&(value.mode!=='live'||value.providerCurrency!=='USD'))throw Error('Invalid capability');
+ if(studioProducts){
+  const workflows=studioWorkflows(value);
+  return {enabled:workflows.length>0,workflows,funding:value.enabled?value.funding:null,websiteOnly:true,ownerProvider};
+ }
  return {enabled:value.enabled,funding:value.enabled?value.funding:null,websiteOnly,ownerProvider};
 }
 async function pluginGeneration(context){
@@ -118,7 +164,7 @@ async function pluginGeneration(context){
 }
 
 const STUDIO_TOOLS=new Set(['rig_get_account','rig_get_capabilities','rig_open_studio','rig_get_recent_generation','rig_get_generation']);
-export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}],toolNames,studioOrigin=appOrigin,assistantName='ChatGPT',protocolVersions,instructions}={}){
+export function createRigMcp({authenticate,appOrigin,studioOnly=false,studioProducts=false,prepareFiles,issueApproval,consumeApproval,qualities=['standard','pro'],workflows=[{id:'motion_control',maxDurationSeconds:30,animalSingingVerified:false}],toolNames,studioOrigin=appOrigin,assistantName='ChatGPT',protocolVersions,instructions}={}){
  const origin=new URL(appOrigin);if(origin.origin!==appOrigin||origin.protocol!=='https:'||origin.username||origin.password||typeof authenticate!=='function')throw Error('Invalid MCP dependencies');
  const studio=new URL(studioOrigin);if(studio.origin!==studioOrigin||studio.protocol!=='https:'||studio.username||studio.password)throw Error('Invalid Studio origin');
  if(typeof assistantName!=='string'||!/^[A-Za-z][A-Za-z ]{1,30}$/.test(assistantName))throw Error('Invalid assistant name');
@@ -128,14 +174,22 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
  if(prepareFiles!==undefined&&typeof prepareFiles!=='function'||issueApproval!==undefined&&typeof issueApproval!=='function'||consumeApproval!==undefined&&typeof consumeApproval!=='function')throw Error('Invalid MCP adapter');
  if(!Array.isArray(qualities)||!qualities.length||qualities.some(x=>!['standard','pro','edit-standard'].includes(x))||new Set(qualities).size!==qualities.length)throw Error('Invalid qualities');
  const restricted=studioOnly||toolNames!==undefined;
- const confirmation=!restricted&&typeof issueApproval==='function'&&typeof consumeApproval==='function';
- const tools=structuredClone(restricted?BASE_TOOLS.filter(tool=>STUDIO_TOOLS.has(tool.name)):[...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])]).filter(tool=>!toolNames||toolNames.includes(tool.name));
+ const confirmation=!studioProducts&&!restricted&&typeof issueApproval==='function'&&typeof consumeApproval==='function';
+ const tools=structuredClone(restricted?BASE_TOOLS.filter(tool=>STUDIO_TOOLS.has(tool.name)):[...BASE_TOOLS,...(prepareFiles?[PREPARE_TOOL]:[]),...(confirmation?[CONFIRM_TOOL]:[])])
+  .filter(tool=>!toolNames||toolNames.includes(tool.name))
+  .filter(tool=>!studioProducts||STUDIO_TOOLS.has(tool.name)||tool.name==='rig_activate_invitation');
  const outputs=restricted?{...OUTPUTS,...directoryOutputs}:OUTPUTS;
  for(const tool of tools){
   tool.outputSchema=structuredClone(outputs[tool.name]);
   if(restricted){
    if(studioOnly)tool._meta={securitySchemes:[{type:'oauth2',scopes:['resource.invoke']}]};
    if(tool.name==='rig_get_account')tool.description='Lees het huidige RIG-saldo van je aangemelde account in euro en controleer of dit tegoed is geblokkeerd.';
+  }
+  if(studioProducts&&tool.name==='rig_get_capabilities'){
+   tool.description='Lees de vaste producten voor één foto en één video op dit account, met fragmentduur en voor tegoedaccounts de kosten in hele video’s. Bevestigen en starten gebeurt in RIG Studio.';
+   tool.outputSchema.properties.workflows.items=structuredClone(studioWorkflow);
+   tool.outputSchema.properties.directFilePreparation={const:false};
+   tool.outputSchema.properties.explicitPriceConfirmation={const:false};
   }
   if(tool.inputSchema.properties.quality){tool.inputSchema.properties.quality.enum=[...qualities];if(!qualities.includes('pro'))delete tool.inputSchema.properties.quality.default;}
   if(tool.outputSchema.properties.quality)tool.outputSchema.properties.quality.enum=[...qualities];
@@ -152,7 +206,7 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
     return textResult({balanceCents:session.balanceCents,currency:'EUR',frozen:session.frozen},
      `Je RIG-saldo is ${money(session.balanceCents)}.${session.frozen?' Dit tegoed is geblokkeerd.':''}`);
    }
-   const gift=await allowance(context),cap=await videoConfig(context);
+   const gift=await allowance(context),cap=await videoConfig(context,studioProducts);
    if(cap.ownerProvider){
     const wallet=await api(context,'/api/payments/balance');
     if(wallet?.mode!=='live'||wallet.currency!=='EUR'||!Number.isSafeInteger(wallet.balance)||wallet.balance<0||typeof wallet.frozen!=='boolean')throw Error('Invalid RIG wallet');
@@ -161,7 +215,9 @@ export function createRigMcp({authenticate,appOrigin,studioOnly=false,prepareFil
    return textResult({userId:context.userId,currency:'EUR',freeCredit:gift,videoEnabled:cap.enabled,funding:cap.funding},gift.state==='eligible'?`Je hebt ${money(gift.remainingCents)} gratis RIG-testtegoed over.`:cap.websiteOnly?'Je RIG-account is actief. Bekijk je gekochte tegoed en maak een video op de RIG-website.':'Er is nog geen gratis testtegoed aan deze RIG-account gekoppeld.');
   }
   if(name==='rig_get_capabilities'){
-   if(!empty(a))fail('Controleer je aanvraag.');const cap=await videoConfig(context);
+   if(!empty(a))fail('Controleer je aanvraag.');
+   const cap=await videoConfig(context,studioProducts);
+   if(studioProducts)return studioCapabilities(cap);
    return textResult({videoEnabled:cap.enabled,funding:cap.funding,workflows:workflowData,directFilePreparation:!restricted&&!cap.websiteOnly&&Boolean(prepareFiles),explicitPriceConfirmation:!cap.websiteOnly&&confirmation},restricted?`Bereid je videobrief voor in ${assistantName}. Kies je bestanden, bekijk en bevestig de prijs en start je video in RIG Studio.`:cap.websiteOnly?'Gebruik de RIG-website om een video te maken en vooraf de prijs te bekijken. Genereren vanuit ChatGPT volgt later.':'Dit zijn de aangesloten RIG-mogelijkheden. De prijs verschijnt vóór generatie.');
   }
   if(name==='rig_activate_invitation'){
