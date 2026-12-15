@@ -128,14 +128,17 @@ export function createClaudeVideo({db,env,grant,dispatch,bridge,site,now=Date.no
    if(typeof a.keepSound!=='boolean')refuse('Kies of het geluid blijft.');
    seconds=a.seconds;keep=a.keepSound?1:0;
   }else if(a.seconds!==undefined||a.startSeconds!==undefined||a.keepSound!==undefined)refuse('Controleer het bestand.');
-  const t=now(),usage=await db.prepare('SELECT COUNT(*) AS hour, SUM(CASE WHEN used_at IS NULL AND expires_at>? THEN 1 ELSE 0 END) AS open FROM rig_connector_uploads WHERE user_id=? AND created_at>?').bind(t,grant.userId,t-3600000).first();
-  if((usage?.hour??0)>=CLAUDE_UPLOADS_PER_HOUR||(usage?.open??0)>=CLAUDE_OPEN_UPLOADS)refuse('Er zijn te veel uploads gestart. Wacht even en probeer opnieuw.');
-  const ticket=base64url(crypto.getRandomValues(new Uint8Array(32))),expiresAt=t+CLAUDE_UPLOAD_TTL;
-  await db.batch([
-   db.prepare('DELETE FROM rig_connector_uploads WHERE expires_at<?').bind(t-86400000),
-   db.prepare('INSERT INTO rig_connector_uploads(ticket_hash,site_id,subject_hash,user_id,grant_hash,kind,content_type,size,sha256,duration_seconds,start_millis,keep_sound,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(await hashText(ticket),grant.siteId,grant.subjectHash,grant.userId,grant.tokenHash,a.kind,a.contentType,a.size,a.sha256,seconds,startMillis,keep,t,expiresAt)
-  ]);
+  const t=now(),ticket=base64url(crypto.getRandomValues(new Uint8Array(32))),expiresAt=t+CLAUDE_UPLOAD_TTL;
+  const ticketHash=await hashText(ticket);
+  await db.prepare('DELETE FROM rig_connector_uploads WHERE expires_at<?').bind(t-86400000).run();
+  // One SQLite write statement checks both quotas and records the ticket. D1
+  // serializes these writes, so parallel panel calls cannot overrun either cap.
+  const admitted=await db.prepare(`INSERT INTO rig_connector_uploads(ticket_hash,site_id,subject_hash,user_id,grant_hash,kind,content_type,size,sha256,duration_seconds,start_millis,keep_sound,created_at,expires_at)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE
+    (SELECT COUNT(*) FROM rig_connector_uploads WHERE user_id=? AND created_at>?)<?
+    AND (SELECT COUNT(*) FROM rig_connector_uploads WHERE user_id=? AND used_at IS NULL AND expires_at>?)<?
+   RETURNING ticket_hash`).bind(ticketHash,grant.siteId,grant.subjectHash,grant.userId,grant.tokenHash,a.kind,a.contentType,a.size,a.sha256,seconds,startMillis,keep,t,expiresAt,grant.userId,t-3600000,CLAUDE_UPLOADS_PER_HOUR,grant.userId,t,CLAUDE_OPEN_UPLOADS).first();
+  if(admitted?.ticket_hash!==ticketHash)refuse('Er zijn te veel uploads gestart. Wacht even en probeer opnieuw.');
   return {structuredContent:{uploadUrl:bridge+'/connector/uploads/'+ticket,expiresAt},content:[{type:'text',text:'De uploadlink is klaar.'}]};
  }
  async function quoteVideo(a){

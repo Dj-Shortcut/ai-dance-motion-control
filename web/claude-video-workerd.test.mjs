@@ -7,7 +7,7 @@ import {Miniflare} from 'miniflare';
 import {signSitesBridgeRequest,sitesDigest} from './sites-bridge-protocol.mjs';
 import {connectorPkceChallenge} from './connector-oauth.mjs';
 import {seedVerifiedPaidCredit} from './funding-test-support.mjs';
-import {CLAUDE_PHOTO_PROMPT,CLAUDE_VIDEO_RESOURCE,CLAUDE_OPEN_UPLOADS} from './claude-video.mjs';
+import {CLAUDE_PHOTO_PROMPT,CLAUDE_VIDEO_RESOURCE,CLAUDE_OPEN_UPLOADS,CLAUDE_UPLOADS_PER_HOUR} from './claude-video.mjs';
 const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site',BRIDGE='https://rig-api.shortcut-computerguy.workers.dev',PROJECT='appgprj_6aeec13b50448191b88da670dac8aa98',KEY='ad'.repeat(32),OWNER='u-32345678-1234-4123-8123-123456789abc';
 const CALLBACK='https://claude.ai/api/mcp/auth_callback',HOSTED='rig-connector-hosted';
 const IMAGE_ID='11111111-1111-4111-8111-111111111111',VIDEO_ID='22222222-2222-4222-8222-222222222222',QUOTE_ID='33333333-3333-4333-8333-333333333333';
@@ -145,5 +145,27 @@ test('tickets are refused when expired, over the open limit, malformed or after 
   assert.equal((await f.put(live.uploadUrl,IMAGE,'image/jpeg')).status,410);
   assert.equal((await f.put(BRIDGE+'/connector/uploads/'+'b'.repeat(43),IMAGE,'image/jpeg')).status,410);
   assert.equal((await f.seen()).filter(s=>s.route==='POST /api/assets').length,0);
+ }finally{await f.dispose();}
+});
+
+test('parallel upload preparations cannot exceed the open or hourly ticket quotas',async()=>{
+ const f=await fixture();try{
+  const {access_token:token,user}=await f.connect();
+  const ask=()=>f.call(token,'rig_prepare_upload',{kind:'image',contentType:'image/jpeg',size:IMAGE.length,sha256:sha(IMAGE)});
+  const race=async attempts=>Promise.all(Array.from({length:attempts},ask));
+  const openRace=await race(CLAUDE_OPEN_UPLOADS+8);
+  assert.equal(openRace.filter(x=>x.structuredContent).length,CLAUDE_OPEN_UPLOADS);
+  assert.ok(openRace.filter(x=>x.isError).every(x=>/te veel uploads/.test(x.content[0].text)));
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_connector_uploads WHERE user_id=? AND used_at IS NULL').bind(user).first()).n,CLAUDE_OPEN_UPLOADS);
+  await f.db.prepare('UPDATE rig_connector_uploads SET used_at=created_at WHERE user_id=? AND used_at IS NULL').bind(user).run();
+  for(let count=CLAUDE_OPEN_UPLOADS;count<CLAUDE_UPLOADS_PER_HOUR-1;){
+   const size=Math.min(CLAUDE_OPEN_UPLOADS,CLAUDE_UPLOADS_PER_HOUR-1-count),batch=await race(size);
+   assert.equal(batch.filter(x=>x.structuredContent).length,size);count+=size;
+   await f.db.prepare('UPDATE rig_connector_uploads SET used_at=created_at WHERE user_id=? AND used_at IS NULL').bind(user).run();
+  }
+  const hourRace=await race(8);
+  assert.equal(hourRace.filter(x=>x.structuredContent).length,1);
+  assert.ok(hourRace.filter(x=>x.isError).every(x=>/te veel uploads/.test(x.content[0].text)));
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_connector_uploads WHERE user_id=?').bind(user).first()).n,CLAUDE_UPLOADS_PER_HOUR);
  }finally{await f.dispose();}
 });
