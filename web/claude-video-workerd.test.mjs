@@ -41,14 +41,14 @@ async function fixture(bindings={}){
  for(const file of ['production-schema.sql','production-migrations/0019_native_auth.sql','production-migrations/0029_connector_oauth.sql','production-migrations/0032_connector_uploads.sql']){const sql=(await readFile(new URL(file,import.meta.url),'utf8')).replace(/^\s*--.*$/gm,'');for(const statement of sql.split(';').map(x=>x.trim()).filter(Boolean))await db.prepare(statement).run();}
  await db.prepare("INSERT INTO rig_payment_environment VALUES(1,'live')").run();await db.prepare('INSERT INTO rig_production_tenant VALUES(1,?,?,?,?,?,?,?)').bind('native-fixture','live',PROJECT,SITE,BRIDGE,'pfl_NATIVE',BRIDGE+'/api/payments/webhook').run();
  async function signed(path,body,subject='alice'){const r=await signSitesBridgeRequest({env:producer,subject,path,method:'POST',headers:{'content-type':'application/json'},body:new TextEncoder().encode(JSON.stringify(body))});return mf.dispatchFetch(BRIDGE+path,{method:'POST',headers:r.headers,body:JSON.stringify(body)});}
- async function connect(subject='alice'){
+ async function connect(subject='alice',{fund=true}={}){
   const verifier='v'.repeat(43);
   const code=await(await signed('/api/internal/connector-auth/authorize',{challenge:await connectorPkceChallenge(verifier),clientId:HOSTED,redirectUri:CALLBACK},subject)).json();
   const r=await mf.dispatchFetch(BRIDGE+'/oauth/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:code.code,code_verifier:verifier,client_id:HOSTED,redirect_uri:CALLBACK}).toString()});
   assert.equal(r.status,200,await r.clone().text());
   // RIG only prepares files for a funded account, as in production.
   const {user_id:user}=await db.prepare('SELECT user_id FROM rig_connector_grants ORDER BY created_at DESC LIMIT 1').first();
-  if(!(await db.prepare('SELECT 1 FROM rig_ledger WHERE user_id=? LIMIT 1').bind(user).first()))await seedVerifiedPaidCredit(db,user,750);
+  if(fund&&!(await db.prepare('SELECT 1 FROM rig_ledger WHERE user_id=? LIMIT 1').bind(user).first()))await seedVerifiedPaidCredit(db,user,750);
   return {...await r.json(),user};
  }
  let id=1;
@@ -167,5 +167,16 @@ test('parallel upload preparations cannot exceed the open or hourly ticket quota
   assert.equal(hourRace.filter(x=>x.structuredContent).length,1);
   assert.ok(hourRace.filter(x=>x.isError).every(x=>/te veel uploads/.test(x.content[0].text)));
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM rig_connector_uploads WHERE user_id=?').bind(user).first()).n,CLAUDE_UPLOADS_PER_HOUR);
+ }finally{await f.dispose();}
+});
+
+test('an account without RIG credit hears why its file was not prepared, and nothing reaches RIG\'s files',async()=>{
+ const f=await fixture();try{
+  const {access_token:token}=await f.connect('nocredit',{fund:false});
+  const ticket=(await f.call(token,'rig_prepare_upload',{kind:'image',contentType:'image/jpeg',size:IMAGE.length,sha256:sha(IMAGE)})).structuredContent;
+  const refused=await f.put(ticket.uploadUrl,IMAGE,'image/jpeg');
+  assert.equal(refused.status,402);assert.equal(refused.headers.get('access-control-allow-origin'),'*');
+  assert.deepEqual(await refused.json(),{error:'Koop eerst RIG-tegoed om bestanden voor te bereiden.'});
+  assert.equal((await f.seen()).filter(s=>s.route==='POST /api/assets').length,0);
  }finally{await f.dispose();}
 });
