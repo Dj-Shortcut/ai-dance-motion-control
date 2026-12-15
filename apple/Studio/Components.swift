@@ -79,7 +79,7 @@ struct MediaTile: View {
 #if os(macOS)
 // Use AppKit directly. The SwiftUI VideoPlayer bridge can abort while resolving
 // _AVKit_SwiftUI metadata on the M1 test machine.
-private struct MacPlayer: NSViewRepresentable {
+struct MacPlayer: NSViewRepresentable {
     let player: AVPlayer
 
     func makeNSView(context: Context) -> AVPlayerView {

@@ -1,0 +1,4 @@
+// Use only after verifying both signed builds and the published association.
+#include "RIGDomains.xcconfig"
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*] = $(inherited) RIG_APPLE_HTTPS_LOGIN
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=macosx*] = $(inherited) RIG_APPLE_HTTPS_LOGIN

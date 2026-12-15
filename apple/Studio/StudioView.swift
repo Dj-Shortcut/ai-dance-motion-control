@@ -2,6 +2,8 @@ import SwiftUI
 
 struct StudioView: View {
     @State private var studio = Studio()
+    @State private var account = AccountModel()
+    @State private var showAccount = false
     @State private var slot: Slot?
     @State private var editor: Slot?
     @State private var example: Quality?
@@ -70,6 +72,10 @@ struct StudioView: View {
             #endif
             .foregroundStyle(Ink.white).background(Ink.base).preferredColorScheme(.dark)
         }
+        .sheet(isPresented: $showAccount) {
+            AccountView(account: account)
+                .environment(\.locale, Locale(identifier: language))
+        }
         .environment(\.locale, Locale(identifier: language))
     }
 
@@ -99,7 +105,20 @@ struct StudioView: View {
                     }.frame(minHeight: 40)
                 }.fixedSize().accessibilityLabel("Taal").accessibilityIdentifier("language")
                 Text("Lokale simulatie")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Ink.mint)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Ink.quiet)
+                    .lineLimit(2).minimumScaleFactor(0.85)
+                Button {
+                    showAccount = true
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Account", systemImage: account.connected ? "person.crop.circle.fill" : "person.crop.circle")
+                            .font(.subheadline.weight(.semibold)).fixedSize()
+                        Image(systemName: account.connected ? "person.crop.circle.fill" : "person.crop.circle")
+                            .font(.title3)
+                    }
+                    .frame(minWidth: 42, minHeight: 42).contentShape(.rect)
+                }.buttonStyle(.plain).foregroundStyle(Ink.mint)
+                    .accessibilityLabel("Account").accessibilityIdentifier("account")
             }
             if studio.page != .result && studio.page != .processing {
                 let step = studio.page == .start ? 1 : (studio.page == .choose ? 2 : 3)
