@@ -534,3 +534,13 @@ test('a verified session conflict closes the current Studio and invalidates its 
   assert.equal(writes,0);
  }finally{app.dispose();dom.window.close();}
 });
+test('a Claude video link survives sign-in in this tab only as a well-formed quote id',async()=>{
+ const id='66666666-6666-4666-8666-666666666666';
+ for(const [hash,kept] of [['#rig-claude-quote='+id,id],['#rig-claude-quote=../owner',null],['#other',null]]){
+  const {dom,w}=page('https://rig.example.chatgpt.site/'+hash);
+  const auth={currentSession:async()=>false,sessionSubject:async()=>null,watchSession:()=>()=>{},dispose(){},api:async()=>{throw Error('unexpected request');}};
+  const started=await startNativeSiteApp({window:w,auth,loadScript:async()=>{}});
+  try{const value=JSON.parse(w.sessionStorage.getItem('rig-claude-quote')||'null');assert.equal(value?.id??null,kept,hash);if(kept)assert.ok(Date.now()-value.at<5000);}
+  finally{started?.dispose?.();dom.window.close();}
+ }
+});

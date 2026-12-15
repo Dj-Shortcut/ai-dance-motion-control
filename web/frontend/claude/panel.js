@@ -83,10 +83,23 @@
   const motionPreview = Object.assign(document.createElement('video'), {id:'motionPreview', muted:true, playsInline:true, preload:'auto', hidden:true});
   $('photo').after(photoPreview); $('motion').after(motionPreview);
   const previewUrls = new Map();
+  // Same as Studio: a file name or MIME label cannot make an active document.
+  // The preview always carries a literal, non-active media type.
+  function previewBlob(file) {
+    switch (String(file?.type || '').split(';', 1)[0].trim().toLowerCase()) {
+      case 'image/jpeg': return new Blob([file], {type:'image/jpeg'});
+      case 'image/png': return new Blob([file], {type:'image/png'});
+      case 'image/webp': return new Blob([file], {type:'image/webp'});
+      case 'video/mp4': return new Blob([file], {type:'video/mp4'});
+      case 'video/quicktime': return new Blob([file], {type:'video/quicktime'});
+      case 'video/webm': return new Blob([file], {type:'video/webm'});
+      default: throw Error('Dit bestandstype kan niet veilig worden geopend.');
+    }
+  }
   function show(kind, file) {
     const element = kind === 'image' ? photoPreview : motionPreview, ready = kind === 'image' ? 'load' : 'loadedmetadata';
     if (previewUrls.has(kind)) URL.revokeObjectURL(previewUrls.get(kind));
-    const url = URL.createObjectURL(file); previewUrls.set(kind, url);
+    const url = URL.createObjectURL(previewBlob(file)); previewUrls.set(kind, url);
     return new Promise((resolve,reject) => {
       const done = () => {cleanup(); resolve();};
       const fail = () => {cleanup(); reject(Error('load'));};

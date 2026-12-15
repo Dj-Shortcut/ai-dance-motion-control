@@ -13,7 +13,7 @@ const groups={
   'browser-recording-integrity','browser-frame-padding','browser-edit-dimensions','rig-mcp','rig-chatgpt-files','rig-sites-app','rig-plugin-link','build-rig-sites','closed-ui-artifact',
   'generation','invitation-render-budget','customer-security-client','rig-inline-inputs','rig-inline-assets','rig-inline-generation','rig-r2-delivery','rig-r2-inputs','payment','payment-body','payment-rejections','private-upload','provider-response','result-store',
   'social-providers','social-transaction','social-login','price-estimate','price-preflight','reference-model-selection','reference-model-adapters','media-binding','media-redirect','consent-assets','production-bridge-auth',
-  'credit-ledger-paging','webhook-bridge','webhook-worker','owner-fal-guard','closed-video-worker','sites-provider-relay','production-ingress','connector-oauth','claude-video'
+  'credit-ledger-paging','webhook-bridge','webhook-worker','owner-fal-guard','closed-video-worker','sites-provider-relay','production-ingress','connector-oauth','claude-video','claude-quote-ui'
  ],
  workerd:[
   'social-store-workerd','social-private-workerd','social-studio-workerd','native-auth-workerd','connector-oauth-workerd','claude-video-workerd','native-play-review-workerd','reviewer-credit-backing-workerd','account-service-requests-workerd','owner-test-credit-workerd','tester-credit-codes-workerd','owner-credit-codes-workerd',
