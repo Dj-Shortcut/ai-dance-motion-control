@@ -1,6 +1,7 @@
 import {enabledSocialProviders} from './social-login.mjs';
 import {consentSignIn} from './social-login-ui.mjs';
 import {NATIVE_CALLBACK,NATIVE_CODE_TTL,validNativeChallenge} from './native-auth.mjs';
+import {sitesHmac} from './sites-bridge-protocol.mjs';
 const STATE=/^[A-Za-z0-9_-]{43,128}$/;
 const USER=/^u-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const REVIEW_ENDPOINT='https://rig-api.shortcut-computerguy.workers.dev/api/native/auth/play-review';
@@ -33,8 +34,14 @@ const copy = {
   signinHelp: "Gebruik hetzelfde account als op de RIG-website. Je tegoed en video’s gaan mee.",
   withChatGPT: "Aanmelden",
   continueApp: "Verder in de RIG-app",
+  reconsent: "Je account is veranderd of de bevestiging is verlopen. Controleer het account en geef opnieuw toestemming.",
   consent: "De app krijgt toegang tot jouw RIG-tegoed en video’s. Je bevestigt de prijs voordat je een video maakt.",
   continuePhone: "Doorgaan op je telefoon",
+  continueApple: "Doorgaan naar RIG",
+  macReturn: "Zie je in RIG ‘Plak de terugkeerlink’? Kopieer dan het volledige adres van deze pagina met ⌘L en ⌘C. Plak het in dat veld met ⌘V en klik op ‘Aanmelding afronden’.",
+  mobileReturn: "Zie je in RIG ‘Plak de terugkeerlink’? Kopieer dan het volledige adres van deze pagina via de adresbalk. Plak het in dat veld en tik op ‘Aanmelding afronden’.",
+  appleRestart: "Geen veld of adresbalk? Sluit dit venster en start opnieuw in RIG via ‘Handmatig aanmelden met een link’.",
+  applePrivate: "Deel deze aanmeldlink met niemand.",
   reviewRejected: "De review-aanmelding is geweigerd",
   reviewRetry: "Begin opnieuw vanuit RIG met de reviewgegevens uit Play Console.",
   tooMany: "Te veel aanmeldpogingen",
@@ -68,8 +75,14 @@ const copy = {
   signinHelp: "Use the same account as on the RIG website to access your credit and videos.",
   withChatGPT: "Sign in",
   continueApp: "Continue in the RIG app",
+  reconsent: "Your account changed or the confirmation expired. Check your account and approve the sign-in again.",
   consent: "The app will have access to your RIG credit and videos. You confirm the price before making a video.",
   continuePhone: "Continue on your phone",
+  continueApple: "Continue to RIG",
+  macReturn: "If you see “Paste the return link” in RIG, press ⌘L and ⌘C to copy this page’s full address. Paste it into that field with ⌘V and click “Finish signing in”.",
+  mobileReturn: "If you see “Paste the return link” in RIG, copy this page’s full address from the address bar. Paste it into that field and tap “Finish signing in”.",
+  appleRestart: "No field or address bar? Close this window and start again in RIG with “Sign in manually with a link”.",
+  applePrivate: "Do not share this sign-in link with anyone.",
   reviewRejected: "Review sign-in was not accepted",
   reviewRetry: "Start again from RIG and use the RIG review credentials provided in Play Console.",
   tooMany: "Too many sign-in attempts",
@@ -103,8 +116,14 @@ const copy = {
   signinHelp: "Utilisez le même compte que sur le site RIG pour retrouver votre crédit et vos vidéos.",
   withChatGPT: "Se connecter",
   continueApp: "Continuer dans l’application RIG",
+  reconsent: "Votre compte a changé ou la confirmation a expiré. Vérifiez le compte et autorisez à nouveau la connexion.",
   consent: "L’application aura accès à votre crédit RIG et à vos vidéos. Vous confirmez le prix avant de créer une vidéo.",
   continuePhone: "Continuer sur votre téléphone",
+  continueApple: "Continuer vers RIG",
+  macReturn: "Si le champ « Collez le lien de retour » apparaît dans RIG, copiez l’adresse complète de cette page avec ⌘L puis ⌘C. Collez-la dans ce champ avec ⌘V et cliquez sur « Terminer la connexion ».",
+  mobileReturn: "Si le champ « Collez le lien de retour » apparaît dans RIG, copiez l’adresse complète de cette page depuis la barre d’adresse. Collez-la dans ce champ et touchez « Terminer la connexion ».",
+  appleRestart: "Le champ ou la barre d’adresse est absent ? Fermez cette fenêtre et recommencez dans RIG avec « Se connecter manuellement avec un lien ».",
+  applePrivate: "Ne partagez ce lien de connexion avec personne.",
   reviewRejected: "La connexion de test a été refusée",
   reviewRetry: "Réessayez depuis RIG avec les identifiants de test fournis dans la Play Console.",
   tooMany: "Trop de tentatives de connexion",
@@ -113,6 +132,14 @@ const copy = {
  },
 };
 const languages = new Set(Object.keys(copy));
+// Presentation only. Never use browser hints for identity, routing or access.
+function appleHelp(req, t) {
+ const ua=(req.headers.get('user-agent')||'').slice(0,512);
+ if(/\bAndroid\b/i.test(ua))return null;
+ if(/\b(?:iPhone|iPad|iPod)\b/i.test(ua))return t.mobileReturn;
+ if(/\bMacintosh\b/i.test(ua))return /\bMobile\//i.test(ua)?t.mobileReturn:t.macReturn;
+ return null;
+}
 export function preferredLanguage(header) {
  let best = null, weight = 0;
  for (const part of (header || '').slice(0, 1024).split(',')) {
@@ -149,6 +176,35 @@ function page(language,content,status=200,referrerPolicy='no-referrer'){
  return new Response('<!doctype html><html lang="'+lang+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111416"><title>RIG — '+copy[lang].title+'</title><style>body{margin:0;background:#111416;color:#f2f5f3;font:18px system-ui,sans-serif;display:grid;min-height:100dvh;place-items:center}main{width:min(420px,calc(100% - 56px));margin:28px}strong{font-size:32px}h1{font-size:27px;line-height:1.2}p{line-height:1.5;color:#c2cbc5}a,button{display:block;box-sizing:border-box;width:100%;padding:16px;border:0;border-radius:14px;background:#a8efb2;color:#111416;font:600 18px system-ui;text-align:center;text-decoration:none;margin-top:24px}small{color:#a0aaa4;font-size:14px}.account-reference{display:block;overflow-wrap:anywhere;user-select:all;font:inherit}.review-signin{margin-top:28px;padding-top:20px;border-top:1px solid #343d37;font-size:16px}.review-signin summary{cursor:pointer;color:#c2cbc5}.review-signin label{display:block;margin-top:16px}.review-signin input:not([type=hidden]){box-sizing:border-box;width:100%;margin-top:8px;padding:12px;border:1px solid #637168;border-radius:10px;background:#19211c;color:#f2f5f3;font:inherit}.review-signin button{background:#26372b;color:#e3f0e5;border:1px solid #637168;font-size:16px}</style></head><body><main><strong>RIG.</strong>'+content+'</main></body></html>',{status,headers:{'content-language':lang,...(language.cookie?{'set-cookie':language.cookie}:{}),'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':referrerPolicy,'x-content-type-options':'nosniff','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}});
 }
 const APP_LINK_VERSION='app-link-v1';
+// Bind the page the customer saw to this account and PKCE attempt. The form
+// carries only a signed consistency check, never a choice of user or role.
+const consentTTL=15*60*1000;
+const unhex=value=>Uint8Array.from(value.match(/../g),v=>parseInt(v,16));
+async function consentKey(env) {
+ const key=env.RIG_PRODUCTION_PAYMENTS_ENABLED==='yes'?env.RIG_PRODUCTION_SITES_BRIDGE_KEY:env.RIG_SITES_BRIDGE_KEY;
+ const derived=await sitesHmac(key,'rig-native-consent-key-v1');
+ return crypto.subtle.importKey('raw',unhex(derived),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+function consentMessage(origin,ctx,params,issued) {
+ return new TextEncoder().encode(JSON.stringify([origin,APP_LINK_VERSION,ctx.userId,params.get('challenge'),params.get('state'),issued]));
+}
+async function makeConsent(env,origin,ctx,params) {
+ const issued=String(Date.now());
+ const mac=await crypto.subtle.sign('HMAC',await consentKey(env),consentMessage(origin,ctx,params,issued));
+ return issued+'.'+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function matchesConsent(env,origin,ctx,params) {
+ const match=/^(\d{13})\.([a-f0-9]{64})$/.exec(params.get('consent')||'');
+ if(!match)return false;
+ const age=Date.now()-Number(match[1]);
+ if(age < -5000||age>=consentTTL)return false;
+ return crypto.subtle.verify('HMAC',await consentKey(env),unhex(match[2]),consentMessage(origin,ctx,params,match[1]));
+}
+function recheckAccount(params,language) {
+ const t=copy[language.lang||'nl'];
+ const query=new URLSearchParams({flow:APP_LINK_VERSION,challenge:params.get('challenge'),state:params.get('state')});
+ return page(language,'<h1>'+t.continueApp+'</h1><p>'+t.reconsent+'</p><a href="/native/signin?'+escape(query.toString())+'">'+t.recheck+'</a>',409);
+}
 function validParams(params,extra=[]){const keys=['flow','challenge','state',...extra];return [...params.keys()].length===keys.length&&keys.every(key=>params.getAll(key).length===1)&&params.get('flow')===APP_LINK_VERSION&&validNativeChallenge(params.get('challenge'))&&STATE.test(params.get('state')||'');}
 function flowFields(params){return ['flow','challenge','state'].map(key=>'<input type="hidden" name="'+key+'" value="'+escape(params.get(key))+'">').join('');}
 function reviewForm(params,lang) {
@@ -183,6 +239,8 @@ export async function handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl
   if(req.method!=='GET')return error();
   language=await flowLanguage(req,url.searchParams.get('state'));
   const t=text();
+  const help=appleHelp(req,t);
+  if(help)return page(language,'<h1>'+t.didNotOpen+'</h1><p>'+help+'</p><p>'+t.appleRestart+'</p><p>'+t.applePrivate+'</p>');
   return page(language,'<h1>'+t.didNotOpen+'</h1><p>'+t.linksSettings+'</p><p>'+t.restartSignin+'</p>');
  }
  if(url.pathname==='/native/signin'){
@@ -201,14 +259,21 @@ export async function handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl
   // Chrome turns a navigational form POST Origin into null under no-referrer.
   // same-origin preserves the real Origin here and sends no cross-site Referer.
   // Keep no-referrer on the code-bearing callback page below.
-  return page(language,'<h1>'+t.continueApp+'</h1><p>'+t.consent+'</p>'+ownAccountReference(ctx,t)+'<form method="post" action="/native/authorize">'+flowFields(url.searchParams)+'<button type="submit">'+t.continuePhone+'</button></form>'+reviewContent,200,'same-origin');
+  const reference=ownAccountReference(ctx,t);
+  if(!reference)return page(language,'<h1>'+t.unavailable+'</h1><p>'+t.retryApp+'</p>'+reviewContent,200,review?'same-origin':'no-referrer');
+  let consent;
+  try{consent=await makeConsent(env,url.origin,ctx,url.searchParams)}catch{return unavailable()}
+  const label=appleHelp(req,t)?t.continueApple:t.continuePhone;
+  return page(language,'<h1>'+t.continueApp+'</h1><p>'+t.consent+'</p>'+reference+'<form method="post" action="/native/authorize">'+flowFields(url.searchParams)+'<input type="hidden" name="consent" value="'+consent+'"><button type="submit">'+label+'</button></form>'+reviewContent,200,'same-origin');
  }
  const review=url.pathname==='/native/review-authorize';
  if(url.pathname!=='/native/authorize'&&!review)return null;
  if(req.method!=='POST'||url.search||req.headers.get('origin')!==url.origin||!['same-origin','none',null].includes(req.headers.get('sec-fetch-site'))||!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return error();
  let params;try{if(Number(req.headers.get('content-length'))>1024)return error();params=new URLSearchParams(new TextDecoder('utf-8',{fatal:true}).decode(await readBytes(req.body,1024)));}catch{return error();}
  if(!params.has('flow'))return updateRequired();
- if(!validParams(params,review?['username','credential']:[]))return error();
+ // A tab open before an update can restart the same transaction, never approve blindly.
+ if(!review&&validParams(params))return recheckAccount(params,await flowLanguage(req,params.get('state')));
+ if(!validParams(params,review?['username','credential']:['consent']))return error();
  language=await flowLanguage(req,params.get('state'));
  if(review){
   const username=params.get('username'),credential=params.get('credential');
@@ -223,7 +288,8 @@ export async function handleNativeSiteLogin(req,env,{context,readBytes,fetchImpl
   }catch{return unavailable();}
  }
  try{
-  const ctx=await context(req,env);if(!ctx||ctx.session.mode!=='live')return error();
+  const ctx=await context(req,env);
+  if(ctx?.session?.mode!=='live'||!USER.test(ctx.userId||'')||!await matchesConsent(env,url.origin,ctx,params))return recheckAccount(params,language);
   const response=await ctx.request('/api/internal/native-auth/authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({challenge:params.get('challenge')})});
   if(!response.ok)return message('failed','retry',response.status===429?429:503);
   const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readBytes(response.body,2048)));

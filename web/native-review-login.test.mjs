@@ -9,7 +9,7 @@ const SITE='https://rig-motion-studio.shortcutcomputerguy.chatgpt.site';
 const ENDPOINT='https://rig-api.shortcut-computerguy.workers.dev/api/native/auth/play-review';
 const state='s'.repeat(43),challenge=await nativePkceChallenge('v'.repeat(43));
 const username='play-review',credential='private-review-credential_'.padEnd(64,'q'),code='c'.repeat(43);
-const env={RIG_SITES_PRODUCER_ORIGIN:SITE};
+const env={RIG_SITES_PRODUCER_ORIGIN:SITE,RIG_SITES_BRIDGE_KEY:'a'.repeat(64)};
 const readBytes=async(stream,max)=>{const value=new Uint8Array(await new Response(stream).arrayBuffer());if(value.length>max)throw Error('size');return value;};
 const flow=()=>new URLSearchParams({flow:'app-link-v1',challenge,state});
 const fields=()=>{const value=flow();value.set('username',username);value.set('credential',credential);return value;};
@@ -51,7 +51,7 @@ for(const [name,reply]of [
 });
 
 test('review access stays available alongside an existing ChatGPT session',async()=>{
- const response=await run(get(),async()=>Response.json({enabled:true}),async()=>({session:{mode:'live'}})),html=await response.text();
+ const response=await run(get(),async()=>Response.json({enabled:true}),async()=>({userId:'u-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',session:{mode:'live'}})),html=await response.text();
  assert.equal(response.status,200);assert.match(html,/Google Play review/);assert.match(html,/Doorgaan op je telefoon/);
 });
 
@@ -87,7 +87,9 @@ test('following the outage retry rechecks the same PKCE transaction and requires
   assert.equal(recovered.status,200);assert.equal(checks,2);assert.equal(authorizations.length,0);
   const {document,FormData}=recoveredDom.window,form=document.querySelector('form[action="/native/authorize"]');
   assert.ok(form);assert.equal(document.querySelector('a'),null);assert.match(document.body.textContent,/Doorgaan op je telefoon/);
-  const body=new URLSearchParams(new FormData(form));assert.deepEqual([...body],[...flow()]);
+  const body=new URLSearchParams(new FormData(form));assert.deepEqual([...body].filter(([key])=>key!=='consent'),[...flow()]);
+  assert.match(body.get('consent'),/^\d{13}\.[a-f0-9]{64}$/);
+  assert.equal(document.querySelector('form[action="/native/review-authorize"] input[name="consent"]'),null);
   const authorized=await run(post(body,{},form.getAttribute('action')),fetchImpl,context),html=await authorized.text();
   assert.equal(authorized.status,200);assert.equal(checks,3);assert.equal(authorizations.length,1);
   assert.equal(authorizations[0].path,'/api/internal/native-auth/authorize');assert.deepEqual(JSON.parse(authorizations[0].options.body),{challenge});
