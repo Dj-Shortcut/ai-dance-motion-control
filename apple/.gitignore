@@ -1,0 +1,6 @@
+xcuserdata/
+DerivedData/
+*.xcresult/
+Samples/*.jpg
+Samples/*.mp4
+!Studio/Assets.xcassets/AppIcon.appiconset/*.png
