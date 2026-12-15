@@ -3,6 +3,11 @@
 set -euo pipefail
 apk=${1:?Pass the RIG test APK}
 screens=${2:?Pass a directory for the captured screens}
+suite=${RIG_EMULATOR_SUITE:-all}
+case "$suite" in
+    all|language|studio) ;;
+    *) echo "Unknown emulator suite" >&2; exit 2 ;;
+esac
 sdk_tools="${ANDROID_HOME:?}/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_AVD_HOME
@@ -21,6 +26,7 @@ timeout 240 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_
 adb shell wm dismiss-keyguard
 adb install "$apk"
 
+if [[ "$suite" != studio ]]; then
 python3 - "$screens" <<'PY'
 import re
 import subprocess
@@ -45,8 +51,15 @@ def launch():
 def find(*labels):
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
-        adb("shell", "uiautomator", "dump", "/data/local/tmp/rig-language.xml")
-        tree = ET.fromstring(adb("exec-out", "cat", "/data/local/tmp/rig-language.xml"))
+        # Android can return a null accessibility root during app startup.
+        # A fresh filename also prevents matching the previous screen on error.
+        path = f"/data/local/tmp/rig-language-{time.monotonic_ns()}.xml"
+        try:
+            adb("shell", "uiautomator", "dump", path)
+            tree = ET.fromstring(adb("exec-out", "cat", path))
+        except (ET.ParseError, subprocess.CalledProcessError):
+            time.sleep(0.5)
+            continue
         for node in tree.iter("node"):
             if node.get("text") in labels:
                 return node
@@ -82,6 +95,7 @@ find("Choose video")
 capture("04-english-after-cold-start")
 print("Passed Dutch to English, cold start persisted English, and the start screen is accessible.")
 PY
+fi
 
 if [[ -n ${3:-} ]]; then
     adb install "$3"
@@ -95,17 +109,27 @@ if [[ -n ${3:-} ]]; then
             failed=1
         fi
     }
-    run_group "$app_tests.FixedFlowTest" fixed-flow 9
-    run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 4
-    english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
-    run_group "$english_tests" english-workflows 15
-    screenshots=(
-        english-start english-choose english-confirm english-price-consent english-test-code english-credit-receipt
-        english-play-billing english-failed-video english-create-character english-review-photo
-        english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
-        english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-empty-history english-queued
-        english-history-status-unavailable english-history-status-restored
-    )
+    # CI runs both suites on independent devices. Local runs default to all tests.
+    screenshots=()
+    if [[ "$suite" != studio ]]; then
+        english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
+        run_group "$english_tests" english-workflows 15
+        screenshots+=(
+            english-start english-choose english-confirm english-price-consent english-test-code english-credit-receipt
+            english-play-billing english-failed-video english-create-character english-review-photo
+            english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
+            english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-empty-history english-queued
+            english-history-status-unavailable english-history-status-restored
+        )
+    fi
+    if [[ "$suite" != language ]]; then
+        run_group "$app_tests.FixedFlowTest" fixed-flow 9
+        run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 4
+        # Intercept browser intents and use only fixture data in the support flow.
+        run_group "$app_tests.RigAgentChatUiTest" agent-chat 9
+        run_group "$app_tests.RigAgentHelpTest" agent-help 3
+        screenshots+=(agent-start agent-picker agent-pinned agent-quick agent-help)
+    fi
     for screen in "${screenshots[@]}"; do
         # A missing run-as file can return an error string on stdout while adb succeeds.
         if adb shell run-as dev.andyarijs.rig test -s "cache/$screen.png"; then
@@ -122,13 +146,15 @@ for name in sys.argv[2:]:
         if image.read(8) != b"\x89PNG\r\n\x1a\n":
             raise ValueError("Invalid screenshot: " + str(file))
 PYIMAGES
-    media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
-    ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
-    selected="$ui_tests,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
-    run_group "$selected" start-and-media-tests 4
-    selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
-    run_group "$selected" privacy-and-message-tests 7
-    selected="$app_tests.CustomerProviderCopyUiTest,$app_tests.OwnerBalanceUiTest,$app_tests.OwnerPlayLicenseUiTest"
-    run_group "$selected" customer-and-owner-copy 11
+    if [[ "$suite" != language ]]; then
+        media_tests=dev.andyarijs.rig.media.RigMediaInstrumentationTest
+        ui_tests=dev.andyarijs.rig.media.RigNativeUiTest
+        selected="$ui_tests,$media_tests#croppedVideoReferencePreviewMatchesTheSealedJpeg,$media_tests#phonePhotoAppliesExifRotationBeforeCropAndStripsMetadata"
+        run_group "$selected" start-and-media-tests 4
+        selected="$app_tests.LocalizedServerMessagesTest,$app_tests.RigAccountRequestsUiTest#privacyIsAvailableBeforeLoginAndOpensOnlyThePublishedRigPrivacyPage"
+        run_group "$selected" privacy-and-message-tests 7
+        selected="$app_tests.CustomerProviderCopyUiTest,$app_tests.OwnerBalanceUiTest,$app_tests.OwnerPlayLicenseUiTest"
+        run_group "$selected" customer-and-owner-copy 11
+    fi
     exit "$failed"
 fi

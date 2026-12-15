@@ -221,7 +221,7 @@ internal fun translateJobFailure(context: Context, job: RigJob, @StringRes fallb
 // Stable reason codes are the contract; provider-supplied descriptions, URLs,
 // account costs and branded older failureReason payloads never render directly
 // in a customer or tester result. Preserve the useful reason in all languages.
-private val customerFailureIds = mapOf(
+internal val customerFailureIds = mapOf(
     "provider_image_unreadable" to R.string.customer_image_unreadable,
     "provider_image_too_small" to R.string.customer_image_too_small,
     "provider_image_too_large" to R.string.customer_image_too_large,

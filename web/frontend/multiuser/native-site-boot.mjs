@@ -82,7 +82,8 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
  if(!confirmLogout)logout.addEventListener('click',()=>{binding?.dispose({logout:true});endSession();});
  const enable=async()=>{const ready=await enableVideoIfAvailable({binding,window:browser,document,loadScript});if(binding?.isActive())el('videoAvailabilityNote').textContent=browser.rigVideoAvailabilityMessage??(browser.rigVideoUnavailableReason==='owner_test_limit'?'Je eenmalige eigenaarstest is gebruikt. Je bestaande video-opdracht blijft bereikbaar.':browser.rigVideoFunding==='owner-provider'?'Je gebruikt je eigen fal-account. Je ziet de Fal-raming vóór je bevestigt.':browser.rigVideoFunding==='credits'?'Je ziet de prijs vóór je bevestigt. Je betaalt met je RIG-tegoed.':browser.rigVideoFunding==='sponsored'?'Je video’s worden betaald uit je gratis testtegoed. Je ziet de prijs vóór je bevestigt.':!ready?'Activeer je uitnodiging om een video te maken.':browser.rigVideoFunding==='owner'?'Je ziet de prijs vóór je bevestigt. Een bevestigde video gebruikt echt fal-tegoed.':'Je ziet de prijs vóór je een video maakt.');return ready;};
  try{
-  if(!await auth.currentSession()){status.textContent=copy.signedOut;showSignIn(true);return {dispose:endSession};}
+  // The guard's first server read determines both sign-in and the account
+  // to watch. It verifies again after subscribing and before showing Studio.
   const guarded=await prepareGuardedBinding({auth,browser,onChanged:endSession});binding=guarded.binding;unsubscribe=guarded.stop;
   if(ended){binding.dispose();unsubscribe();return {dispose:endSession};}
   browser.rigScopedStorage=binding.scopedStorage;browser.rigDraftStorage=binding.draftStorage;
@@ -114,6 +115,11 @@ export async function startNativeSiteApp({window:browser,document=browser?.docum
   if(!binding.isActive())throw Error('Aanmelding gewijzigd.');
   invitationUi=mountSponsorInvitation({invitation,binding,document,onRedeemed:enable});
   return {binding,dispose:endSession};
- }catch(error){if(error?.code==='session_conflict')endSession(error.code);else if(!ended)(studio.hidden?status:inlineStatus).textContent=copy.failed;return {dispose:endSession};}
+ }catch(error){
+  if(error?.code==='session_conflict')endSession(error.code);
+  else if(!ended&&!binding&&error?.code==='missing_session'){status.textContent=copy.signedOut;showSignIn(true);}
+  else if(!ended)(studio.hidden?status:inlineStatus).textContent=copy.failed;
+  return {dispose:endSession};
+ }
 }
 if(typeof window!=='undefined'&&window.document)void startNativeSiteApp({window});

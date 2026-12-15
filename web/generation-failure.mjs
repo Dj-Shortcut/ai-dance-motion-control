@@ -29,6 +29,8 @@ const messages = Object.freeze({
   preparation_failed: message('RIG kon deze opdracht niet naar de videodienst versturen.', 'RIG could not send this request to the video service.', 'RIG n’a pas pu envoyer cette demande au service vidéo.')
 });
 
+// The web build embeds only these public translations, never provider diagnostics.
+export const publicFailureCodes = Object.freeze(Object.keys(messages));
 export const failureMessage = code => typeof code==='string' && Object.hasOwn(messages, code) ? messages[code] : null;
 export function isPolledFailure(code) {
   return Boolean(failureMessage(code)) && !['preparation_failed','generation_capacity','provider_billing_locked'].includes(code);
