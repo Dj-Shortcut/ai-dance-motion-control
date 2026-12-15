@@ -20,6 +20,7 @@ const producer={RIG_SITES_PROJECT_ID:PROJECT,RIG_SITES_PRODUCER_ORIGIN:SITE,RIG_
 const bundled=await build({stdin:{contents:`import {createProductionCommerceWorker} from './production-commerce-worker.mjs';
 const worker=createProductionCommerceWorker({videoFactory:async(env,{trustedUserId})=>async req=>{
  const url=new URL(req.url);if(url.pathname==='/api/video-config')return Response.json({enabled:true,funding:'credits',...(url.search==='?referencePair=1'?{qualities:['standard','pro','photo-standard','photo-pro','video-swap','owner-only'],fixedProducts:{'photo-standard':{maxDurationSeconds:9,priceCents:250,currency:'EUR'}}}:{})});
+ if(req.method==='GET'&&url.pathname.startsWith('/api/generation-quotes/'))return Response.json({id:url.pathname.slice(23),quality:'photo-standard',durationSeconds:5,priceCents:250,currency:'EUR',expiresAt:Date.now()+60000});
  if(url.pathname==='/api/generation-quotes'){
   const id=crypto.randomUUID(),now=Date.now();await env.PRODUCTION_DB.prepare("INSERT INTO rig_generation_quotes(id,user_id,model,input_json,price_cents,pricing_version,duration_seconds,expires_at,created_at) VALUES(?,?,?,'{}',100,'native-fixture',5,?,?)").bind(id,trustedUserId,'fal-ai/kling-video/v3/pro/motion-control',now+60000,now).run();return Response.json({id,priceCents:100,currency:'EUR'},{status:201});
  }
@@ -300,5 +301,19 @@ test('native upload reserves existing resource budget and acquires the lease bef
   let response=await handleNativeApi(request(customer.accessToken,digest),f.env,{db:f.db,dispatch});assert.equal(response.status,402);assert.equal(reads,0);assert.equal(acquired,0);
   response=await handleNativeApi(request(owner.accessToken,digest),f.env,{db:f.db,dispatch});assert.equal(response.status,200);assert.deepEqual(await response.json(),{body:'abc',userId:OWNER});assert.equal(reads,1);assert.equal(released,1);assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_preparation_reservations').first()).n,1);
   acquired=0;response=await handleNativeApi(request(owner.accessToken,'f'.repeat(64)),f.env,{db:f.db,dispatch});assert.equal(response.status,401);assert.equal(released,2,'failed digest releases only its own lease');assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM rig_preparation_reservations').first()).n,2,'failed input still counts toward the existing resource allowance');
+ }finally{await f.dispose();}
+});
+
+test('Studio on the hosted site opens a Claude-prepared quote with its own one-time approval, never another user\'s',async()=>{
+ const f=await fixture();try{
+  const a=await f.login();await f.db.prepare("INSERT INTO rig_ledger(event_id,user_id,delta) VALUES('claude-quote-funded',?,500)").bind(a.userId).run();
+  const quote=await(await f.call('/api/native/generation-quotes',{},{token:a.accessToken})).json();
+  assert.equal(nativeApiPath('/api/native/generation-quotes/'+quote.id,'GET'),'/api/generation-quotes/'+quote.id);
+  assert.equal(nativeApiPath('/api/native/generation-quotes/not-a-uuid','GET'),null);assert.equal(nativeApiPath('/api/native/generation-quotes/'+quote.id,'POST'),null);
+  const opened=await f.call('/api/native/generation-quotes/'+quote.id,undefined,{token:a.accessToken});assert.equal(opened.status,200,await opened.clone().text());
+  const value=await opened.json();assert.equal(value.id,quote.id);assert.match(value.approvalToken,/^[A-Za-z0-9_-]{43}$/);assert.equal(value.idempotencyKey,'rigchatgpt_'+quote.id);
+  const other=await f.login('other-user');await f.db.prepare("INSERT INTO rig_ledger(event_id,user_id,delta) VALUES('other-funded',?,500)").bind(other.userId).run();
+  const foreign=await f.call('/api/native/generation-quotes/'+quote.id,undefined,{token:other.accessToken});
+  assert.equal(foreign.status,409);assert.equal((await foreign.json()).code,'quote_unavailable');
  }finally{await f.dispose();}
 });

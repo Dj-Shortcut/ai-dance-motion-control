@@ -79,8 +79,11 @@
 
   // Previews: blob URLs first; data URLs where a host policy blocks blob media.
   const dataUrl = file => new Promise((resolve,reject) => {const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(Error('Dit bestand kon niet worden gelezen.')); r.readAsDataURL(file);});
+  // Only the user's own chosen media file, as a blob or base64 media URL.
+  const SAFE_MEDIA_URL = /^(?:blob:|data:(?:image\/(?:jpeg|png|webp)|video\/(?:mp4|webm|quicktime));base64,)/;
   function load(element, url, ready) {
     return new Promise((resolve,reject) => {
+      if (typeof url !== 'string' || !SAFE_MEDIA_URL.test(url)) {reject(Error('load')); return;}
       const done = () => {cleanup(); resolve();};
       const fail = () => {cleanup(); reject(Error('load'));};
       const cleanup = () => {element.removeEventListener(ready,done); element.removeEventListener('error',fail);};
@@ -156,18 +159,19 @@
   }
   // The same local MP4 preparation as RIG Studio. When the browser cannot
   // record MP4, a small original file is trimmed by RIG instead.
+  // The user's sound choice is never changed silently.
   async function prepareMotion(start, length, keepSound) {
-    const media = window.rigMedia;
-    let keep = keepSound, capability = media.preparationCapability({keepSound:keep});
-    if (!capability.supported && capability.code === 'source-audio') {keep = false; capability = media.preparationCapability({keepSound:false});}
+    const media = window.rigMedia, capability = media.preparationCapability({keepSound});
     if (capability.supported) {
       const video = $('motionPreview'), wasMuted = video.muted;
       try {
-        const blob = await media.prepareVideo(video, FULL, start, length, keep, p => status(`Je fragment voorbereiden… ${Math.round(p*100)}% · Houd dit venster in beeld.`), {maxDuration:15});
-        return {blob, extra:{seconds:length, startSeconds:0, keepSound:keep}};
+        const prepared = await media.prepareVideo(video, FULL, start, length, keepSound, p => status(`Je fragment voorbereiden… ${Math.round(p*100)}% · Houd dit venster in beeld.`), {maxDuration:15});
+        if (!(prepared?.blob instanceof Blob)) throw Error('Je fragment kon niet worden voorbereid. Probeer opnieuw.');
+        return {blob:prepared.blob, extra:{seconds:length, startSeconds:0, keepSound}};
       } finally {video.muted = wasMuted; video.pause();}
     }
     if (motion.size <= MAX_UPLOAD) return {blob:motion, extra:{seconds:length, startSeconds:Math.round(start*1000)/1000, keepSound}};
+    if (keepSound && capability.code === 'source-audio') throw Error('Deze browser kan het geluid van je video niet meenemen. Zet "Geluid behouden" uit of gebruik RIG Studio.');
     throw Error(capability.message || 'Deze browser kan je video niet voorbereiden. Gebruik RIG Studio.');
   }
 
@@ -176,12 +180,13 @@
     if (busy || !p || !photo || !motion || !$('consent').checked) return;
     busy = true; render();
     try {
+      // Prepare both files first, so a failed clip sends nothing to RIG.
       status('Je foto voorbereiden…');
       const image = await preparePhoto();
-      status('Je foto naar RIG sturen…');
-      const imageAsset = await upload('image', image.blob, {});
       status('Je fragment voorbereiden… Houd dit venster in beeld.');
       const clip = await prepareMotion(start, length, keepSound);
+      status('Je foto naar RIG sturen…');
+      const imageAsset = await upload('image', image.blob, {});
       status('Je fragment naar RIG sturen…');
       const videoAsset = await upload('video', clip.blob, clip.extra);
       status('Prijs opvragen…');

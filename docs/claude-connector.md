@@ -72,8 +72,10 @@ Staat standaard uit. Met de schakelaar aan krijgt Claude één extra tool,
 6. **In RIG:** de knop opent `https://…chatgpt.site/#rig-claude-quote=<id>`. Het
    fragment gaat naar geen enkele server. Studio leest met de nieuwe route
    `GET /api/generation-quotes/<id>` alleen een eigen, niet-verlopen
-   foto-prijsopgave en toont het gewone bevestigingsvenster. **Start mijn video**
-   vraagt zoals altijd de passkey (Face ID, vingerafdruk of schermcode).
+   foto-prijsopgave en toont het gewone bevestigingsvenster. Net als bij een
+   prijs uit Studio zelf geven de native API en de Site-proxy daarbij een
+   eenmalige prijsbevestiging voor die gebruiker. **Start mijn video** vraagt
+   zoals altijd de passkey (Face ID, vingerafdruk of schermcode).
 7. Daarna kan Claude de video volgen met `rig_get_recent_generation`.
 
 "In de video" (video-swap) zit er bewust niet in: die vraagt de gezichtscontrole

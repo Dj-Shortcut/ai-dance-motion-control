@@ -103,3 +103,49 @@ test('Claude quotes use the same fixed products, prices and photo instruction as
  assert.ok(app.includes(`PHOTO_PROMPT='${CLAUDE_PHOTO_PROMPT}'`),'Studio and Claude send the same photo instruction');
  assert.deepEqual(CLAUDE_VIDEO_PRODUCTS.map(id=>[id,FIXED_PRODUCTS[id].priceCents,FIXED_PRODUCTS[id].maxSeconds]),[['photo-standard',250,9],['photo-pro',500,10]]);
 });
+
+// Shared host script for the recording cases below.
+async function readyPanel(){
+ const p=await panel(),calls=[];
+ p.onRequest(m=>{
+  if(m.method==='ui/initialize')return p.deliver({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2026-01-26'}});
+  if(m.method==='tools/call'){
+   calls.push(JSON.parse(JSON.stringify(m.params)));
+   const result=m.params.name==='rig_prepare_upload'?{uploadUrl:BRIDGE+'/connector/uploads/'+(m.params.arguments.kind==='image'?'photo':'clips').padEnd(43,'x'),expiresAt:Date.now()+600000}
+    :{quoteId:QUOTE,product:'photo-pro',durationSeconds:6,funding:'credits',costVideos:2,balanceVideos:1,enough:false,providerEstimateUsdMicros:null,expiresAt:Date.now()+600000,confirmUrl:SITE+'/#rig-claude-quote='+QUOTE};
+   return p.deliver({jsonrpc:'2.0',id:m.id,result:{structuredContent:result,content:[]}});
+  }
+  if(m.id!==undefined)p.deliver({jsonrpc:'2.0',id:m.id,result:{}});
+ });
+ await p.settle();
+ p.deliver({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{structuredContent:{available:true,funding:'credits',balanceVideos:1,studioUrl:SITE+'/',products:[{id:'photo-pro',label:'Op je foto · Pro',minSeconds:3,maxSeconds:10,costVideos:2}]}}});
+ await p.settle();
+ return {p,calls};
+}
+const run=async p=>{p.doc.getElementById('consent').click();p.doc.getElementById('prepare').click();for(let i=0;i<20&&p.doc.getElementById('quote').hidden&&!p.doc.getElementById('status').classList.contains('error');i++)await p.settle();};
+
+test('a locally recorded MP4 is uploaded as the recorded file, and a short balance links to buying videos',async()=>{
+ const {p,calls}=await readyPanel(),recorded=new Uint8Array(32).fill(5),photo=new Uint8Array([7,7]);
+ const media=p.w.rigMedia;
+ p.w.rigMedia={...media,prepareImage:async()=>({blob:new p.w.Blob([photo],{type:'image/jpeg'})}),preparationCapability:()=>({supported:true,mime:'video/mp4'}),
+  prepareVideo:async(video,crop,start,seconds,keep)=>{assert.deepEqual([start,seconds,keep],[0,6,true]);return {blob:new p.w.Blob([recorded],{type:'video/mp4;codecs=avc1'}),name:'x.mp4',type:'video/mp4',duration:6,width:720,height:1280};}};
+ choose(p,'photo',file('me.png','image/png',photo));choose(p,'motion',file('big.mov','video/quicktime',new Uint8Array(8)));await p.settle();
+ p.doc.getElementById('length').value='6';p.doc.getElementById('length').dispatchEvent(new p.w.Event('change'));
+ await run(p);
+ assert.equal(p.doc.getElementById('status').textContent,'');
+ assert.deepEqual(calls[1].arguments,{kind:'video',contentType:'video/mp4',size:32,sha256:createHash('sha256').update(recorded).digest('hex'),seconds:6,startSeconds:0,keepSound:true});
+ assert.equal(p.doc.getElementById('confirm').textContent,'Open RIG');
+ p.doc.getElementById('confirm').click();await p.settle();assert.deepEqual(p.links,[SITE+'/']);
+ p.w.close();
+});
+
+test('when the browser cannot keep the sound of a large clip, the panel says so and sends nothing',async()=>{
+ const {p,calls}=await readyPanel();
+ p.w.rigMedia={...p.w.rigMedia,prepareImage:async()=>({blob:new p.w.Blob([new Uint8Array(2)],{type:'image/jpeg'})}),preparationCapability:({keepSound})=>keepSound?{supported:false,code:'source-audio',message:'x'}:{supported:true,mime:'video/mp4'}};
+ choose(p,'photo',file('me.jpg','image/jpeg',new Uint8Array(2)));choose(p,'motion',{name:'long.mp4',type:'video/mp4',size:40*1024*1024,arrayBuffer:async()=>new ArrayBuffer(0)});await p.settle();
+ assert.equal(p.doc.getElementById('keepSound').checked,true);
+ await run(p);
+ assert.match(p.doc.getElementById('status').textContent,/Geluid behouden/);
+ assert.deepEqual(calls,[]);assert.equal(p.uploads.length,0);assert.equal(p.doc.getElementById('keepSound').checked,true);
+ p.w.close();
+});

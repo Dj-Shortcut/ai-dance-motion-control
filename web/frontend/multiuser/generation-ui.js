@@ -294,7 +294,6 @@
     const checkWork=()=>{if(work.abort.signal.aborted||quoteWork!==work||!bindingCurrent(work.binding)||disposed)throw Error('Het openen is onderbroken. Je video is niet gestart.');};
     setActive(true);quote=null;el('quoteDialog').showModal();el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;
     try {
-      if(window.rigNativeSite===true)throw new Error('Open deze link in je browser om je video uit Claude te bevestigen.');
       note('Je video uit Claude wordt geopend…');
       const data=await call(`/api/generation-quotes/${id}`,{signal:work.abort.signal});checkWork();
       const product=products()[data?.quality];
@@ -312,7 +311,11 @@
         if(data.priceCents>balance){note(`Deze video kost ${videosText(cost)}. Je hebt nog ${videosText(videos(balance))}.`);buyVideos();return;}
         note(`In Claude voorbereid · ${seconds} seconden. Kost: ${videosText(cost)}. Je hebt nog ${videosText(videos(balance))}. Mislukt de video door ons, dan krijg je je video terug.`);
       }
-      quote={id:data.id,media:Object.freeze({quality:data.quality}),funding:window.rigVideoFunding,external:true};
+      // Same one-time approval as a quote made in Studio; the passkey still decides.
+      const hasApproval=Object.hasOwn(data,'approvalToken')||Object.hasOwn(data,'idempotencyKey');
+      if(hasApproval&&(!/^[A-Za-z0-9_-]{43}$/.test(data.approvalToken||'')||!/^[A-Za-z0-9_-]{1,100}$/.test(data.idempotencyKey||'')))throw new Error('De bevestiging is niet beschikbaar. Maak de video opnieuw in Claude.');
+      if(window.rigNativeSite===true&&!hasApproval)throw new Error('Deze prijs kan niet meer worden bevestigd. Maak de video opnieuw in Claude.');
+      quote={id:data.id,media:Object.freeze({quality:data.quality}),funding:window.rigVideoFunding,external:true,...(hasApproval?{approvalToken:data.approvalToken,idempotencyKey:data.idempotencyKey}:{})};
       el('confirmGeneration').hidden=false;
     } catch(error) {
       if(bindingCurrent(work.binding)&&!disposed){quote=null;note(work.abort.signal.aborted?'Het openen is onderbroken. Je video is niet gestart.':error.message||'Deze video uit Claude kon niet worden geopend.');}

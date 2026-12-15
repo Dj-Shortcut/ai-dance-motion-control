@@ -293,11 +293,13 @@ export function createRigSitesApp({fetchImpl=fetch,uiFiles=ui,verifiedPluginList
     if(length&&(!/^\d+$/.test(length)||Number(length)>max))return reject(413);
     const body=req.method==='POST'?await readBytes(req.body,max):undefined;
     const response=await ctx.request(url.pathname+url.search,{method:req.method,headers:req.headers,body});
-    if(url.pathname==='/api/generation-quotes'&&req.method==='POST'&&response.ok){
+    // A quote prepared in Claude gets the same one-time approval when Studio opens it.
+    const claudeQuote=req.method==='GET'&&/^\/api\/generation-quotes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(url.pathname);
+    if((url.pathname==='/api/generation-quotes'&&req.method==='POST'||claudeQuote)&&response.ok){
      const quote=await readJson(response),approvalResponse=await ctx.request('/api/chatgpt/quote-approvals',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({quoteId:quote.id})});
-     if(approvalResponse.status===409){if(approvalResponse.body)void approvalResponse.body.cancel();return json(quote,201)}
+     if(approvalResponse.status===409){if(approvalResponse.body)void approvalResponse.body.cancel();return json(quote,claudeQuote?200:201)}
      const approval=await readJson(approvalResponse);
-     return json({...quote,approvalToken:approval.approvalToken,idempotencyKey:approval.idempotencyKey},201);
+     return json({...quote,approvalToken:approval.approvalToken,idempotencyKey:approval.idempotencyKey},claudeQuote?200:201);
     }
     return safeResponse(response);
    }catch{return json({error:'De aanvraag kon niet worden afgerond. Controleer eerst je bestaande opdracht.'},503)}
