@@ -52,6 +52,17 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
         }
     }
 
+    @Test fun lastThreeSecondsReachTheSwapQuote() {
+        withSignedInSelection(listOf(PHOTO_STANDARD, VIDEO_SWAP)) { fixture, uploads, quotes ->
+            compose.onNodeWithTag("rig-mode-video").performClick()
+            fixture.onMain { fixture.model.fragmentStart(requireNotNull(fixture.model.state.value.motion).durationMs) }
+            compose.onNodeWithText("Verder").assertIsEnabled().performClick()
+            quote(fixture)
+            assertEquals(listOf("image", "video:3", "image"), uploads)
+            assertEquals(VIDEO_SWAP, quotes.single().getString("quality"))
+        }
+    }
+
     @Test fun anonymousSelectionQuotesProOnThePhotoAfterLogin() {
         withSignedInSelection(listOf(PHOTO_STANDARD, PHOTO_PRO, VIDEO_SWAP)) { fixture, _, quotes ->
             compose.onNodeWithTag("rig-mode-photo").assertIsSelected()
@@ -122,7 +133,8 @@ class VideoPlacementLoginTest : DutchRigUiTest() {
                     val payload = requestJson(request)
                     quotes.add(payload)
                     val quality = payload.getString("quality")
-                    200 to fixedQuote(quality, if (quality == PHOTO_STANDARD) 250 else 500, 8, funding = "sponsored")
+                    200 to fixedQuote(quality, if (quality == PHOTO_STANDARD) 250 else 500,
+                        media.uploads.single { it.startsWith("video:") }.substringAfter(':').toInt(), funding = "sponsored")
                 }
                 else -> error("Unexpected request ${request.method} ${request.url.encodedPath}")
             }

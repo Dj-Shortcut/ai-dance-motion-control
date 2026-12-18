@@ -124,7 +124,7 @@ if [[ -n ${3:-} ]]; then
     fi
     if [[ "$suite" != language ]]; then
         run_group "$app_tests.FixedFlowTest" fixed-flow 9
-        run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 4
+        run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 5
         # Intercept browser intents and use only fixture data in the support flow.
         run_group "$app_tests.RigAgentChatUiTest" agent-chat 9
         run_group "$app_tests.RigAgentHelpTest" agent-help 3

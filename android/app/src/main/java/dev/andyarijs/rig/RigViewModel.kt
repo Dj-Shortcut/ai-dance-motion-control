@@ -100,7 +100,7 @@ data class RigScreenState(
     val maxLength: Int get() = maxLength(product.maxSeconds, startMs)
     fun maxLength(limit: Int, start: Long): Int = fragmentMax(limit, motion?.durationMs ?: 0L, start)
     val fragmentValid: Boolean get() = motion != null && duration in FIXED_MIN_SECONDS..product.maxSeconds &&
-        startMs + duration * 1000L <= motion.durationMs
+        startMs + RigMediaLimits.exportLengthMs(duration) <= motion.durationMs
     val swapIssue: RigSwapIssue? get() {
         val video = motion?.takeIf { mode == MODE_VIDEO && it.isVideo } ?: return null
         val rect = RigMediaLimits.pixelCrop(video.width, video.height, motionCrop)
@@ -142,11 +142,17 @@ internal fun refitFragment(motionMs: Long, startMs: Long, duration: Int, oldLimi
     return if (wasMax) max else max(min(duration, max), min(FIXED_MIN_SECONDS, max))
 }
 
+// Keep the verification tail required for a three-second export, including in restored drafts.
+private fun boundedFragmentStart(motionMs: Long, valueMs: Long): Long? {
+    val latestStart = motionMs - RigMediaLimits.exportLengthMs(FIXED_MIN_SECONDS)
+    if (latestStart < 0) return null
+    return (valueMs.coerceIn(0L, latestStart) / 100L) * 100L
+}
+
 /** Moving the start edge keeps the end where possible; start in 0.1 s steps. */
 internal fun trimFragmentStart(motionMs: Long, startMs: Long, duration: Int, valueMs: Long, limit: Int): Pair<Long, Int>? {
-    if (motionMs < FIXED_MIN_SECONDS * 1000L) return null
+    val start = boundedFragmentStart(motionMs, valueMs) ?: return null
     val end = startMs + duration * 1000L
-    val start = (valueMs.coerceIn(0L, motionMs - FIXED_MIN_SECONDS * 1000L) / 100L) * 100L
     val length = ((end - start) / 1000L).toInt().coerceAtMost(limit)
         .coerceAtMost(((motionMs - start) / 1000L).toInt()).coerceAtLeast(FIXED_MIN_SECONDS)
     return start to length
@@ -154,7 +160,7 @@ internal fun trimFragmentStart(motionMs: Long, startMs: Long, duration: Int, val
 
 /** Moving the end edge changes the whole-second length between 3 s and the product maximum. */
 internal fun trimFragmentEnd(motionMs: Long, startMs: Long, valueMs: Long, limit: Int): Int? {
-    if (motionMs < FIXED_MIN_SECONDS * 1000L) return null
+    if (motionMs - startMs < RigMediaLimits.exportLengthMs(FIXED_MIN_SECONDS)) return null
     return ((valueMs - startMs) / 1000L).toInt().coerceAtMost(limit)
         .coerceAtMost(((motionMs - startMs) / 1000L).toInt()).coerceAtLeast(FIXED_MIN_SECONDS)
 }
@@ -698,7 +704,7 @@ class RigViewModel internal constructor(
         val quality = s.quality
         val limit = s.product.maxSeconds
         val seconds = s.duration
-        check(seconds in FIXED_MIN_SECONDS..limit && s.startMs + seconds * 1000L <= motion.durationMs) { "Kies een fragment van $FIXED_MIN_SECONDS tot $limit seconden." }
+        check(s.fragmentValid) { "Kies een fragment van $FIXED_MIN_SECONDS tot $limit seconden." }
         check(s.swapIssue == null) { "Kies een andere video, of kies ‘Op je foto’." }
         // The same photo rules as the web confirmation (photo-standard: 340–3850 px, ratio 0.4–2.5).
         val rect = RigMediaLimits.pixelCrop(subject.width, subject.height, s.subjectCrop)
@@ -927,13 +933,16 @@ class RigViewModel internal constructor(
                 tier = if (current && d.optString("tier") == TIER_PRO) TIER_PRO else TIER_STANDARD,
                 startMs = 0, duration = 0, consent = false)
             if (motion != null) {
-                val start = if (current) d.optLong("startMs").coerceIn(0L, (motion.durationMs - FIXED_MIN_SECONDS * 1000L).coerceAtLeast(0L)) else 0L
+                val savedStart = if (current) d.optLong("startMs") else 0L
+                val start = boundedFragmentStart(motion.durationMs, savedStart) ?: 0L
                 restored = restored.copy(startMs = start)
                 val saved = if (current) d.optInt("duration") else 0
                 restored = restored.copy(duration = if (saved in FIXED_MIN_SECONDS..restored.maxLength) saved else restored.maxLength)
             }
             val step = if (current && restored.filesReady) d.optInt("step").coerceIn(RigFlowStep.START, RigFlowStep.CONFIRM) else RigFlowStep.START
-            restored.copy(step = step).fitToOffer()
+            // Review a corrected legacy selection before confirming it.
+            val moved = current && restored.startMs != d.optLong("startMs")
+            restored.copy(step = if (moved && step == RigFlowStep.CONFIRM) RigFlowStep.CHOOSE else step).fitToOffer()
         }
     }
     private fun cropJson(c: NormalizedCrop) = JSONArray(listOf(c.left,c.top,c.right,c.bottom))
