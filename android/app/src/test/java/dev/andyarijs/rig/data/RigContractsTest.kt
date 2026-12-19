@@ -1,6 +1,7 @@
 package dev.andyarijs.rig.data
 
 import dev.andyarijs.rig.*
+import dev.andyarijs.rig.media.RigMediaLimits
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,8 +62,21 @@ class RigContractsTest {
         assertEquals(3, trimFragmentEnd(motionMs, 0, 1_000, 10))
         // The start edge keeps the end and rounds to 0.1 s.
         assertEquals(2_000L to 7, trimFragmentStart(motionMs, 0, 9, 2_040, 9))
-        assertEquals(20_000L to 3, trimFragmentStart(motionMs, 0, 9, 22_000, 9))
+        assertEquals(19_800L to 3, trimFragmentStart(motionMs, 0, 9, 22_000, 9))
         assertNull(trimFragmentEnd(2_000, 0, 2_000, 9))
+    }
+
+    @Test fun lastSwapFragmentFitsTheActualExport() {
+        val limit = fixedProduct(VIDEO_SWAP).maxSeconds
+        assertNull(trimFragmentStart(3_119, 0, 3, 0, limit))
+        assertNull(trimFragmentEnd(8_119, 5_000, 8_119, limit))
+        for (total in listOf(3_120L, 8_119L, 8_120L, 8_967L, 23_000L)) {
+            val (start, seconds) = requireNotNull(trimFragmentStart(total, 0, 3, total, limit))
+            assertEquals(3, seconds)
+            val plan = RigMediaLimits.videoPlan(720, 1280, total, start, seconds, minSide = 720, maxDurationSeconds = 15)
+            assertTrue(total - start - plan.exportDurationMs in 0L..99L)
+        }
+        assertEquals(4_000L to 4, trimFragmentStart(8_000, 0, 8, 4_000, limit))
     }
 
     @Test fun lowBalanceTurnsTheMainActionIntoBuying() {
