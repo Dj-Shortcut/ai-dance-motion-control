@@ -123,7 +123,9 @@ if [[ -n ${3:-} ]]; then
         )
     fi
     if [[ "$suite" != language ]]; then
+        run_group "$app_tests.PreviewMemoryTest" preview-memory 2
         run_group "$app_tests.FixedFlowTest" fixed-flow 9
+        adb logcat -d -s RigPreviewTest:I -v raw | grep -E '^(poster bytes before=[0-9]+ after=[0-9]+|swap preview peak KiB=[0-9]+)$' | sed 's/^/::notice::/' || true
         run_group "$app_tests.VideoPlacementLoginTest" fixed-flow-login 5
         # Intercept browser intents and use only fixture data in the support flow.
         run_group "$app_tests.RigAgentChatUiTest" agent-chat 9

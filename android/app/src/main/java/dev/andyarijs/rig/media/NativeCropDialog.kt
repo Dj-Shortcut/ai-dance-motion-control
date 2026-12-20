@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,8 +57,11 @@ fun NativeCropDialog(
 ) {
     val context = LocalContext.current
     val maxPreviewHeight = minOf(430.dp, LocalConfiguration.current.screenHeightDp.dp / 2)
-    var bitmap by remember(source.uri, framePositionMs) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(source.uri, framePositionMs) { mutableStateOf(false) }
+    val preview by visiblePreview(source.uri, framePositionMs) {
+        RigMediaPreparer(context).previewBitmap(source, framePositionMs)
+    }
+    val bitmap = preview?.getOrNull()
+    val failed = preview?.isFailure == true
     var crop by remember(source.uri, initialCrop) { mutableStateOf(initialCrop) }
     var findingPortrait by remember(source, framePositionMs) { mutableStateOf(false) }
     var noSuggestion by remember(source, framePositionMs) { mutableStateOf(false) }
@@ -74,15 +76,6 @@ fun NativeCropDialog(
             findingPortrait = false
         }
     }
-    LaunchedEffect(source.uri, framePositionMs) {
-        try { bitmap = RigMediaPreparer(context).previewBitmap(source, framePositionMs) }
-        catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { failed = true }
-    }
-    DisposableEffect(bitmap) {
-        val owned = bitmap
-        onDispose { owned?.recycle() }
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(rigString(R.string.screen_crop_title)) },
@@ -94,9 +87,9 @@ fun NativeCropDialog(
                     else -> {
                         Text(rigString(R.string.screen_crop_help), style = MaterialTheme.typography.bodySmall)
                         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            val aspect = bitmap!!.width.toFloat() / bitmap!!.height
+                            val aspect = bitmap.width.toFloat() / bitmap.height
                             val height = minOf(maxWidth / aspect, maxPreviewHeight)
-                            CropCanvas(bitmap!!, crop, { if (!findingPortrait) { crop = it; noSuggestion = false } }, Modifier.width(height * aspect).height(height))
+                            CropCanvas(bitmap, crop, { if (!findingPortrait) { crop = it; noSuggestion = false } }, Modifier.width(height * aspect).height(height))
                         }
                     }
                 }

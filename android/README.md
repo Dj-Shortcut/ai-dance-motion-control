@@ -23,7 +23,7 @@ browser-helpermodule is historische bron en wordt niet meer gebouwd of gebruikt.
 ## Release-optimalisatie
 
 De release gebruikt R8 met code-optimalisatie, verkorte namen en het verwijderen
-van ongebruikte code en resources. AGP is vastgezet op `8.11.1`; de standaard
+van ongebruikte code en resources. AGP is vastgezet op `8.11.2`; de standaard
 `proguard-android-optimize.txt` en de regels van de gebruikte libraries blijven
 actief. RIG voegt geen algemene keep-regels toe en schakelt de drie
 optimalisaties niet uit.

@@ -40,7 +40,7 @@ jobs:
           test -f "${ANDROID_HOME:?}/platforms/android-36/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
       - name: Install AGP-pinned NDK for native crash symbols
-        # AGP 8.11.1 defaults to this NDK; match the verified local release.
+        # AGP 8.11.2 defaults to this NDK; match the verified local release.
         # Hosted images need not include it. Without its tools Gradle can still
         # build successfully while silently omitting available native symbols.
         env:
@@ -67,7 +67,10 @@ jobs:
       - name: Build test APK and unsigned release bundle; run release lint
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease :app:lintRelease :app:testDebugUnitTest :app:testReleaseUnitTest
       - name: Verify the actual optimized release and matching crash diagnostics
-        run: python3 scripts/check-release-optimization.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release > app/build/outputs/release-optimization.json
+        run: |
+          report=app/build/outputs/release-optimization.json
+          python3 scripts/check-release-optimization.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release > "$report"
+          jq -r '"::notice::Unsigned release: \(.dex.uncompressedBytes) uncompressed DEX bytes in \(.dex.files) files, \(.obfuscatedRigClasses) renamed RIG classes"' "$report"
       - name: Save the unsigned release and matching crash diagnostics
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
