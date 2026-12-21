@@ -821,15 +821,11 @@ private fun StartPhotoPromptDialog(edit: Boolean, dismiss: () -> Unit, openCrop:
 
 @Composable
 private fun mediaPreview(source: NativeMediaSource, frameMs: Long = 0, crop: NormalizedCrop = NormalizedCrop.FULL,
-    maxSide: Int = 1280): Result<Bitmap>? {
+    maxSide: Int = 1280): Result<Bitmap?>? {
     val context = LocalContext.current
-    return key(source.uri, frameMs, crop, maxSide) {
-        produceState<Result<Bitmap>?>(null) {
-            value = try { Result.success(RigMediaPreparer(context).previewBitmap(source, frameMs, crop, maxSide)) }
-            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-            catch (error: Exception) { Result.failure(error) }
-        }.value
-    }
+    return visiblePreview(source.uri, frameMs, crop, maxSide) {
+        RigMediaPreparer(context).previewBitmap(source, frameMs, crop, maxSide)
+    }.value
 }
 
 @Composable internal fun MediaThumbnail(source: NativeMediaSource, frameMs: Long, modifier: Modifier = Modifier,

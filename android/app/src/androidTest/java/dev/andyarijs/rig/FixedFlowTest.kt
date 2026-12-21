@@ -165,7 +165,9 @@ class FixedFlowTest : DutchRigUiTest() {
         assertEquals(listOf("image", "video:8"), media.uploads)
     }
 
-    @Test fun videoSwapQuoteSendsNoPromptAndTheTemporaryTransfer() = flow { fixture ->
+    @Test fun videoSwapQuoteSendsNoPromptAndTheTemporaryTransfer() = sampleSwapPreviewMemory { swapQuote() }
+
+    private fun swapQuote() = flow { fixture ->
         compose.onNodeWithText("Verder").performClick()
         compose.onNodeWithTag("rig-mode-video").performClick()
         assertNull(fixture.model.state.value.swapIssue)

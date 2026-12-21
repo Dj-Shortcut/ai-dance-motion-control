@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -33,7 +32,7 @@ import dev.andyarijs.rig.data.RigFilter
 import dev.andyarijs.rig.data.RigFilters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
+import dev.andyarijs.rig.media.visiblePreview
 
 private val Quiet = Color(0xffa9b3b0)
 
@@ -71,12 +70,26 @@ private fun FilterTile(filter: RigFilter, name: String, chosen: Boolean, enabled
 
 @Composable
 private fun FilterPoster(filter: RigFilter, label: String?, store: RigFilters, modifier: Modifier) {
-    val image by produceState<ImageBitmap?>(null, filter.poster) {
-        value = try { store.poster(filter).let { file -> withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.path)?.asImageBitmap() } } }
-        catch (_: IOException) { null }
+    val preview by visiblePreview(filter.poster, store) {
+        val file = store.poster(filter)
+        withContext(Dispatchers.IO) { decodeFilterPoster(file.path) }
     }
+    val image = preview?.getOrNull()?.asImageBitmap()
     image?.let { Image(it, label, modifier, contentScale = ContentScale.Crop) }
         ?: Box(modifier, contentAlignment = Alignment.Center) { if (label != null) Text(label, color = Quiet, fontSize = 12.sp, modifier = Modifier.padding(8.dp)) }
+}
+
+// A small compressed JPEG can still decode to tens of MB for a 96 dp tile.
+internal fun decodeFilterPoster(path: String): android.graphics.Bitmap? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) return null
+    options.inJustDecodeBounds = false
+    options.inSampleSize = 1
+    while (maxOf(options.outWidth, options.outHeight) > 768L * options.inSampleSize) {
+        options.inSampleSize *= 2
+    }
+    return BitmapFactory.decodeFile(path, options)
 }
 
 /** Plays the exact clip the customer will use, with the maker's name directly under it. */
