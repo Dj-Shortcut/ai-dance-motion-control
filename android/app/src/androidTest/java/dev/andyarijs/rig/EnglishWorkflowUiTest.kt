@@ -199,10 +199,45 @@ class EnglishWorkflowUiTest : DutchRigUiTest() {
             fixture.awaitState { it.history.singleOrNull()?.terminal == true && it.session?.balanceCents == 500L }
             compose.onNodeWithText("Video · Failed").performClick()
             compose.onNodeWithText("Choose a shorter clip", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("put back on your balance", substring = true, ignoreCase = true).assertIsDisplayed()
+            compose.onNodeWithText("Your credit has been restored.").assertIsDisplayed()
             assertEquals(jobId, fixture.model.state.value.job?.id)
             assertEquals(2, statusReads.get())
             compose.saveScreen("tester-failure-restored")
+        }
+    }
+
+    @Test fun timeoutShowsTheReasonAndOnlyConfirmedCreditInEachLanguage() {
+        val id = "timeout-original"
+        val balance = AtomicInteger(0)
+        val confirm = CountDownLatch(1)
+        val failed = JSONObject().put("id", id).put("state", "failed").put("failureCode", "provider_timeout")
+        NativeViewModelFixture(balanceCents = { balance.get().toLong() }) { request ->
+            check(request.method == "GET" && request.url.encodedPath == "/api/native/generations/$id")
+            check(confirm.await(20, TimeUnit.SECONDS))
+            balance.set(500)
+            200 to JSONObject(failed.toString()).put("refundConfirmed", true)
+        }.use { fixture ->
+            selectEnglish(fixture)
+            fixture.onMain { fixture.model.open(RigJob.fromJson(failed)) }
+            try {
+                compose.onNodeWithText("Your video will appear here").assertDoesNotExist()
+                compose.onNodeWithText("Processing stopped because it timed out.").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("RIG is checking your credit refund.").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Your credit has been restored.").assertDoesNotExist()
+                compose.onNodeWithText("Another one").assertDoesNotExist()
+            } finally { confirm.countDown() }
+            fixture.awaitState { it.job?.terminal == true && it.balanceVideos == 2L }
+            compose.onNodeWithText("Your credit has been restored.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Another one").assertIsEnabled()
+            compose.onNodeWithText("Language").performClick()
+            compose.onNodeWithText("Français").performClick()
+            compose.onNodeWithText("Le traitement a été interrompu car le délai a expiré.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Votre crédit a été restitué.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Langue").performClick()
+            compose.onNodeWithText("Nederlands").performClick()
+            compose.onNodeWithText("De verwerking werd afgebroken omdat de tijd verstreken was.").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Je tegoed is teruggezet.").performScrollTo().assertIsDisplayed()
+            compose.saveScreen("timeout-restored")
         }
     }
 

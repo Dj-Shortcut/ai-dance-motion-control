@@ -520,7 +520,7 @@ private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?)
         Text(rigString(R.string.flow_result_ready_help), color = Muted)
     } else if (job?.terminal == false && job.state != "failed") {
         DitherWaiting(Modifier.fillMaxWidth().height(360.dp))
-    } else Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp, Border),
+    } else if (job?.state != "failed") Surface(shape = RoundedCornerShape(18.dp), color = Surface, border = BorderStroke(1.dp, Border),
         modifier = Modifier.fillMaxWidth().height(240.dp)) {
         Box(contentAlignment = Alignment.Center) { Text(rigString(R.string.flow_result_empty), color = Muted) }
     }
@@ -531,13 +531,14 @@ private fun ResultScreen(s: RigScreenState, model: RigViewModel, save: (RigJob?)
     }
     if (job?.state == "failed") {
         Text(rigFailure(job, R.string.screen_result_failed), color = Muted, modifier = Modifier.padding(top = 16.dp))
-        RigAgentHelpButton(job = job, step = RigFlowStep.RESULT)
         val ready = job.raw.opt("refundConfirmed") == true
-        val hasSeparateReason = job.raw.has("failureReason") || ready && job.raw.optString("failureCode") in
+        val code = job.raw.optString("failureCode")
+        val hasSeparateReason = job.raw.has("failureReason") || code in customerFailureIds || ready && code in
             setOf("generation_capacity", "provider_subject_not_detected", "provider_input_unavailable", "provider_billing_locked")
-        if (hasSeparateReason && job.raw.optString("funding", "credits") != "owner-provider") {
-            Text(rigString(if (ready) R.string.flow_refund_done else R.string.prompt_refund_pending), color = Ink)
+        if (hasSeparateReason && !s.ownProvider && job.raw.optString("funding", "credits") != "owner-provider") {
+            Text(rigString(if (ready) R.string.msg_server_credit_returned else R.string.prompt_refund_pending), color = Ink)
         }
+        RigAgentHelpButton(job = job, step = RigFlowStep.RESULT)
     }
     if (job?.completed == true) TextButton(onClick = model::openVideoReport,
         enabled = !s.busy, modifier = Modifier.testTag("rig-report-video")) {

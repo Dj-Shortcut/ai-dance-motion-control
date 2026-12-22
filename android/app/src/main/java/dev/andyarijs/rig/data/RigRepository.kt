@@ -142,9 +142,15 @@ class RigRepository internal constructor(private val filesDirectory: File, priva
         // The existing API returns one most-recent owned job. Future list
         // support is accepted without creating synthetic local history.
         val list = raw.optJSONArray("jobs") ?: raw.optJSONArray("generations")
-        return if (list != null) (0 until list.length()).map { RigJob.fromJson(list.getJSONObject(it)) }
+        val jobs = if (list != null) (0 until list.length()).map { RigJob.fromJson(list.getJSONObject(it)) }
         else if (raw.has("id") && !raw.isNull("id")) listOf(RigJob.fromJson(raw))
         else (raw.optJSONObject("job") ?: raw.optJSONObject("generation"))?.let { listOf(RigJob.fromJson(it)) } ?: emptyList()
+        // History stops polling a settled failure, so job(id) may never see it.
+        synchronized(store.transactionLock) {
+            val pendingId = store.pending(user)?.jobId
+            if (jobs.any { it.id == pendingId && it.state == "failed" && it.terminal }) store.clearPending(user)
+        }
+        return jobs
     }
 
     suspend fun download(job: RigJob): File {
