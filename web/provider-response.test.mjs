@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {gzipSync} from 'node:zlib';
-import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection,historyConfirmsValidationFailure,providerSubmissionRejection,isProviderSubmissionRejection,completedStatusFailure} from './provider-response.mjs';
+import {providerText,providerJSON,providerInputValidation,providerBillingRejection,isProviderBillingRejection,historicalFailureCode,providerSubmissionRejection,isProviderSubmissionRejection,completedStatusFailure} from './provider-response.mjs';
 
 test('provider metadata enforces a streaming byte limit and does not trust content-length',async()=>{
  assert.deepEqual(await providerJSON(Response.json({request_id:'ok'}),{limit:128}),{request_id:'ok'});
@@ -65,11 +65,11 @@ test('status-only, redirected, malformed, oversized and accepted-request respons
  controller.abort();assert.equal(await pending,null);assert.equal(canceled,true);
 });
 
-test('history recovery requires one finished 422 for the exact model and UUID, without reading payloads',async()=>{
+test('history recovery requires one finished 422 or 504 for the exact model and UUID, without reading payloads',async()=>{
  const requestId=crypto.randomUUID(),model='fal-ai/kling-video/v3/pro/motion-control',signal=AbortSignal.timeout(10000);
  const row={request_id:requestId,endpoint_id:model,status_code:422,sent_at:'2025-01-01T10:00:00.000Z',started_at:'2025-01-01T10:00:00.100Z',ended_at:'2025-01-01T10:00:01.234Z'};
  const page={items:[row],has_more:false,next_cursor:null};
- const check=async response=>historyConfirmsValidationFailure({falKey:'fixture',model,requestId,signal,fetchImpl:async (input,options)=>{
+ const check=async response=>historicalFailureCode({falKey:'fixture',model,requestId,signal,fetchImpl:async (input,options)=>{
   const url=new URL(input);
   assert.equal(url.origin+url.pathname,'https://api.fal.ai/v1/models/requests/by-endpoint');
   assert.deepEqual(Object.fromEntries(url.searchParams),{endpoint_id:model,request_id:requestId,limit:'2'});
@@ -77,15 +77,18 @@ test('history recovery requires one finished 422 for the exact model and UUID, w
   assert.equal(options.method,'GET');assert.equal(options.redirect,'manual');assert.equal(options.credentials,'omit');
   return response;
  }});
- assert.equal(await check(Response.json(page)),true);
- for(const changes of [{items:[]},{items:[row,row]},{has_more:true},{next_cursor:'more'}]){
-  assert.equal(await check(Response.json({...page,...changes})),false);
+ for(const [code,reason] of [[422,'provider_input_rejected'],[504,'provider_timeout']]){
+  const item={...row,status_code:code},proof={...page,items:[item]};
+  assert.equal(await check(Response.json(proof)),reason);
+  for(const changes of [{items:[]},{items:[item,item]},{has_more:true},{next_cursor:'more'}]){
+   assert.equal(await check(Response.json({...proof,...changes})),null);
+  }
+  for(const changes of [{request_id:crypto.randomUUID()},{endpoint_id:model+'/another'},{status_code:200},{status_code:503},{status_code:String(code)},{status_code:null},{ended_at:null},{ended_at:'invalid'},{ended_at:'2099-01-01T00:00:00Z'},{started_at:'2024-01-01T00:00:00Z'},{sent_at:null}]){
+   assert.equal(await check(Response.json({...proof,items:[{...item,...changes}]})),null);
+  }
+  for(const status of [302,401,403,404,429,500,504])assert.equal(await check(Response.json(proof,{status})),null);
+  assert.equal(await check(new Response(JSON.stringify(proof),{headers:{'Content-Type':'text/plain'}})),null);
  }
- for(const changes of [{request_id:crypto.randomUUID()},{endpoint_id:model+'/another'},{status_code:200},{status_code:'422'},{status_code:null},{ended_at:null},{ended_at:'invalid'},{ended_at:'2099-01-01T00:00:00Z'},{started_at:'2024-01-01T00:00:00Z'}]){
-  assert.equal(await check(Response.json({...page,items:[{...row,...changes}]})),false);
- }
- for(const status of [302,401,403,404,429,500])assert.equal(await check(Response.json(page,{status})),false);
- assert.equal(await check(new Response(JSON.stringify(page),{headers:{'Content-Type':'text/plain'}})),false);
  await assert.rejects(check(Response.json({...page,extra:'x'.repeat(8192)})),/too large/);
  await assert.rejects(check(new Response('{',{headers:{'Content-Type':'application/json'}})));
 });
@@ -116,6 +119,11 @@ test('a timeout of RIG’s poll stays unresolved; a matching finished request ca
  assert.equal(await completedStatusFailure({...done,error_type:'request_timeout'},options),'provider_timeout');
  assert.equal(await completedStatusFailure({...done,error:'Reported failure'},options),'provider_failed');
  assert.equal(await completedStatusFailure({...done,error_type:{}},options),null);
+ const typed={...options,fetchResult:async()=>new Response(null,{status:504,headers:{'X-Fal-Error-Type':'request_timeout'}})};
+ assert.equal(await completedStatusFailure({...done,error:'Request failed'},typed),'provider_timeout');
+ assert.equal(await completedStatusFailure({...done,error:'Request failed',request_id:'different'},typed),null);
+ assert.equal(await completedStatusFailure({...done,status:'IN_PROGRESS',error:'Request failed'},typed),null);
+ assert.equal(await completedStatusFailure(done,typed),null);
 });
 
 const klingMotion='fal-ai/kling-video/v3/pro/motion-control';

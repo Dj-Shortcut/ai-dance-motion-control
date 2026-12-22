@@ -92,12 +92,17 @@ test('collector rejects a successful response for another job and reports review
  }finally{await f.mf.dispose()}
 });
 
-test('collector polls exact known workflow steps with dispatch disabled and never advances local processing',async()=>{
- const f=await fixture();try{
+async function queuedWorkflow(f){
   const id=await f.job(USERS[0],1),row=await f.db.prepare('SELECT quote_id FROM rig_generation_jobs WHERE id=?').bind(id).first();
   await f.db.prepare('UPDATE rig_generation_jobs SET fal_request_id=NULL WHERE id=?').bind(id).run();
   await f.db.prepare("INSERT INTO rig_generation_workflows(job_id,quote_id,user_id,plan_version,base_step_id,plan_hash,plan_json,step_count,base_retail_cents,cleanup_retail_cents,provider_estimate_usd_micros,created_at) VALUES(?,?,?,'rig-workflow-v2','base',?,'{}',2,100,0,2200000,1)").bind(id,row.quote_id,USERS[0],'a'.repeat(64)).run();
   await f.db.prepare("INSERT INTO rig_generation_workflow_steps(job_id,step_id,step_index,step_json,state,dispatch_token,fal_request_id) VALUES(?,'source-cleanup',0,'{}','queued',?,?)").bind(id,crypto.randomUUID(),'provider-cleanup').run();
+  return id;
+}
+
+test('collector polls exact known workflow steps with dispatch disabled and never advances local processing',async()=>{
+ const f=await fixture();try{
+  const id=await queuedWorkflow(f);
   f.env.RIG_OWNER_CLEANUP_VALIDATION_ENABLED='no';f.env.RIG_OWNER_RECAST_VALIDATION_ENABLED='no';
   let reads=0;
   const videoFactory=async(raw,{trustedUserId})=>async req=>{
@@ -109,6 +114,29 @@ test('collector polls exact known workflow steps with dispatch disabled and neve
   assert.deepEqual(result,{videosChecked:1,paymentsChecked:0,needsReview:0,unavailable:0});assert.equal(reads,1);assert.equal(f.external.length,0);
   result=await collectProduction(f.env,{network:f.network,videoFactory,clock:()=>1060000});
   assert.equal(result.videosChecked,0);assert.equal(reads,1,'a step waiting for the browser must never be advanced by scheduled reads');
+ }finally{await f.mf.dispose()}
+});
+
+test('collector revisits an interrupted workflow timeout through the owned status route until the parent settles',async()=>{
+ const f=await fixture();try{
+  const id=await queuedWorkflow(f);
+  const run=()=>collectProduction(f.env,{network:f.network,videoFactory:f.videoFactory,clock:()=>1000000});
+  const step=(state,reason,requestId)=>f.db.prepare('UPDATE rig_generation_workflow_steps SET state=?,failure_code=?,fal_request_id=?,finalized_at=? WHERE job_id=?').bind(state,reason,requestId,state==='failed'?999999:null,id).run();
+  await step('unknown','dispatch_unknown',null);
+  assert.equal((await run()).videosChecked,0);
+  await step('failed','provider_timeout',null);
+  assert.equal((await run()).videosChecked,0);
+  await step('failed','provider_input_rejected','provider-cleanup');
+  assert.equal((await run()).videosChecked,0);
+  // The step was saved by markFailed, but the worker stopped before terminalProgress.
+  await step('failed','provider_timeout','provider-cleanup');
+  assert.equal((await run()).videosChecked,1);
+  assert.deepEqual(f.calls,[{id,user:USERS[0]}]);
+  // Simulate the runner finishing the parent after the status read.
+  await f.db.prepare("UPDATE rig_generation_jobs SET state='failed',finalized_at=1000000 WHERE id=?").bind(id).run();
+  assert.equal((await run()).videosChecked,0);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.external.length,0);
  }finally{await f.mf.dispose()}
 });
 

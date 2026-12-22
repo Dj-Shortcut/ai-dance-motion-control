@@ -17,11 +17,13 @@ De lijst bevat interne bestel- en verzoeknummers, bedragen en de laatste onderzo
 
 Een open betaling geeft nog geen tegoed. Bij een tijdelijke fout blijft het bekende betalingsnummer bewaard en de uitkomst in onderzoek; dezelfde betaling kan later opnieuw worden gecontroleerd. Er wordt geen tweede betaling aangemaakt. Bij een terugboeking of een eerder geblokkeerd account blijft aparte beoordeling nodig: de koppelfunctie heft die beveiliging niet op.
 
-## Verlopen resultaat van een bekende Fal-opdracht
+## Time-out of verlopen resultaat van een bekende Fal-opdracht
 
-Open de bestaande video in RIG om de status opnieuw op te halen. Als de wachtrij of het resultaat een 404 geeft, of een 422 met een onbekende omschrijving, kan RIG de verzoekhistorie van het eigen Fal-account raadplegen. RIG vraagt alleen metadata op voor het oorspronkelijke model en verzoeknummer. De bestaande Fal-sleutel heeft hiervoor `models:requests:read` nodig. [Fal-documentatie over verzoekhistorie](https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint)
+De achtergrondcontrole en de statuspagina gebruiken dezelfde controle. Een afgerond verzoek met het juiste verzoeknummer en fouttype `request_timeout`, `startup_timeout` of `generation_timeout` bevestigt een time-out. Bij een 404 of 504 van de wachtrij of het resultaat, of een onbekende 422 bij het resultaat, vraagt RIG alleen [verzoekmetadata bij Fal](https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint) op voor het oorspronkelijke model en verzoeknummer. De bestaande Fal-sleutel heeft hiervoor `models:requests:read` nodig.
 
-Bevestigt precies één afgesloten verzoek de foutstatus 422, dan markeert RIG de opdracht als mislukt en geeft het de oorspronkelijke reservering één keer vrij. De klant ziet de teruggave zodra de boeking bevestigd is. Bij ontbrekend of tegenstrijdig bewijs blijft dezelfde opdracht beschikbaar voor onderzoek.
+Alleen één overeenkomend, afgesloten verzoek met geldige tijdstippen bevestigt via de historie een time-out (504) of een weigering van de invoer (422). RIG sluit de opdracht af als mislukt en geeft de oorspronkelijke klantreservering één keer vrij. De klant ziet de reden en krijgt pas na controle van de boeking de bevestiging dat het tegoed terug is.
+
+Een trage verbinding, een losse 504 of alleen de verstreken tijd bewijst geen mislukking. Zonder definitief bewijs blijft de reservering staan en controleert RIG later dezelfde opdracht opnieuw. RIG start geen nieuwe generatie.
 
 ## Onbekende Fal-inzending
 
