@@ -133,10 +133,18 @@ final class AccountModel {
     }
 
     private func load(_ session: NativeSession, ticket: UUID) async throws {
+        // A refund can settle during refresh. Read the balance after the status
+        // and only display either once the session's account has been verified.
+        let jobs: RecentJobs?
+        do { jobs = try await api.recent(session) }
+        catch AccountIssue.expired { throw AccountIssue.expired }
+        catch { jobs = nil }
+        guard ticket == revision else { return }
         let info = try await api.info(session)
         guard ticket == revision else { return }
         reference = session.reference
         frozen = info.frozen
+        recent = jobs
         // A wallet outage must not conceal the user's video, or vice versa.
         var currentConfig: VideoConfig?
         do {
@@ -150,13 +158,6 @@ final class AccountModel {
         catch { if ticket == revision { balance = nil } }
         guard ticket == revision else { return }
         config = currentConfig
-        do {
-            let result = try await api.recent(session)
-            guard ticket == revision else { return }
-            recent = result
-        } catch AccountIssue.expired { throw AccountIssue.expired }
-        catch { if ticket == revision { recent = nil } }
-        guard ticket == revision else { return }
         checkExpiry()
         guard let serverQuote else { return }
         do {
@@ -194,9 +195,9 @@ final class AccountModel {
                 let media = try await QuoteMedia.prepare(input)
                 try Task.checkCancellation()
                 // Validate the active account and product before spending any preparation allowance.
-                let info = try await api.info(session)
                 let settings = try await api.config(session)
                 let jobs = try await api.recent(session)
+                let info = try await api.info(session)
                 guard id == priceID, studio.liveRequest == input else { return }
                 self.recent = jobs
                 self.frozen = info.frozen
