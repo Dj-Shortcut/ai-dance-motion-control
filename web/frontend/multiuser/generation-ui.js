@@ -18,7 +18,7 @@
   const videosText=n=>n===1?'1 video':`${n} video's`;
   const videos=cents=>Math.floor(cents/unit());
   const capacityMessage='Deze video kan nu niet gemaakt worden. Kies een korter fragment of probeer later opnieuw.';
-  let quote = null, active = false, recentId=null,recentState=null,ownerVerifying=false;
+  let quote = null, active = false, recentId=null,recentFinalized=false,ownerVerifying=false;
   let workflowIntent=null,cleanupModule=null,disposed=false,suspended=false,resumeRequested=false,confirmation=null,quoteWork=null;
   const loadCleanupModule=()=>cleanupModule??=(typeof window.rigLoadCleanupModule==='function'?window.rigLoadCleanupModule():import('/multiuser/cleanup-client.js')).catch(error=>{cleanupModule=null;throw error;});
   const getBinding=()=>({request:window.rigRequest,active:window.rigSessionActive,storage:window.rigScopedStorage,verification:window.rigOwnerVerification});
@@ -31,6 +31,10 @@
     if(storage.getItem('rig-generation-pending')||stored&&stored!==id)return false;
     if(!stored)storage.setItem('rig-generation-job',id);
     el('checkGeneration').hidden=false;return true;
+  }
+  const finalizedJob=data=>data.state==='completed'||data.state==='failed'&&failureFinalized(data);
+  function rememberRecent(data){
+    recentId=data.id;recentFinalized=finalizedJob(data);el('recentVideo').hidden=false;
   }
 
   const setActive=value=>{active=value;el('recentVideo').disabled=value;el('checkGeneration').disabled=value;el('checkGeneration').textContent=value?'Status wordt gecontroleerd…':'Controleer opdracht';document.dispatchEvent(new Event('rig-generation-busy-change'));if(!value&&resumeRequested)queueMicrotask(flushResume);};
@@ -57,28 +61,7 @@
   on(window,'pagehide',suspend);
   on(window,'pageshow',event=>{if(suspended||event.persisted)resume();});
   on(document,'visibilitychange',()=>{if(document.visibilityState==='hidden')suspend();else if(document.visibilityState==='visible')resume();});
-  function mountFailureHelp(){
-    const dialog=el('quoteDialog'),button=el('agentFailureButton'),panel=el('agentFailurePreview');
-    const preview=el('agentFailureQuestion'),hint=el('agentFailureHint'),copy=el('agentFailureCopy'),chat=el('agentFailureChat');
-    if(!button?.setAttribute||!panel||!preview||!hint||!copy)return;
-    const messages={
-      nl:{title:'Hulp van mijn agent',stage:'Videostatus · Mislukt',copy:'Vraag kopiëren',
-        chat:'Kopiëren en ChatGPT openen',
-        hint:'Lees de vraag en plak die zelf in je chat. RIG verstuurt niets.',copied:'Gekopieerd. Plak de vraag in je chat.',
-        manual:'Kopiëren is niet gelukt. Selecteer de vraag en kopieer de tekst zelf.',
-        ask:'Leg deze melding uit in het Nederlands en geef me één veilige volgende stap. Raad geen nieuwe bestelling of herstart aan zolang de status onzeker is.'},
-      en:{title:'Ask my agent for help',stage:'Video status · Failed',copy:'Copy question',
-        chat:'Copy and open ChatGPT',
-        hint:'Review the question and paste it into your chat yourself. RIG sends nothing.',copied:'Copied. Paste the question into your chat.',
-        manual:'Couldn’t copy the question. Select the text and copy it manually.',
-        ask:'Explain this message in English and give me one safe next step. Don’t suggest a new order or a restart while the status is uncertain.'},
-      fr:{title:'Demander de l’aide à mon agent',stage:'État de la vidéo · Échec',copy:'Copier la question',
-        chat:'Copier et ouvrir ChatGPT',
-        hint:'Relisez la question et collez-la vous-même dans votre discussion. RIG n’envoie rien.',copied:'Question copiée. Collez-la dans votre discussion.',
-        manual:'Copie impossible. Sélectionnez le texte et copiez-le vous-même.',
-        ask:'Expliquez ce message en français et indiquez-moi une seule étape sûre à suivre. Ne proposez ni nouvelle commande ni redémarrage tant que le statut reste incertain.'}
-    };
-    const reasons={
+  const reasons={
       // generated from generation-failure.mjs
       "provider_subject_not_detected":{"nl":"De videodienst herkende geen persoon op je referentiefoto.","en":"The video service could not detect a person in your reference photo.","fr":"Le service vidéo n’a détecté personne sur votre photo de référence."},
       "provider_input_unavailable":{"nl":"De videodienst kon een invoerbestand niet openen.","en":"The video service could not open an input file.","fr":"Le service vidéo n’a pas pu ouvrir un fichier fourni."},
@@ -107,9 +90,31 @@
       "generation_capacity":{"nl":"RIG heeft momenteel onvoldoende capaciteit voor dit fragment. Kies een korter fragment of probeer het later opnieuw.","en":"RIG currently has too little capacity for this clip. Choose a shorter clip or try again later.","fr":"RIG ne dispose pas actuellement de la capacité nécessaire pour cet extrait. Choisissez un extrait plus court ou réessayez plus tard."},
       "preparation_failed":{"nl":"RIG kon deze opdracht niet naar de videodienst versturen.","en":"RIG could not send this request to the video service.","fr":"RIG n’a pas pu envoyer cette demande au service vidéo."},
       // end public failures
+  };
+  const language=el('agentTools')?.lang||el('rigDirectLogin')?.lang||document.documentElement?.lang;
+  const lang=['nl','en','fr'].includes(language)?language:'nl';
+  function mountFailureHelp(){
+    const dialog=el('quoteDialog'),button=el('agentFailureButton'),panel=el('agentFailurePreview');
+    const preview=el('agentFailureQuestion'),hint=el('agentFailureHint'),copy=el('agentFailureCopy'),chat=el('agentFailureChat');
+    if(!button?.setAttribute||!panel||!preview||!hint||!copy)return;
+    const messages={
+      nl:{title:'Hulp van mijn agent',stage:'Videostatus · Mislukt',copy:'Vraag kopiëren',
+        chat:'Kopiëren en ChatGPT openen',
+        hint:'Lees de vraag en plak die zelf in je chat. RIG verstuurt niets.',copied:'Gekopieerd. Plak de vraag in je chat.',
+        manual:'Kopiëren is niet gelukt. Selecteer de vraag en kopieer de tekst zelf.',
+        ask:'Leg deze melding uit in het Nederlands en geef me één veilige volgende stap. Raad geen nieuwe bestelling of herstart aan zolang de status onzeker is.'},
+      en:{title:'Ask my agent for help',stage:'Video status · Failed',copy:'Copy question',
+        chat:'Copy and open ChatGPT',
+        hint:'Review the question and paste it into your chat yourself. RIG sends nothing.',copied:'Copied. Paste the question into your chat.',
+        manual:'Couldn’t copy the question. Select the text and copy it manually.',
+        ask:'Explain this message in English and give me one safe next step. Don’t suggest a new order or a restart while the status is uncertain.'},
+      fr:{title:'Demander de l’aide à mon agent',stage:'État de la vidéo · Échec',copy:'Copier la question',
+        chat:'Copier et ouvrir ChatGPT',
+        hint:'Relisez la question et collez-la vous-même dans votre discussion. RIG n’envoie rien.',copied:'Question copiée. Collez-la dans votre discussion.',
+        manual:'Copie impossible. Sélectionnez le texte et copiez-le vous-même.',
+        ask:'Expliquez ce message en français et indiquez-moi une seule étape sûre à suivre. Ne proposez ni nouvelle commande ni redémarrage tant que le statut reste incertain.'}
     };
-    const language=el('agentTools')?.lang||el('rigDirectLogin')?.lang||document.documentElement.lang;
-    const lang=Object.hasOwn(messages,language)?language:'nl',text=messages[lang];
+    const text=messages[lang];
     panel.lang=button.lang=lang;
     button.setAttribute('aria-label',text.title);
     el('agentFailureTitle').textContent=text.title;
@@ -166,10 +171,23 @@
     return {offer,clear};
   }
   const failureHelp=mountFailureHelp();
-  const note = text => { failureHelp?.clear();el('quoteMessage').textContent = text; };
+  const note = (text,language='nl') => { failureHelp?.clear();el('quoteMessage').lang=language;el('quoteMessage').textContent = text; };
   const refreshBalance = () => document.dispatchEvent(new Event('rig-balance-changed'));
   function providerFailureMessage(data){
     if(data.state!=='failed')return null;
+    if(data.failureCode==='provider_timeout'){
+      const copy={
+        nl:{refunded:'Je RIG-tegoed is teruggezet.',pending:'Je tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.',
+          closed:'De opdracht is afgesloten. De werkelijke Fal-kosten zie je op fal.ai.',checking:'De opdracht wordt nog gecontroleerd. Start niet opnieuw.'},
+        en:{refunded:'Your RIG credits have been restored.',pending:'Your credits are still being checked. Do not start the request again.',
+          closed:'The request has been closed. Check fal.ai for the actual Fal charges.',checking:'The request is still being checked. Do not start it again.'},
+        fr:{refunded:'Vos crédits RIG ont été rétablis.',pending:'Vos crédits sont en cours de vérification. Ne relancez pas la demande.',
+          closed:'La demande est close. Consultez les frais réels sur fal.ai.',checking:'La demande est en cours de vérification. Ne la relancez pas.'}
+      }[lang];
+      const finalized=failureFinalized(data);
+      const detail=ownerProvider(data)?(finalized?copy.closed:copy.checking):(finalized?copy.refunded:copy.pending);
+      return reasons.provider_timeout[lang]+' '+detail;
+    }
     if(data.failureCode==='provider_billing_locked'){
       if(ownerProvider(data))return 'Je Fal-account heeft onvoldoende tegoed. Controleer je saldo op fal.ai.'+(failureFinalized(data)?' De opdracht is afgesloten.':' De opdracht wordt nog gecontroleerd. Start niet opnieuw.');
       return 'De videodienst is tijdelijk niet beschikbaar.'+(data.refundConfirmed===true?' Je krijgt je video terug.':' Je tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.');
@@ -187,6 +205,15 @@
     }
     if(ownerProvider(data))return (reason||'De video kon niet worden gemaakt.')+(failureFinalized(data)?' De opdracht is afgesloten. De werkelijke Fal-kosten zie je op fal.ai.':' De opdracht wordt nog gecontroleerd. Start niet opnieuw.');
     return reason?reason+(data.refundConfirmed===true?' Je krijgt je video terug.':' Je tegoed wordt nog gecontroleerd. Start de opdracht niet opnieuw.'):null;
+  }
+  function showFailure(id,data,fallback){
+    const finalized=failureFinalized(data),storage=window.rigScopedStorage;
+    if(finalized&&storage.getItem('rig-generation-job')===id)storage.removeItem('rig-generation-job');
+    el('checkGeneration').hidden=finalized&&!storage.getItem('rig-generation-job')&&!storage.getItem('rig-generation-pending');
+    const message=providerFailureMessage(data)||fallback||(finalized?'De video kon niet worden gemaakt. Je krijgt je video terug.':'De video kon niet worden gemaakt. Je tegoed wordt gecontroleerd.');
+    note(message,data.failureCode==='provider_timeout'?lang:'nl');el('status').textContent=message;
+    document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id}}));
+    if(finalized){refreshBalance();failureHelp?.offer(data.failureCode);}
   }
   function showReviewedType(quality){el('quoteTitle').textContent=quality==='video-swap'?'In de video':'Op je foto';el('confirmGeneration').textContent='Start mijn video';if(window.rigVideoFunding==='credits')window.rigCustomerVerification?.mount?.(el('quoteDialog'));else window.rigCustomerVerification?.hide?.();}
   async function call(path, options={}) {
@@ -373,15 +400,14 @@
       note('Je video wordt gestart…');
       const data=await call('/api/generations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,...(current.approvalToken?{approvalToken:current.approvalToken}:{}),...(verification?{verification}:{})})});
       if(!sessionCurrent())return;
-      refreshBalance();
       if(!/^[A-Za-z0-9_-]{1,100}$/.test(data.id||''))throw new Error('De opdrachtstatus is onbekend.');
+      rememberRecent(data);
       if(data.state==='failed'&&failureFinalized(data)){
-        window.rigScopedStorage.removeItem('rig-generation-pending');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=true;
-        note(providerFailureMessage(data)||'Je bestanden konden niet worden voorbereid. Je krijgt je video terug.');
-        failureHelp?.offer(data.failureCode);
-        document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id:data.id}}));return;
+        window.rigScopedStorage.removeItem('rig-generation-pending');el('confirmGeneration').hidden=true;
+        showFailure(data.id,data,'Je bestanden konden niet worden voorbereid. Je krijgt je video terug.');return;
       }
-      document.dispatchEvent(new CustomEvent('rig-generation-accepted',{detail:{id:data.id,fromCurrent:true}}));window.rigScopedStorage.setItem('rig-generation-job',data.id);window.rigScopedStorage.removeItem('rig-generation-pending');recentId=data.id;el('recentVideo').hidden=false;el('confirmGeneration').hidden=true;el('checkGeneration').hidden=false;
+      refreshBalance();
+      document.dispatchEvent(new CustomEvent('rig-generation-accepted',{detail:{id:data.id,fromCurrent:true}}));window.rigScopedStorage.setItem('rig-generation-job',data.id);window.rigScopedStorage.removeItem('rig-generation-pending');el('confirmGeneration').hidden=true;el('checkGeneration').hidden=false;
       if(intent.current())await follow(data.id,intent);
     } catch(error) {
       if(!sessionCurrent()||!intent.current()&&!attempt.submitted)return;
@@ -424,7 +450,7 @@
         continue;
       }
       if(intent&&!intent.current())return;
-      if(id===recentId)recentState=data.state;
+      if(id===recentId)recentFinalized=finalizedJob(data);
       // Jobs started before the fixed flow can still need their local step.
       if(data.workflowVersion==='rig-workflow-v2'&&['awaiting_client_processing','ready_to_advance'].includes(data.state)){
         if(!intent||!resumeWorkflow){note('De lokale tussenstap staat klaar. Klik op Controleer opdracht om je bestaande video verder te verwerken.');el('checkGeneration').hidden=false;return;}
@@ -449,17 +475,7 @@
         el('status').textContent='Je video is klaar. Bewaar of deel hem.';
         document.dispatchEvent(new CustomEvent('rig-generation-completed',{detail:{id,popup:!recovery,fromHistory}}));return;
       }
-      if(data.state==='failed'){
-        document.dispatchEvent(new CustomEvent('rig-generation-failed',{detail:{id}}));
-        const providerMessage=providerFailureMessage(data),finalized=failureFinalized(data);
-        if(finalized)refreshBalance();
-        if(finalized&&window.rigScopedStorage.getItem('rig-generation-job')===id)window.rigScopedStorage.removeItem('rig-generation-job');
-        el('checkGeneration').hidden=finalized&&!window.rigScopedStorage.getItem('rig-generation-job')&&!window.rigScopedStorage.getItem('rig-generation-pending');
-        const message=providerMessage||(finalized?'De video kon niet worden gemaakt. Je krijgt je video terug.':'De video kon niet worden gemaakt. Je tegoed wordt gecontroleerd.');
-        note(message);el('status').textContent=message;
-        if(finalized)failureHelp?.offer(data.failureCode);
-        return;
-      }
+      if(data.state==='failed'){showFailure(id,data);return;}
       if(['unknown','needs_review'].includes(data.state)){note('De opdracht wordt gecontroleerd. Start niet opnieuw.');return;}
       note('Je video wordt gemaakt…');await delay(5000,intent?.abort.signal);
     }
@@ -468,16 +484,24 @@
   async function discoverRecent(){
     const binding=getBinding();
     try{
-      const data=await call('/api/generations/recent');if(!bindingCurrent(binding))return;
+      const data=await call('/api/generations/recent');if(disposed||!bindingCurrent(binding)||recentId)return;
       if(data.job&&['completed','submitting','queued','processing','awaiting_client_processing','ready_to_advance','unknown','needs_review','failed'].includes(data.job.state)&&/^[A-Za-z0-9_-]{1,100}$/.test(data.job.id||'')){
-        recentId=data.job.id;recentState=data.job.state;el('recentVideo').hidden=false;
-        if(recentState!=='completed'&&bindRecovery(recentId))showTracking();
+        rememberRecent(data.job);
+        // A settled failure belongs in history. Finish a matching saved job
+        // once, without re-opening it on every later visit.
+        if(recentFinalized){
+          const handle=recoveryHandle();
+          if(!active&&data.job.state==='failed'&&handle.id===recentId&&!handle.pending)showFailure(recentId,data.job);
+        }else if(bindRecovery(recentId)){
+          showTracking();
+          if(data.job.failureCode==='provider_timeout'&&data.job.state==='failed')note(providerFailureMessage(data.job),lang);
+        }
       }
     }catch{}
   }
   on(el('recentVideo'),'click',async()=>{
     if(!recentId||active)return;el('quoteDialog').showModal();
-    if(recentState!=='completed'&&!bindRecovery(recentId)){note('Er staat al een andere aanvraag open. Controleer eerst de status van die aanvraag.');el('checkGeneration').hidden=false;return;}
+    if(!recentFinalized&&!bindRecovery(recentId)){note('Er staat al een andere aanvraag open. Controleer eerst de status van die aanvraag.');el('checkGeneration').hidden=false;return;}
     const intent=beginWorkflowIntent();setActive(true);
     try{await follow(recentId,intent,{resumeWorkflow:false,fromHistory:true});}catch{if(intent.current())note('Je video is momenteel niet beschikbaar.');}finally{if(bindingCurrent(intent.binding))setActive(false);else active=false;}
   });
