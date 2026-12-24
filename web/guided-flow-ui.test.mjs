@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FIXED_PRODUCTS} from './fixed-products.mjs';
+import {failureMessage} from './generation-failure.mjs';
+import {renderStudioSocialLogin} from './social-login-ui.mjs';
 import {fixedFlow,settle,source} from './fixed-flow-ui-test-helper.mjs';
 
 const PHOTO_PROMPT=/^Laat de persoon op mijn foto/;
@@ -232,6 +234,88 @@ test('a failed video reports the refund in videos',async()=>{
   await f.quote();f.el('confirmGeneration').click();
   await settle(()=>f.el('resultTitle').textContent==='Je video is niet gelukt'&&!f.w.rigGenerationBusy());
   assert.match(f.el('quoteMessage').textContent,/Je krijgt je video terug\./);
+ }finally{f.close();}
+});
+
+const timeoutJob={id:'job-1',state:'failed',failureCode:'provider_timeout',refundConfirmed:true};
+for(const [language,refund] of [
+ ['nl','Je RIG-tegoed is teruggezet.'],
+ ['en','Your RIG credits have been restored.'],
+ ['fr','Vos crédits RIG ont été rétablis.']
+])test(`a provider timeout shows the public reason and restored balance, also in history (${language})`,async()=>{
+ const html=renderStudioSocialLogin(source('index.html'),{providers:['google'],language});
+ const message=failureMessage('provider_timeout')[language]+' '+refund;
+ const f=await fixedFlow({html,payments:true,balance:500,statusResponse:()=>{
+  f.balance=500;
+  return {...timeoutJob,failureReason:{nl:'Private provider diagnostic'}};
+ }});
+ try{
+  await f.quote({tier:'pro'});f.el('confirmGeneration').click();
+  await settle(()=>f.starts.length===1&&!f.w.rigGenerationBusy()&&f.w.rigBalanceCents===500);
+  for(const reopen of [false,true]){
+   if(reopen){f.el('closeQuote').click();f.el('recentVideo').click();await settle(()=>!f.w.rigGenerationBusy());}
+   assert.ok(f.el('quoteDialog').open&&f.showing('result'));
+   assert.equal(f.el('quoteMessage').textContent,message);assert.equal(f.el('status').textContent,message);
+   assert.equal(f.el('creditsButton').textContent,"2 video's");
+   assert.ok(f.el('checkGeneration').hidden&&f.el('confirmGeneration').hidden&&f.el('resultVideo').hidden);
+   assert.equal(f.storage.has('rig-generation-job'),false);assert.equal(f.storage.has('rig-generation-pending'),false);
+   assert.equal(f.el('newVideo').disabled,false);assert.equal(f.starts.length,1);
+  }
+ }finally{f.close();}
+});
+
+test('a refunded timeout discovered after a reload closes only the matching job and stays closed',async()=>{
+ for(const saved of ['job-1',null,'job-2']){
+  const storage=new Map(saved?[['rig-generation-job',saved]]:[]);
+  const f=await fixedFlow({storage,recentJob:timeoutJob});
+  try{
+   await settle(()=>!f.el('recentVideo').hidden);
+   assert.equal(storage.get('rig-generation-job'),saved==='job-2'?saved:undefined);
+   if(saved==='job-1'){
+    assert.ok(f.el('quoteDialog').open&&f.el('checkGeneration').hidden);
+    assert.match(f.el('quoteMessage').textContent,/tijd verstreken.*tegoed is teruggezet/);
+    assert.equal(f.el('newVideo').disabled,false);
+   }else if(!saved)assert.ok(f.showing('start')&&!f.el('quoteDialog').open);
+   else assert.doesNotMatch(f.el('quoteMessage').textContent,/teruggezet/);
+   assert.equal(f.starts.length,0);
+  }finally{f.close();}
+ }
+});
+
+test('a timeout without refund proof keeps the same job available for a recheck',async()=>{
+ let confirmed=false;
+ const f=await fixedFlow({statusResponse:()=>({...timeoutJob,refundConfirmed:confirmed||'true'})});
+ try{
+  await f.quote();f.el('confirmGeneration').click();
+  await settle(()=>f.starts.length===1&&!f.w.rigGenerationBusy());
+  assert.match(f.el('quoteMessage').textContent,/tijd verstreken.*tegoed wordt nog gecontroleerd/);
+  assert.equal(f.storage.get('rig-generation-job'),timeoutJob.id);assert.equal(f.el('checkGeneration').hidden,false);
+  confirmed=true;f.el('checkGeneration').click();await settle(()=>!f.w.rigGenerationBusy());
+  assert.match(f.el('quoteMessage').textContent,/tegoed is teruggezet/);
+  assert.equal(f.storage.has('rig-generation-job'),false);assert.equal(f.starts.length,1);
+ }finally{f.close();}
+});
+
+test('a timeout already finalized at submission leaves no stale processing message',async()=>{
+ const f=await fixedFlow({generationResponse:()=>Response.json(timeoutJob)});
+ try{
+  await f.quote();f.el('confirmGeneration').click();
+  await settle(()=>f.starts.length===1&&!f.w.rigGenerationBusy());
+  f.el('closeQuote').click();
+  assert.match(f.el('status').textContent,/tijd verstreken.*tegoed is teruggezet/);
+  assert.equal(f.el('recentVideo').hidden,false);assert.equal(f.el('newVideo').disabled,false);
+  assert.equal(f.calls.some(([path])=>path==='/api/generations/job-1'),false);
+ }finally{f.close();}
+});
+
+test('a timeout on the owner’s own Fal account makes no RIG refund claim',async()=>{
+ const job={...timeoutJob,funding:'owner-provider',finalizationConfirmed:true};
+ const f=await fixedFlow({funding:job.funding,recentJob:job,storage:new Map([['rig-generation-job',job.id]])});
+ try{
+  await settle(()=>!f.el('recentVideo').hidden);
+  assert.match(f.el('quoteMessage').textContent,/tijd verstreken.*afgesloten.*fal\.ai/);
+  assert.doesNotMatch(f.el('quoteMessage').textContent,/tegoed|teruggezet/i);
+  assert.equal(f.storage.has('rig-generation-job'),false);
  }finally{f.close();}
 });
 

@@ -113,13 +113,13 @@ if [[ -n ${3:-} ]]; then
     screenshots=()
     if [[ "$suite" != studio ]]; then
         english_tests="$app_tests.EnglishWorkflowUiTest,$app_tests.ConfirmationFailureUiTest#englishVerificationErrorIsVisibleOnTheOpenPriceDialog,$app_tests.SubmissionRecoveryTest#englishRecoveryOpensTheQueuedVideoWithoutAnotherSubmission,$app_tests.SubmissionRecoveryTest#englishRecoveryOffersANewPriceWhenTheSubmissionWasCanceled"
-        run_group "$english_tests" english-workflows 15
+        run_group "$english_tests" english-workflows 16
         screenshots+=(
             english-start english-choose english-confirm english-price-consent english-test-code english-credit-receipt
             english-play-billing english-failed-video english-create-character english-review-photo
             english-edit-photo english-account english-privacy english-deletion-request english-deletion-receipt
             english-owner-price english-device-confirmation-error english-finished-preview english-report-video english-empty-history english-queued
-            english-history-status-unavailable english-history-status-restored
+            english-history-status-unavailable english-history-status-restored timeout-restored
         )
     fi
     if [[ "$suite" != language ]]; then

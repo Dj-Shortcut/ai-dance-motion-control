@@ -109,7 +109,7 @@ export async function providerInputValidation(response,options={}) {
 
 // A matching COMPLETED status establishes finality; a separate result read
 // can still provide the actionable reason. Never return free-form status text.
-export async function completedStatusFailure(status,{fetchResult,signal,requestId,allowInlineEcho,model}){
+export async function completedStatusFailure(status,{fetchResult,signal,requestId,allowInlineEcho,model,lookupFailure}){
  if(!ID.test(requestId||'') || status?.status!=='COMPLETED' || status.request_id!==requestId)return null;
  const typed=statusFailureCode(status.error_type);
  const errorTypePresent=typeof status.error_type==='string' && /^[a-z][a-z0-9_]{0,79}$/.test(status.error_type);
@@ -119,7 +119,15 @@ export async function completedStatusFailure(status,{fetchResult,signal,requestI
  const deadline=AbortSignal.any([signal,AbortSignal.timeout(5000)]);
  try {
   const response=await fetchResult(deadline);
-  try {return await providerInputValidation(response,{signal:deadline,requestId,allowInlineEcho,model}) || fallback;}
+  try {
+   // The matching completed error above already proves failure. Fal's typed
+   // result header can refine its reason, never prove failure on its own.
+   if(fallback==='provider_failed' && [404,504].includes(response.status)){
+    if(response.status===504 && !response.redirected && statusFailureCode(response.headers.get('x-fal-error-type'))==='provider_timeout')return 'provider_timeout';
+    if(lookupFailure)return await lookupFailure(deadline) || fallback;
+   }
+   return await providerInputValidation(response,{signal:deadline,requestId,allowInlineEcho,model}) || fallback;
+  }
   finally {if(!response.bodyUsed)void response.body?.cancel().catch(()=>{});}
  }catch{return fallback;}
 }
@@ -140,10 +148,10 @@ export function isProviderSubmissionRejection(proof,identity) {
 }
 
 // The model and request ID come from the owned job and its immutable quote.
-// Ask for metadata only. A missing queue result does not establish failure.
+// Ask for metadata only. Neither a missing result nor a gateway 504 proves a terminal failure.
 // https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint
-export async function historyConfirmsValidationFailure({fetchImpl, falKey, model, requestId, signal}) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return false;
+export async function historicalFailureCode({fetchImpl, falKey, model, requestId, signal}) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) return null;
   const url = new URL('https://api.fal.ai/v1/models/requests/by-endpoint');
   url.search = new URLSearchParams({endpoint_id: model, request_id: requestId, limit: '2'}).toString();
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
@@ -151,16 +159,17 @@ export async function historyConfirmsValidationFailure({fetchImpl, falKey, model
     method: 'GET', redirect: 'manual', credentials: 'omit', signal: deadline,
     headers: {Authorization: `Key ${falKey}`, Accept: 'application/json'}
   });
-  if (response.status !== 200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return false;
+  if (response.status !== 200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return null;
 
   const page = await providerJSON(response, {signal: deadline, limit: 8192});
-  if (page?.has_more !== false || page.next_cursor !== null || !Array.isArray(page.items) || page.items.length !== 1) return false;
+  if (page?.has_more !== false || page.next_cursor !== null || !Array.isArray(page.items) || page.items.length !== 1) return null;
   const row = page.items[0];
-  if (row?.request_id !== requestId || row.endpoint_id !== model || row.status_code !== 422) return false;
+  if (row?.request_id !== requestId || row.endpoint_id !== model || ![422,504].includes(row.status_code)) return null;
 
   const timestamps = [row.sent_at, row.started_at, row.ended_at];
   const withTimezone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-  if (!timestamps.every(value => typeof value === 'string' && withTimezone.test(value))) return false;
+  if (!timestamps.every(value => typeof value === 'string' && withTimezone.test(value))) return null;
   const [sent, started, ended] = timestamps.map(value => Date.parse(value));
-  return sent <= started && started <= ended && ended <= Date.now();
+  if (!(sent <= started && started <= ended && ended <= Date.now())) return null;
+  return row.status_code === 504 ? 'provider_timeout' : 'provider_input_rejected';
 }

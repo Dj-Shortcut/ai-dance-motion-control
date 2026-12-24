@@ -28,7 +28,7 @@ private final class UploadFlowFixture: URLProtocol, @unchecked Sendable {
              "video-swap":{"priceCents":500,"currency":"EUR","maxDurationSeconds":10}}}
             """
         case ("GET", "/api/native/generations/recent"):
-            text = #"{"job":null}"#
+            text = #"{"job":{"id":"aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb","state":"failed","failureCode":"provider_timeout","refundConfirmed":true}}"#
         case ("POST", "/api/native/assets"):
             status = 201
             let video = request.value(forHTTPHeaderField: "X-Rig-Asset-Kind") == "video"
@@ -71,6 +71,12 @@ final class UploadFlowTests: XCTestCase {
 
     @MainActor func testRealSampleThroughLocalTransportStopsAtOnePrice() async throws {
         let account = try await signedIn()
+        let previous = try XCTUnwrap(account.recent?.list.first)
+        XCTAssertEqual(previous.failureCode, "provider_timeout")
+        XCTAssertEqual(previous.refundConfirmed, true)
+        XCTAssertTrue(previous.terminal)
+        XCTAssertFalse(previous.playable)
+        XCTAssertEqual(account.balance, .credits(2))
         let studio = Studio()
         await studio.useSamples()
         studio.advance()

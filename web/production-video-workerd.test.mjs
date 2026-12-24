@@ -1,3 +1,4 @@
+import {collectProduction} from './production-collector.mjs';
 import {signSitesBridgeRequest,sitesDigest} from './sites-bridge-protocol.mjs';
 import {configuredAndroidOrigin} from './native-passkey.mjs';
 import {handleOwnerTesterCreditCodes,handleTesterCreditCodeRedeem,TESTER_CODE_CAMPAIGN} from './tester-credit-codes.mjs';
@@ -272,12 +273,16 @@ test('fresh paid wallet: verified purchase, owned quote, one reserve, private re
  }finally{await f.mf.dispose()}
 });
 
+async function seedClosedCredits(f,grantId=crypto.randomUUID()){
+  await f.db.prepare(`INSERT INTO rig_tester_credit_grants VALUES(?,?,'play-closed-20261125',1,?,?,?,500,?,?,?,?)`).bind(grantId,crypto.randomUUID(),f.env.RIG_PRODUCTION_SITE_ID,BOB,ALICE,'a'.repeat(64),crypto.randomUUID(),'b'.repeat(64),Date.now()).run();
+  await f.db.prepare('INSERT INTO rig_ledger(event_id,user_id,delta) VALUES(?,?,500)').bind('promo:tester-credit:'+grantId,ALICE).run();
+}
+
 for(const resultMode of ['expired result','expired status','unrecognised 422','specific result','detail after status error','subject status after result expiry'])test('a closed tester recovers a Kling '+resultMode+' and receives exactly 200 cents once',async()=>{
  const f=await fixture();
  try{
   const requestId=crypto.randomUUID(),grantId=crypto.randomUUID(),model='fal-ai/kling-video/v3/pro/motion-control';
-  await f.db.prepare(`INSERT INTO rig_tester_credit_grants VALUES(?,?,'play-closed-20261125',1,?,?,?,500,?,?,?,?)`).bind(grantId,crypto.randomUUID(),f.env.RIG_PRODUCTION_SITE_ID,BOB,ALICE,'a'.repeat(64),crypto.randomUUID(),'b'.repeat(64),Date.now()).run();
-  await f.db.prepare('INSERT INTO rig_ledger(event_id,user_id,delta) VALUES(?,?,500)').bind('promo:tester-credit:'+grantId,ALICE).run();
+  await seedClosedCredits(f,grantId);
   const env={...f.env,RIG_PRICE_PRO:'50'};
   const detailed=resultMode==='specific result'||resultMode==='detail after status error';
   const subjectStatus=resultMode==='subject status after result expiry';
@@ -1493,5 +1498,72 @@ for (const stage of ['submission','result']) {
    assert.equal(await f.balance(),500);
    assert.equal(submissions,1);
   } finally {await f.mf.dispose();}
+ });
+}
+
+for(const mode of ['expired status','expired result','status 504','result 504','generic error','typed timeout']){
+ test('photo-standard automatically releases one video once on a confirmed Fal timeout: '+mode,async()=>{
+  const f=await fixture();
+  try{
+   await seedClosedCredits(f);
+   const requestId=crypto.randomUUID(),env={...f.env,RIG_PRODUCTION_COLLECTION_ENABLED:'yes'};
+   const priceFetch=async(_key,quality)=>({currency:'USD',unit:'second',prices:{[quality]:0.112}});
+   let reads=0,confirmed=false;
+   const network=async(url,init)=>{
+    const u=new URL(url);
+    if(u.origin==='https://queue.fal.run'){
+     if(init.method==='POST'){
+      assert.equal(u.pathname,'/'+KLING_MOTION);
+      await f.provider(url,init);
+      return Response.json({request_id:requestId});
+     }
+     if(u.pathname.endsWith('/status')){
+      if(!confirmed || mode==='status 504')return new Response('Gateway timeout',{status:504});
+      if(mode==='expired status')return new Response(null,{status:404});
+      const status={request_id:requestId,status:'COMPLETED'};
+      if(mode==='generic error')status.error='private diagnostic';
+      if(mode==='typed timeout')status.error_type='request_timeout';
+      return Response.json(status);
+     }
+     // The failed result body can stall. Terminal proof comes from metadata.
+     if(mode==='result 504')return new Response(new ReadableStream({}),{status:504});
+     return new Response(null,{status:mode==='expired result'?404:504});
+    }
+    if(u.origin==='https://api.fal.ai' && u.pathname==='/v1/models/requests/by-endpoint'){
+     assert.equal(u.searchParams.get('request_id'),requestId);
+     assert.equal(u.searchParams.get('endpoint_id'),KLING_MOTION);
+     reads++;
+     return Response.json({has_more:false,next_cursor:null,items:[{
+      request_id:requestId,endpoint_id:KLING_MOTION,status_code:504,
+      sent_at:'2025-01-01T10:00:00Z',started_at:'2025-01-01T10:00:01Z',
+      ended_at:confirmed?'2025-01-01T10:30:07Z':null
+     }]});
+    }
+    return f.provider(url,init);
+   };
+   const service=await createProductionVideoService(env,{trustedUserId:ALICE,providerFetch:network,priceFetch});
+   const quote=await (await f.call(service,'/api/generation-quotes',{imageId:f.imageId,videoId:f.videoId,quality:'photo-standard'})).json();
+   const job=await (await f.call(service,'/api/generations',{quoteId:quote.id,idempotencyKey:'fixed-timeout'})).json();
+   assert.equal(job.state,'queued');assert.equal(await f.balance(),250);
+   const run=()=>collectProduction(env,{network});
+   const path='/api/generations/'+job.id;
+   assert.equal((await run()).unavailable,1);
+   assert.equal(reads,1);assert.equal(await f.balance(),250);
+   assert.equal((await f.db.prepare('SELECT state FROM rig_generation_jobs WHERE id=?').bind(job.id).first()).state,'queued');
+   confirmed=true;
+   if(mode==='result 504')await Promise.all([run(),f.call(service,path)]);
+   else assert.equal((await run()).videosChecked,1);
+   assert.equal((await run()).videosChecked,0);
+   const terminal=(await (await f.call(service,'/api/generations/recent')).json()).job;
+   assert.equal(terminal.state,'failed');assert.equal(terminal.failureCode,'provider_timeout');
+   assert.equal(terminal.refundConfirmed,true);
+   assert.match(terminal.failureReason.nl,/tijd/);assert.match(terminal.failureReason.en,/timed out/);assert.match(terminal.failureReason.fr,/délai/);
+   assert.doesNotMatch(JSON.stringify(terminal),/private diagnostic|Gateway timeout/);
+   assert.deepEqual(await (await f.call(service,path)).json(),terminal);
+   assert.equal(await f.balance(),500);assert.equal(f.stats().dispatches,1);
+   assert.equal(reads,mode==='typed timeout'?1:2);
+   const ledger=await f.db.prepare('SELECT event_id,delta FROM rig_ledger WHERE user_id=? AND event_id IN (?,?,?) ORDER BY event_id').bind(ALICE,'release:'+job.id,'reserve:'+job.id,'settle:'+job.id).all();
+   assert.deepEqual(ledger.results,[{event_id:'release:'+job.id,delta:250},{event_id:'reserve:'+job.id,delta:-250}]);
+  }finally{await f.mf.dispose();}
  });
 }

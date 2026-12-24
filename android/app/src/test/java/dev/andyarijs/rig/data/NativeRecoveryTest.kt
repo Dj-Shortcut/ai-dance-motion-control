@@ -158,6 +158,27 @@ class NativeRecoveryTest {
         assertEquals("/api/native/generations/job-1", server.takeRequest().path)
     }
 
+    @Test fun timeoutInHistoryClearsOnlyTheMatchingConfirmedSubmission() = runBlocking {
+        val pending = PendingGeneration(user, "quote-1", "intent-1", "job-1")
+        store.savePending(pending)
+        val repo = repository()
+        suspend fun recent(id: String, refunded: Any): RigJob {
+            val job = JSONObject().put("id", id).put("state", "failed")
+                .put("failureCode", "provider_timeout").put("refundConfirmed", refunded)
+            server.enqueue(response(JSONObject().put("job", job)))
+            return repo.recent().single()
+        }
+
+        assertTrue(recent("job-2", true).terminal)
+        assertEquals(pending, store.pending(user))
+        assertFalse(recent("job-1", "true").terminal)
+        assertEquals(pending, store.pending(user))
+        assertTrue(recent("job-1", true).terminal)
+        assertNull(store.pending(user))
+        assertEquals(3, server.requestCount)
+        repeat(3) { assertEquals("/api/native/generations/recent", server.takeRequest().path) }
+    }
+
     @Test fun temporaryFailureKeepsSessionWhile401KeepsOnlyDurableRecovery() = runBlocking {
         store.savePending(PendingGeneration(user, "quote-1", "intent-1"))
         server.enqueue(response(JSONObject().put("error", "Later opnieuw proberen."), 503))

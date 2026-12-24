@@ -5,7 +5,7 @@ import {REFERENCE_PAIR,validReferencePairDuration,validReferencePairMedia} from 
 import {failureMessage} from './generation-failure.mjs';
 import {PROMPT_EDIT,PROMPT_EDIT_MODEL,PROMPT_EDIT_QUEUE,PROMPT_EDIT_CONTRACT,validPromptEditVideo,promptEditInstruction} from './prompt-edit-contract.mjs';
 import {isProductionGenerationContext} from './production-generation-context.mjs';
-import {providerJSON,providerInputValidation,providerSubmissionRejection,completedStatusFailure,historyConfirmsValidationFailure} from './provider-response.mjs';
+import {providerJSON,providerInputValidation,providerSubmissionRejection,completedStatusFailure,historicalFailureCode} from './provider-response.mjs';
 import {isProviderInputUrl} from './rig-provider-inputs.mjs';
 import {isR2InputUrl} from './rig-r2-inputs.mjs';
 import {validateInlineInput,INLINE_REQUEST_MAX_BYTES} from './rig-inline-inputs.mjs';
@@ -517,12 +517,13 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         return respond({...publicJob(job),state:'processing'});
       }
       const signal=AbortSignal.timeout(60_000);
+      const lookupFailure=deadline=>historicalFailureCode({
+        fetchImpl, falKey:services.falKey, model, requestId:job.falRequestId, signal:deadline
+      });
       async function checkHistoricalFailure() {
-        const confirmed = await historyConfirmsValidationFailure({
-          fetchImpl, falKey: services.falKey, model, requestId: job.falRequestId, signal
-        });
-        if (!confirmed) throw Error('No terminal provider evidence');
-        const failed = await services.jobs.markProviderFailed(user.id, job.id, job.falRequestId, claim.token, 'provider_input_rejected');
+        const reason=await lookupFailure(signal);
+        if (!reason) throw Error('No terminal provider evidence');
+        const failed = await services.jobs.markProviderFailed(user.id, job.id, job.falRequestId, claim.token, reason);
         return respond(await publicFailure(failed));
       }
       try {
@@ -530,7 +531,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         if(!status.ok){
           discardUnreadBody(status);
           logFalError('status',job.id,model,status.status);
-          if(status.status===404)return await checkHistoricalFailure();
+          if(status.status===404 || status.status===504)return await checkHistoricalFailure();
           throw Error('fal status '+status.status);
         }
         const s=await providerJSON(status,{signal});
@@ -540,7 +541,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
         }
         if(s.status!=='COMPLETED') return respond({...publicJob(job),state:s.status==='IN_QUEUE'?'queued':'processing'});
         if(s.error || s.error_type) {
-          const reason=await completedStatusFailure(s,{signal,requestId:job.falRequestId,allowInlineEcho,model,
+          const reason=await completedStatusFailure(s,{signal,lookupFailure,requestId:job.falRequestId,allowInlineEcho,model,
             fetchResult:deadline=>fetchImpl(url,{signal:deadline,redirect:'manual',headers:{Authorization:`Key ${services.falKey}`}})});
           logFalError('completed-with-error',job.id,model,status.status,reason);
           if(!reason)return respond({...publicJob(job),state:'needs_review'});
@@ -556,7 +557,7 @@ export function createGenerationHandler(services, fetchImpl=fetch) {
             const failed=await services.jobs.markProviderFailed(user.id,job.id,job.falRequestId,claim.token,reason);
             return respond(await publicFailure(failed));
           }
-          if(response.status===404 || response.status===422)return await checkHistoricalFailure();
+          if([404,422,504].includes(response.status))return await checkHistoricalFailure();
           throw Error('fal result '+response.status);
         }
         if(response.status!==200 || response.redirected || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')||'')){

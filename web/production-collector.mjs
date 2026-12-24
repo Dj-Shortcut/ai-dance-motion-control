@@ -31,7 +31,12 @@ export async function collectProduction(env,{network=fetch,videoFactory=createPr
  // known requests even after dispatch flags are disabled; never advance a new
  // paid step here. A deployment without the optional migration stays valid.
  const workflowTables=await mapped.DB.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name IN ('rig_generation_workflows','rig_generation_workflow_steps')").first();
- const knownProvider=workflowTables?.n===2?"(j.fal_request_id IS NOT NULL OR EXISTS(SELECT 1 FROM rig_generation_workflow_steps s WHERE s.job_id=j.id AND s.state='queued' AND s.fal_request_id IS NOT NULL))":"j.fal_request_id IS NOT NULL";
+ // A timeout can be persisted just before the runner is interrupted. The same
+ // status GET can finish the queued parent without submitting another step.
+ const knownProvider=workflowTables?.n===2?`(j.fal_request_id IS NOT NULL OR EXISTS(
+   SELECT 1 FROM rig_generation_workflow_steps s WHERE s.job_id=j.id AND s.fal_request_id IS NOT NULL
+   AND (s.state='queued' OR (s.state='failed' AND s.failure_code='provider_timeout'))
+ ))`:"j.fal_request_id IS NOT NULL";
  const jobs=await mapped.DB.prepare("SELECT j.id,j.user_id FROM rig_generation_jobs j LEFT JOIN rig_collector_attempts a ON a.job_id=j.id WHERE j.state='queued' AND "+knownProvider+" ORDER BY COALESCE(a.last_attempt_at,0),j.created_at,j.id LIMIT ?").bind(limit).all();
  for(const job of jobs.results??[]){
   if(!ID.test(job.id||'')||!USER.test(job.user_id||'')){stats.needsReview++;continue}

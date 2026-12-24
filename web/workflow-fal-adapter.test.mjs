@@ -112,3 +112,30 @@ test('a loose allowlisted Fal URL is not a server-owned result capability',async
 test('result size, truncation and MIME bounds stop before storing unchecked bytes',async()=>{
  for(const kind of ['large','truncated','html','unknown-large']){const f=await fixture();let cancelled=false;f.transport=async()=>{if(kind==='large')return new Response(new ReadableStream({cancel(){cancelled=true}}),{headers:{'content-type':'video/mp4','content-length':String(WORKFLOW_RESULT_LIMIT+1)}});if(kind==='truncated')return new Response(clips.clean.bytes,{headers:{'content-type':'video/mp4','content-length':String(clips.clean.bytes.length+1)}});if(kind==='html')return new Response('error',{headers:{'content-type':'text/html'}});let count=0;return new Response(new ReadableStream({pull(c){c.enqueue(new Uint8Array(1024*1024));if(++count===17)c.close()},cancel(){cancelled=true}}),{headers:{'content-type':'video/mp4'}})};await assert.rejects(f.persist());assert.equal(f.privateBucket.items.size,0);if(kind==='large')assert.equal(cancelled,true);}
 });
+
+test('workflow timeouts require a completed request or matching terminal history for the exact step',async()=>{
+ const f=await fixture(),requestId=crypto.randomUUID(),args={...f.pollArgs(),requestId};
+ for(const mode of ['unconfirmed','expired','gateway','result','typed']){
+  let history=0;
+  f.transport=async (url,init)=>{
+   assert.equal(init.method,'GET');
+   if(url.startsWith('https://api.fal.ai/v1/models/requests/by-endpoint?')){
+    history++;
+    const params=new URL(url).searchParams;
+    assert.equal(params.get('request_id'),requestId);assert.equal(params.get('endpoint_id'),args.model);
+    return Response.json({items:[{
+     request_id:requestId,endpoint_id:args.model,status_code:504,
+     sent_at:'2025-01-01T10:00:00Z',started_at:'2025-01-01T10:00:01Z',
+     ended_at:mode==='unconfirmed'?null:'2025-01-01T10:30:07Z'
+    }],has_more:false,next_cursor:null});
+   }
+   if(mode==='expired')return new Response(null,{status:404});
+   if(mode==='typed')return Response.json({status:'COMPLETED',request_id:requestId,error_type:'startup_timeout'});
+   if(mode==='result' && url.endsWith('/status'))return Response.json({status:'COMPLETED',request_id:requestId});
+   return new Response(null,{status:504});
+  };
+  const polled=await f.adapter.pollStep(args);
+  assert.deepEqual(polled,mode==='unconfirmed'?{state:'pending',requestId,needsReview:true}:{state:'failed',requestId,reason:'provider_timeout'});
+  assert.equal(history,mode==='typed'?0:1);
+ }
+});
